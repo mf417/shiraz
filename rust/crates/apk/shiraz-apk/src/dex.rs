@@ -103,14 +103,22 @@ impl Dex {
         Ok((offset, count))
     }
 
-    fn index<T>(values: &[T], idx: usize) -> Result<&T> {
-        values
-            .get(idx)
-            .ok_or_else(|| ApkError::Format("DEX index outside table".to_owned()))
+    fn index(count: usize, idx: usize) -> Result<usize> {
+        if idx >= count {
+            return Err(ApkError::Format("DEX index outside table".to_owned()));
+        }
+        Ok(idx)
     }
 
     /// Parse a DEX binary image (versions `035`, `037`–`041`).
     pub fn parse(data: &[u8]) -> Result<Self> {
+        Self::scan::<true>(data, String::new()).map(|(dex, _)| dex)
+    }
+
+    // Both paths check the very same tables, references, string boundaries
+    // and prototype lists. A launch does not require millions of formatted,
+    // sorted method names for the static analysis report.
+    fn scan<const INVENTORY: bool>(data: &[u8], name: String) -> Result<(Self, DexInfo)> {
         if data.len() < 112
             || !matches!(
                 &data[..8],
@@ -136,7 +144,8 @@ impl Dex {
         }
 
         let (str_off, str_count) = Self::table(data, 56, 4)?;
-        let mut strings = Vec::with_capacity(str_count);
+        let capacity = |count| if INVENTORY { count } else { 0 };
+        let mut strings = Vec::with_capacity(capacity(str_count));
         for i in 0..str_count {
             let mut pos = Self::u32(data, str_off + i * 4)? as usize;
             let mut terminated = false;
@@ -163,22 +172,27 @@ impl Dex {
                     "unterminated or oversized DEX string".to_owned(),
                 ));
             }
-            strings.push(String::from_utf8_lossy(&data[pos..pos + rel_nul]).into_owned());
+            if INVENTORY {
+                strings.push(String::from_utf8_lossy(&data[pos..pos + rel_nul]).into_owned());
+            }
         }
 
         let (type_off, type_count) = Self::table(data, 64, 4)?;
-        let mut types = Vec::with_capacity(type_count);
+        let mut types = Vec::with_capacity(capacity(type_count));
         for i in 0..type_count {
             let str_idx = Self::u32(data, type_off + i * 4)? as usize;
-            types.push(Self::index(&strings, str_idx)?.clone());
+            Self::index(str_count, str_idx)?;
+            if INVENTORY {
+                types.push(strings[str_idx].clone());
+            }
         }
 
         let (proto_off, proto_count) = Self::table(data, 72, 12)?;
-        let mut protos = Vec::with_capacity(proto_count);
+        let mut protos = Vec::with_capacity(capacity(proto_count));
         for i in 0..proto_count {
             let off = proto_off + i * 12;
             let ret_idx = Self::u32(data, off + 4)? as usize;
-            let result = Self::index(&types, ret_idx)?;
+            Self::index(type_count, ret_idx)?;
             let params_off = Self::u32(data, off + 8)? as usize;
             let mut params = String::new();
             if params_off != 0 {
@@ -189,47 +203,78 @@ impl Dex {
                 Self::bounds(data, params_off + 4, pbytes)?;
                 for j in 0..pcount {
                     let tidx = usize::from(Self::u16(data, params_off + 4 + j * 2)?);
-                    params.push_str(Self::index(&types, tidx)?);
+                    Self::index(type_count, tidx)?;
+                    if INVENTORY {
+                        params.push_str(&types[tidx]);
+                    }
                 }
             }
-            protos.push(format!("({params}){result}"));
+            if INVENTORY {
+                protos.push(format!("({params}){}", types[ret_idx]));
+            }
         }
 
         let (method_off, method_count) = Self::table(data, 88, 8)?;
-        let mut methods = Vec::with_capacity(method_count);
+        let mut methods = Vec::with_capacity(capacity(method_count));
         for i in 0..method_count {
             let off = method_off + i * 8;
-            let owner = Self::index(&types, usize::from(Self::u16(data, off)?))?;
-            let proto = Self::index(&protos, usize::from(Self::u16(data, off + 2)?))?;
-            let name = Self::index(&strings, Self::u32(data, off + 4)? as usize)?;
-            methods.push(format!("{owner}->{name}{proto}"));
+            let owner = Self::index(type_count, usize::from(Self::u16(data, off)?))?;
+            let proto = Self::index(proto_count, usize::from(Self::u16(data, off + 2)?))?;
+            let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
+            if INVENTORY {
+                methods.push(format!(
+                    "{}->{}{}",
+                    types[owner], strings[name], protos[proto]
+                ));
+            }
         }
 
         let (class_off, class_count) = Self::table(data, 96, 32)?;
         let mut defined = BTreeSet::new();
         for i in 0..class_count {
             let tidx = Self::u32(data, class_off + i * 32)? as usize;
-            defined.insert(Self::index(&types, tidx)?.clone());
+            Self::index(type_count, tidx)?;
+            if INVENTORY {
+                defined.insert(types[tidx].clone());
+            }
         }
 
         let (field_off, field_count) = Self::table(data, 80, 8)?;
-        let mut fields = Vec::with_capacity(field_count);
+        let mut fields = Vec::with_capacity(capacity(field_count));
         for i in 0..field_count {
             let off = field_off + i * 8;
-            let owner = Self::index(&types, usize::from(Self::u16(data, off)?))?;
-            let kind = Self::index(&types, usize::from(Self::u16(data, off + 2)?))?;
-            let name = Self::index(&strings, Self::u32(data, off + 4)? as usize)?;
-            fields.push(format!("{owner}->{name}:{kind}"));
+            let owner = Self::index(type_count, usize::from(Self::u16(data, off)?))?;
+            let kind = Self::index(type_count, usize::from(Self::u16(data, off + 2)?))?;
+            let name = Self::index(str_count, Self::u32(data, off + 4)? as usize)?;
+            if INVENTORY {
+                fields.push(format!(
+                    "{}->{}:{}",
+                    types[owner], strings[name], types[kind]
+                ));
+            }
         }
 
-        Ok(Self {
-            strings,
-            types,
-            protos,
-            methods,
-            fields,
-            defined,
-        })
+        let info = DexInfo {
+            name,
+            types: type_count,
+            methods: method_count,
+            classes: if INVENTORY {
+                defined.len()
+            } else {
+                class_count
+            },
+        };
+        Ok((
+            Self {
+                strings,
+                types,
+                protos,
+                methods,
+                fields,
+                defined,
+            },
+            info,
+        ))
     }
 }
 
@@ -340,7 +385,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
 ) -> Result<ApkReport> {
     let apk_sha256 = sha256_hex_stream(reader)?;
     reader.seek(SeekFrom::Start(0))?;
-    let mut zip = BoundedZip::open_with_limits(
+    let zip = BoundedZip::open_with_limits(
         reader,
         true,
         max_total,
@@ -348,7 +393,25 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
         max_native_entry,
         max_asset_entry,
     )?;
+    inspect_zip::<true, _>(zip, apk_sha256, require_dex, host_machine)
+}
 
+/// Validate a private, already hashed copy for launching. The digest must
+/// describe this exact archive. This is not an API reference inventory.
+pub fn inspect_staged_apk<R: Read + Seek>(
+    zip: BoundedZip<R>,
+    digest: &shiraz_types::Sha256,
+    require_dex: bool,
+) -> Result<ApkReport> {
+    inspect_zip::<false, _>(zip, digest.to_string(), require_dex, None)
+}
+
+fn inspect_zip<const INVENTORY: bool, R: Read + Seek>(
+    mut zip: BoundedZip<R>,
+    apk_sha256: String,
+    require_dex: bool,
+    host_machine: Option<&str>,
+) -> Result<ApkReport> {
     let manifest_bytes = zip.read_entry("AndroidManifest.xml", None)?;
     let manifest = inspect_manifest(&manifest_bytes).map_err(|e| match e {
         ApkError::Manifest(msg) => ApkError::Format(msg),
@@ -358,6 +421,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
     let metas: Vec<_> = zip.entries().to_vec();
     let mut dex_files = Vec::new();
     let mut native_libraries = Vec::new();
+    let mut native_abis = BTreeSet::new();
     let mut sidecars = 0usize;
     let mut all_types = BTreeSet::new();
     let mut methods = BTreeSet::new();
@@ -367,13 +431,8 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
     for meta in metas {
         if is_dex_entry_name(&meta.name) {
             let bytes = zip.read_by_meta(&meta, meta.limit)?;
-            let dex = Dex::parse(&bytes)?;
-            dex_files.push(DexInfo {
-                name: meta.name.clone(),
-                types: dex.types.len(),
-                methods: dex.methods.len(),
-                classes: dex.defined.len(),
-            });
+            let (dex, info) = Dex::scan::<INVENTORY>(&bytes, meta.name.clone())?;
+            dex_files.push(info);
             all_types.extend(dex.types);
             methods.extend(dex.methods);
             fields.extend(dex.fields);
@@ -398,6 +457,13 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
                 ApkError::Elf(msg) => ApkError::Format(msg),
                 other => other,
             })?;
+            // Validate every ELF even on the launch path. Discard its
+            // symbol inventory immediately unless requested by an inspector.
+            if !INVENTORY {
+                native_abis.insert(abi);
+                continue;
+            }
+            native_abis.insert(abi.clone());
             native_libraries.push(NativeLibraryReport {
                 name: meta.name,
                 abi,
@@ -441,12 +507,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
         })
         .collect();
 
-    let native_abis: Vec<String> = native_libraries
-        .iter()
-        .map(|n| n.abi.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
+    let native_abis: Vec<String> = native_abis.into_iter().collect();
     let abi_refs: Vec<&str> = native_abis.iter().map(String::as_str).collect();
     let host_native_candidate = shiraz_types::supports_native_abis(&abi_refs, host_machine);
 
@@ -461,7 +522,7 @@ pub fn inspect_apk_reader_with_limits<R: Read + Seek>(
         native_libraries,
         native_abis,
         host_native_candidate,
-        analysis_kind: ANALYSIS_KIND.to_owned(),
+        analysis_kind: if INVENTORY { ANALYSIS_KIND } else { "launch validation" }.to_owned(),
         limitations: vec![
             "Reflection, JNI, dynamic loading and resource XML may introduce additional API requirements.".to_owned(),
             "Native ELF inventory does not resolve imported symbols or Bionic ABI compatibility.".to_owned(),
@@ -568,9 +629,9 @@ fn fast_inspect_cache_path_in(
     require_dex: bool,
 ) -> Option<std::path::PathBuf> {
     let root = cache_root?;
-    // Do not reuse reports produced before the Android 12 export checks.
+    // Older reports lack URI constraints for intent filters.
     let key = format!(
-        "sdk{}:{}:{}",
+        "uri1:sdk{}:{}:{}",
         shiraz_types::android::API_LEVEL,
         resolved.to_string_lossy(),
         u8::from(require_dex)

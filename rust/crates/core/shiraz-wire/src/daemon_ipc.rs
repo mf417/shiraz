@@ -231,6 +231,8 @@ pub struct ConfigureArgs {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LaunchArgs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warm: Option<shiraz_types::window::Operation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_sdk: Option<shiraz_types::android::SdkLevel>,
     pub package: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -306,7 +308,12 @@ impl DaemonRequest {
                 if let Value::Object(map) = v {
                     obj = map;
                 }
-                obj.insert("cmd".into(), Value::String("launch".into()));
+                let cmd = if args.warm.is_some() {
+                    "window"
+                } else {
+                    "launch"
+                };
+                obj.insert("cmd".into(), Value::String(cmd.into()));
             }
             Self::Stop { package } => {
                 if package.trim().is_empty() {
@@ -427,9 +434,14 @@ impl DaemonRequest {
                 }
                 Ok(Self::Configure(args))
             }
-            "launch" => {
+            "launch" | "window" => {
                 let args: LaunchArgs = serde_json::from_value(Value::Object(obj))
                     .map_err(|e| WireError::DaemonIpc(e.to_string()))?;
+                if (cmd == "window") != args.warm.is_some() {
+                    return Err(WireError::DaemonIpc(
+                        "Window commands require a window operation".into(),
+                    ));
+                }
                 if args.package.trim().is_empty() {
                     return Err(WireError::DaemonIpc("launch requires package".to_owned()));
                 }
@@ -529,6 +541,12 @@ pub enum DaemonReply {
         package: String,
         pid: i32,
     },
+    Window {
+        package: String,
+        pid: u32,
+        state: &'static str,
+        launch_ms: u64,
+    },
     LaunchStarted {
         package: String,
         pid: i32,
@@ -581,6 +599,18 @@ impl DaemonReply {
                 map.insert("package".into(), Value::String(package.clone()));
                 map.insert("pid".into(), Value::from(*pid));
                 map.insert("already_running".into(), Value::Bool(true));
+            }
+            Self::Window {
+                package,
+                pid,
+                state,
+                launch_ms,
+            } => {
+                map.insert("ok".into(), Value::Bool(true));
+                map.insert("package".into(), Value::String(package.clone()));
+                map.insert("pid".into(), Value::from(*pid));
+                map.insert("window".into(), Value::from(*state));
+                map.insert("launch_ms".into(), Value::from(*launch_ms));
             }
             Self::LaunchStarted {
                 package,
@@ -733,5 +763,30 @@ fn parse_optional_resource_kind(
         Some(_) => Err(WireError::DaemonIpc(format!(
             "Invalid {key}: expected resource kind string"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn commands_are_distinct_from_legacy_launch_requests() {
+        for mode in ["prepare", "open", "hide", "status", "stop"] {
+            let msg = serde_json::json!({"cmd":"window","warm":mode,"package":"example.app","use_sdk":32});
+            let op = DaemonRequest::decode_line(&serde_json::to_vec(&msg).unwrap()).unwrap();
+            assert_eq!(op.to_json_value().unwrap(), msg);
+            assert_eq!(
+                DaemonRequest::decode_line(&op.encode_line().unwrap()).unwrap(),
+                op
+            );
+        }
+        for invalid in [
+            r#"{"cmd":"launch","package":"example.app","warm":"open"}"#,
+            r#"{"cmd":"window","package":"example.app"}"#,
+            r#"{"cmd":"window","package":"example.app","warm":"other"}"#,
+        ] {
+            assert!(DaemonRequest::decode_line(invalid.as_bytes()).is_err());
+        }
     }
 }

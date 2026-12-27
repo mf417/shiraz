@@ -20,9 +20,12 @@ fn charging(supplies: &Path) -> bool {
     })
 }
 
-pub(super) fn battery(class: &mut SmaliClass) -> Result<()> {
-    let value =
-        i8::from(cfg!(target_os = "linux") && charging(Path::new("/sys/class/power_supply")));
+pub(super) fn is_charging() -> bool {
+    cfg!(target_os = "linux") && charging(Path::new("/sys/class/power_supply"))
+}
+
+pub(super) fn battery(class: &mut SmaliClass, charging: bool) -> Result<()> {
+    let value = i8::from(charging);
     replace(
         class,
         implementation(

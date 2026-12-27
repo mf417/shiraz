@@ -91,7 +91,7 @@ impl PrivateFiles {
     /// Stage only inspected bytes. A file in Downloads may be replaced
     /// between inspection and launch. The child sees only this read-only
     /// copy and no longer learns the source folder from its class path.
-    pub fn apk(&self, source: &Path, index: usize) -> Result<(PathBuf, String)> {
+    pub fn apk(&self, source: &Path, index: usize) -> Result<(PathBuf, shiraz_types::Sha256)> {
         use sha2::{Digest, Sha256};
         let target = self.directory.path().join(if index == 0 {
             "base.apk".to_owned()
@@ -109,11 +109,19 @@ impl PrivateFiles {
             ));
         }
         let mut output = File::create_new(&target)?;
+        // On copy-on-write filesystems the snapshot costs no data writes.
+        // Hash that private snapshot. On other filesystems, hash and copy
+        // the very same buffers in a single pass through the original.
+        let cloned = rustix::fs::ioctl_ficlone(&output, &input).is_ok();
         let mut buffer = vec![0; 256 * 1024];
         let mut digest = Sha256::new();
         let mut size = 0;
         loop {
-            let count = input.read(&mut buffer)?;
+            let count = if cloned {
+                output.read(&mut buffer)?
+            } else {
+                input.read(&mut buffer)?
+            };
             if count == 0 {
                 break;
             }
@@ -122,7 +130,9 @@ impl PrivateFiles {
                 return Err(ArtError::Format("APK grew during staging".into()));
             }
             digest.update(&buffer[..count]);
-            io::Write::write_all(&mut output, &buffer[..count])?;
+            if !cloned {
+                io::Write::write_all(&mut output, &buffer[..count])?;
+            }
         }
         if size != metadata.len() {
             return Err(ArtError::Format("Short APK read".into()));
@@ -130,7 +140,14 @@ impl PrivateFiles {
         // Keep APK mtime stable across equivalent launches. Android libraries
         // use it to decide whether to unpack secondary native code again.
         output.set_modified(metadata.modified()?)?;
-        Ok((target, format!("{:x}", digest.finalize())))
+        Ok((
+            target,
+            shiraz_types::Sha256::from_bytes(digest.finalize().into()),
+        ))
+    }
+
+    pub fn set_isolated(&mut self, isolated: bool) {
+        self.isolated = isolated;
     }
 
     // Android PackageInstaller places each validated split next to base.apk.
@@ -624,6 +641,20 @@ pub(crate) fn check_work(root: &Path, work: &Path, digest: &str) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn staged_apk_bytes_remain_private_and_match_the_returned_digest() {
+        use sha2::{Digest, Sha256};
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("download.apk");
+        let original = vec![0x5a; 524_289];
+        fs::write(&source, &original).unwrap();
+        let files = PrivateFiles::new(true).unwrap();
+        let (staged, digest) = files.apk(&source, 0).unwrap();
+        fs::write(&source, b"changed").unwrap();
+        assert_eq!(fs::read(staged).unwrap(), original);
+        assert_eq!(digest.as_str(), format!("{:x}", Sha256::digest(&original)));
+    }
 
     #[test]
     fn only_the_matching_platform_drm_controller_is_exposed() {

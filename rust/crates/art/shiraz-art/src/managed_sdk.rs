@@ -9,6 +9,7 @@ mod audio;
 mod back;
 mod bundle;
 mod ca_store;
+mod cache;
 mod configuration;
 mod connectivity;
 mod constants;
@@ -18,6 +19,7 @@ mod dex;
 mod dialog;
 mod display;
 mod egl;
+mod filter_data;
 mod graphics;
 mod host;
 mod icons;
@@ -45,7 +47,6 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 use sha2::{Digest, Sha256};
 use shiraz_platform::lock::atomic_write_file;
@@ -57,6 +58,7 @@ use smali::types::{Modifier, SmaliClass, SmaliOp::Op};
 use crate::{ArtError, Result};
 pub(crate) use icu::stage_boot;
 
+pub(super) const GLES_ONLY: &str = "SHIRAZ_DIGITALIS_GLES_ONLY";
 const VERSION: &str = "Landroid/os/Build$VERSION;";
 const CONFIG: &str = "Landroid/content/res/Configuration;";
 const DISPLAY: &str = "Landroid/view/Display;";
@@ -80,31 +82,6 @@ pub(crate) fn stage(work: &Path, sdk: SdkLevel, framework: &Path) -> Result<Path
     stage_for_launch(work, sdk, framework, None, None)
 }
 
-// The daemon builds the same default overlay for the compiler, the standby
-// VM and subsequent cold launches. Keep one verified result per daemon, keyed
-// by the actual framework DEX. Never cache per-launch network probes.
-struct DefaultOverlay {
-    framework_hash: [u8; 32],
-    dex: Arc<[u8]>,
-}
-
-fn default_overlay(framework: &[u8]) -> Result<Arc<[u8]>> {
-    static CACHE: Mutex<Option<DefaultOverlay>> = Mutex::new(None);
-    let framework_hash = Sha256::digest(framework).into();
-    let mut cached = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(entry) = cached.as_ref()
-        && entry.framework_hash == framework_hash
-    {
-        return Ok(Arc::clone(&entry.dex));
-    }
-    let dex: Arc<[u8]> = build(framework, SdkLevel::default(), false, None)?.into();
-    *cached = Some(DefaultOverlay {
-        framework_hash,
-        dex: Arc::clone(&dex),
-    });
-    Ok(dex)
-}
-
 /// Build an immutable default framework for AOT and packaged launchers.
 /// ART verifies the classes in a DEX against its predecessors. The SDK
 /// overrides have to win class lookup but also need the rest of the framework
@@ -115,7 +92,8 @@ pub fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
     const LIMIT: u64 = 64 * 1024 * 1024;
     let mut source = zip::ZipArchive::new(BufReader::new(File::open(framework)?))?;
     let dex = read_classes(&mut source)?;
-    let overlay = default_overlay(&dex)?;
+    let charging = host::is_charging();
+    let overlay = cache::overlay(&dex, SdkLevel::default(), charging, None)?;
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Stored)
         .last_modified_time(zip::DateTime::default())
@@ -154,11 +132,26 @@ pub fn bundle_framework(framework: &Path) -> Result<Vec<u8>> {
     out.start_file("META-INF/shiraz-sdk.properties", options)?;
     writeln!(
         out,
-        "sdk={}\nsource=classes2.dex\nsha256={:x}",
+        "sdk={}\nsource=classes2.dex\nsha256={:x}\ngenerator={}\ncharging={charging}",
         SdkLevel::default(),
-        Sha256::digest(&dex)
+        Sha256::digest(&dex),
+        env!("SHIRAZ_SDK_GENERATOR")
     )?;
     Ok(out.finish()?.into_inner())
+}
+
+// The AOT fingerprint covers the complete jar, but an intact jar can
+// still have been produced by a different version of this SDK generator.
+fn current_bundle(path: &Path, charging: bool) -> Option<()> {
+    let mut jar = zip::ZipArchive::new(BufReader::new(File::open(path).ok()?)).ok()?;
+    let entry = jar.by_name("META-INF/shiraz-sdk.properties").ok()?;
+    let mut metadata = String::new();
+    entry.take(1025).read_to_string(&mut metadata).ok()?;
+    let suffix = format!(
+        "\ngenerator={}\ncharging={charging}\n",
+        env!("SHIRAZ_SDK_GENERATOR")
+    );
+    (metadata.len() <= 1024 && metadata.ends_with(&suffix)).then_some(())
 }
 
 /// Select only the cache entry verified for this framework, boot image and ISA.
@@ -175,6 +168,7 @@ pub(crate) fn compiled_framework(
         && std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
         && shiraz_aot::framework_aot_ready_for_isa(cache, root, host, isa)
     {
+        current_bundle(&path, host::is_charging())?;
         Some(path)
     } else {
         None
@@ -203,19 +197,18 @@ pub(crate) fn stage_for_launch(
     work: &Path,
     sdk: SdkLevel,
     framework: &Path,
-    bridge: Option<&crate::digitalis::Digitalis>,
     check_origin: Option<&str>,
+    cache_env: Option<&BTreeMap<String, String>>,
 ) -> Result<PathBuf> {
     let bytes = read_jar(framework)?;
-    let gles_only = bridge.is_some_and(|bridge| !bridge.vulkan);
-    let overlay = if sdk == SdkLevel::default() && !gles_only && check_origin.is_none() {
-        default_overlay(&bytes)?
+    let overlay = if check_origin.is_some() {
+        // A probe embeds a launch-specific destination. Never reuse or cache it.
+        build(&bytes, sdk, host::is_charging(), check_origin)?.into()
     } else {
-        build(&bytes, sdk, gles_only, check_origin)?.into()
+        cache::overlay(&bytes, sdk, host::is_charging(), cache_env)?
     };
-    let suffix = if gles_only { "-gles" } else { "" };
     let probe = if check_origin.is_some() { "-check" } else { "" };
-    let path = work.join(format!("sdk-{sdk}{suffix}{probe}.dex"));
+    let path = work.join(format!("sdk-{sdk}{probe}.dex"));
     atomic_write_file(&path, &overlay, 0o400, false)?;
     Ok(path)
 }
@@ -255,7 +248,7 @@ fn dex_error(e: impl std::fmt::Display) -> ArtError {
 fn build(
     bytes: &[u8],
     sdk: SdkLevel,
-    gles_only: bool,
+    charging: bool,
     check_origin: Option<&str>,
 ) -> Result<Vec<u8>> {
     let mut wanted = vec![
@@ -305,13 +298,17 @@ fn build(
     wanted.extend(graphics::CLASSES);
     wanted.extend(web::CLASSES);
     wanted.extend(parcel::geometry::CLASSES);
-    wanted.extend([desktop::ORIENTATION, desktop::SERVICES]);
+    wanted.extend([
+        desktop::ORIENTATION,
+        desktop::SERVICES,
+        application::PACKAGES,
+    ]);
     if sdk.level() >= 28 {
         wanted.push(VIEW_CONFIG);
         wanted.push(text::TEXT);
     }
     if sdk.level() >= 29 {
-        wanted.extend([application::INFO, application::PACKAGES, assets::RESOLVER]);
+        wanted.extend([application::INFO, assets::RESOLVER]);
     }
     if sdk.level() >= 30 {
         wanted.push(VIEW);
@@ -328,8 +325,39 @@ fn build(
     // Some packaging targets carry a reduced set of framework classes.
     // Extend public fields only for classes present in this runtime.
     let mut selected = wanted.clone();
+    selected.extend([
+        assets::STREAM,
+        desktop::SURFACE,
+        desktop::WINDOW,
+        xml::DRAWABLE,
+    ]);
     constants::include(&mut selected, sdk);
     let mut classes = select_classes(bytes, &selected)?;
+    resources::selectors::extend(&mut classes);
+    if let Some(window) = classes
+        .iter_mut()
+        .find(|c| c.name.as_jni_type() == desktop::WINDOW)
+    {
+        desktop::window(window)?;
+    }
+    if let Some(stream) = classes
+        .iter_mut()
+        .find(|c| c.name.as_jni_type() == assets::STREAM)
+    {
+        assets::stream(stream)?;
+    }
+    if let Some(surface) = classes
+        .iter_mut()
+        .find(|c| c.name.as_jni_type() == desktop::SURFACE)
+    {
+        desktop::surface(surface)?;
+    }
+    if let Some(drawable) = classes
+        .iter_mut()
+        .find(|c| c.name.as_jni_type() == xml::DRAWABLE)
+    {
+        xml::shape(drawable);
+    }
     for name in wanted {
         let class = classes
             .iter_mut()
@@ -342,7 +370,11 @@ fn build(
             assets::RESOLVER => assets::resolver(class),
             text::SPAN => text::span(class)?,
             name if web::CLASSES.contains(&name) => web::extend(class, name, sdk)?,
-            application::INFO | application::PACKAGES => application::extend(class, sdk)?,
+            application::INFO => application::extend(class, sdk)?,
+            application::PACKAGES => {
+                application::extend(class, sdk)?;
+                filter_data::extend(class)?;
+            }
             ca_store::PROVIDER => ca_store::provider(class)?,
             parcel::PARCEL => parcel::extend(class, sdk)?,
             bundle::BUNDLE => bundle::extend(class),
@@ -362,7 +394,7 @@ fn build(
             name if egl::CLASSES.contains(&name) => egl::extend(class, name)?,
             name if graphics::CLASSES.contains(&name) => graphics::extend(class, name, sdk),
             VIEW_CONFIG => host::gesture_thresholds(class, sdk),
-            BATTERY => host::battery(class)?,
+            BATTERY => host::battery(class, charging)?,
             vibrator::VIBRATOR => vibrator::extend(class, sdk),
             network_check::CAPS => network_check::capabilities(class)?,
             looper::LOOPER => {
@@ -389,7 +421,7 @@ fn build(
             }
             text::TEXT => text::extend(class)?,
             services::PACKAGES => {
-                services::packages(class, gles_only)?;
+                services::packages(class)?;
                 services::queries::extend(class, sdk);
                 icons::extend(class);
             }

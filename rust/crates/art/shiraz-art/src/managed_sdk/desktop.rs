@@ -12,7 +12,102 @@ use smali::types::{
 
 pub(super) const ORIENTATION: &str = "Lshiraz/runtime/OrientationRequest;";
 pub(super) const SERVICES: &str = "Lshiraz/runtime/HostServices;";
+pub(super) const SURFACE: &str = "Landroid/view/SurfaceView;";
+pub(super) const WINDOW: &str = "Lshiraz/runtime/ActivityWindowState;";
 const UNSUPPORTED: &str = "Ljava/lang/UnsupportedOperationException;";
+
+/// On a touch-only Wayland seat, focus arrives with the first press. A
+/// remapped surface needs the same first-frame allowance as a new window.
+/// Otherwise the presenter can repaint the old buffer while the activity
+/// remains stopped until a tap. Focus loss while mapped still pauses it.
+pub(super) fn window(class: &mut SmaliClass) -> Result<()> {
+    let m = method(class, "visibility", "(Z)Z")?;
+    m.locals = m.locals.max(1);
+    m.ops.splice(
+        0..0,
+        [
+            Op(IfNez {
+                reg: p(1),
+                offset: label("map"),
+            }),
+            literal(v(0), shiraz_types::window::REQUEST),
+            static_call(
+                "Ljava/lang/System;",
+                "getenv",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[v(0)],
+            ),
+            Op(MoveResultObject { dest: v(0) }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("map"),
+            }),
+            Op(IPutBoolean {
+                src: p(1),
+                object: p(0),
+                field: member(WINDOW, "everFocused", "Z"),
+            }),
+            SmaliOp::Label(label("map")),
+        ],
+    );
+    Ok(())
+}
+
+/// A resident window can keep an attached surface while paused. Recreating
+/// its native buffers on every activation presents an empty surface before
+/// the first producer frame. Still destroy on view hide or detach and never
+/// create a new surface behind a hidden window.
+pub(super) fn surface(class: &mut SmaliClass) -> Result<()> {
+    use smali::types::SmaliOp::Label;
+    let m = method(class, "wanted", "()Z")?;
+    let (check, visible) = m
+        .ops
+        .windows(3)
+        .enumerate()
+        .find_map(|(i, ops)| match ops {
+            [
+                Op(InvokeVirtual { method, .. }),
+                Op(MoveResult { dest }),
+                Op(IfNez { reg, offset }),
+            ] if method.name == "getWindowVisibility" && dest == reg && *reg == v(0) => {
+                Some((i + 2, offset.clone()))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| dex_error("missing SurfaceView visibility check"))?;
+    m.ops.splice(
+        check..=check,
+        [
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("attached"),
+            }),
+            Op(IGetBoolean {
+                dest: v(0),
+                object: p(0),
+                field: member(SURFACE, "active", "Z"),
+            }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: visible.clone(),
+            }),
+            literal(v(0), shiraz_types::window::REQUEST),
+            static_call(
+                "Ljava/lang/System;",
+                "getenv",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[v(0)],
+            ),
+            Op(MoveResultObject { dest: v(0) }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: visible,
+            }),
+            Label(label("attached")),
+        ],
+    );
+    Ok(())
+}
 
 // Keep the framework's monitor, validation, preference deduplication and
 // one-shot resize. Behind uses the existing window. Sensor requests follow

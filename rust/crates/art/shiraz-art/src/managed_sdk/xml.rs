@@ -12,7 +12,30 @@ use smali::types::{
 };
 
 pub(super) const READER: &str = "Lshiraz/runtime/BinaryXml;";
+pub(super) const DRAWABLE: &str = "Lshiraz/runtime/DrawableXml;";
 const GET: &str = "(I)Ljava/lang/String;";
+
+/// Layout parameters on a <shape> root are inert. Intrinsic dimensions
+/// come from its <size> child. Keep strict validation of child attributes
+/// and unrelated namespaces, and leave frameworks without this check alone.
+pub(super) fn shape(class: &mut SmaliClass) {
+    let Some(method) = class.methods.iter_mut().find(|m| m.name == "shape") else {
+        return;
+    };
+    for op in &mut method.ops {
+        if let Op(ConstString { value, .. } | ConstStringJumbo { value, .. }) = op
+            && value.starts_with("shape dither visible ")
+        {
+            for name in ["layout_width", "layout_height"] {
+                if !value.split_ascii_whitespace().any(|key| key == name) {
+                    value.push(' ');
+                    value.push_str(name);
+                }
+            }
+            break;
+        }
+    }
+}
 
 pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
     let read = class

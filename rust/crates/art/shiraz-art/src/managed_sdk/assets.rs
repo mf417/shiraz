@@ -15,6 +15,7 @@ use smali::types::{
 };
 
 pub(super) const ASSET: &str = "Landroid/content/res/AssetFileDescriptor;";
+pub(super) const STREAM: &str = "Landroid/content/res/AssetManager$AssetInputStream;";
 pub(super) const INPUT: &str = "Landroid/content/res/AssetFileDescriptor$AutoCloseInputStream;";
 pub(super) const RESOLVER: &str = "Landroid/content/ContentResolver;";
 const FD: &str = "Landroid/os/ParcelFileDescriptor;";
@@ -23,6 +24,75 @@ const FACTORY: &str = "Landroid/content/res/ShirazAssetCreator;";
 const CREATOR: &str = "Landroid/os/Parcelable$Creator;";
 const READ: &str = "(Landroid/os/Parcel;)Landroid/content/res/AssetFileDescriptor;";
 const WRITE: &str = "(Landroid/os/Parcel;I)V";
+
+/// Android fills bulk APK asset reads up to EOF. The host JNI bridge uses
+/// a bounded 64 KiB buffer per call. Loop inside the original synchronized
+/// read so range checks, position, mark and reset stay in the framework.
+pub(super) fn stream(class: &mut SmaliClass) -> Result<()> {
+    const SIG: &str = "(J[BII)I";
+    let read = method(class, "read", "([BII)I")?;
+    let original = read
+        .ops
+        .iter_mut()
+        .find_map(|op| match op {
+            Op(InvokeStatic { method, .. })
+                if method.class == "Landroid/content/res/AssetManager;"
+                    && method.descriptor == SIG =>
+            {
+                Some(std::mem::replace(method, call(STREAM, "shirazRead", SIG)))
+            }
+            _ => None,
+        })
+        .ok_or_else(|| super::dex_error("missing asset read bridge"))?;
+    let mut helper = static_method(
+        "shirazRead",
+        SIG,
+        2,
+        vec![
+            Op(Const4 {
+                dest: v(0),
+                value: 0,
+            }),
+            Label(label("chunk")),
+            Op(InvokeStatic {
+                method: original,
+                registers: vec![p(0), p(1), p(2), p(3), p(4)],
+            }),
+            Op(MoveResult { dest: v(1) }),
+            Op(IfLez {
+                reg: v(1),
+                offset: label("eof"),
+            }),
+            Op(AddInt2Addr {
+                reg: v(0),
+                src: v(1),
+            }),
+            Op(AddInt2Addr {
+                reg: p(3),
+                src: v(1),
+            }),
+            Op(SubInt2Addr {
+                reg: p(4),
+                src: v(1),
+            }),
+            Op(IfGtz {
+                reg: p(4),
+                offset: label("chunk"),
+            }),
+            Label(label("eof")),
+            Op(IfNez {
+                reg: v(0),
+                offset: label("done"),
+            }),
+            Op(Return { src: v(1) }),
+            Label(label("done")),
+            Op(Return { src: v(0) }),
+        ],
+    );
+    helper.modifiers = vec![Modifier::Private, Modifier::Static];
+    class.methods.push(helper);
+    Ok(())
+}
 
 /// ART's FileInputStream.read() calls the virtual bulk read. The framework's
 /// single-byte wrapper was therefore subtracting the same byte twice. Use

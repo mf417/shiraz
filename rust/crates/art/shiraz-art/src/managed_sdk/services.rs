@@ -250,35 +250,43 @@ pub(super) fn host(class: &mut SmaliClass) -> Result<()> {
 
 pub(super) const PACKAGES: &str = "Landroid/content/pm/PackageManager;";
 
-pub(super) fn packages(class: &mut SmaliClass, gles_only: bool) -> Result<()> {
-    if gles_only {
-        // Match PackageManager's unavailable result even if the host GPU
-        // supports Vulkan. A translated process needs the guest proxy too.
-        replace(
-            class,
-            implementation(
-                "getVulkanCapabilities",
-                "()[I",
-                2,
-                vec![
-                    Op(Const4 {
-                        dest: v(0),
-                        value: 0,
-                    }),
-                    Op(Const4 {
-                        dest: v(1),
-                        value: -1,
-                    }),
-                    Op(FilledNewArray {
-                        registers: vec![v(0), v(1)],
-                        class: "[I".into(),
-                    }),
-                    Op(MoveResultObject { dest: v(0) }),
-                    Op(ReturnObject { src: v(0) }),
-                ],
+pub(super) fn packages(class: &mut SmaliClass) -> Result<()> {
+    // The default compiled SDK is shared by native and translated launches.
+    // Keep the host Vulkan probe behind a per-process capability check.
+    let probe = method(class, "getVulkanCapabilities", "()[I")?;
+    probe.locals = probe.locals.max(2);
+    probe.ops.splice(
+        0..0,
+        [
+            literal(v(0), super::GLES_ONLY),
+            static_call(
+                "Ljava/lang/System;",
+                "getenv",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[v(0)],
             ),
-        )?;
-    }
+            Op(MoveResultObject { dest: v(0) }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("host_vulkan"),
+            }),
+            Op(Const4 {
+                dest: v(0),
+                value: 0,
+            }),
+            Op(Const4 {
+                dest: v(1),
+                value: -1,
+            }),
+            Op(FilledNewArray {
+                registers: vec![v(0), v(1)],
+                class: "[I".into(),
+            }),
+            Op(MoveResultObject { dest: v(0) }),
+            Op(ReturnObject { src: v(0) }),
+            SmaliOp::Label(label("host_vulkan")),
+        ],
+    );
     // The launcher publishes a fixed package inventory for this process.
     // Android returns null when no installs, removals or updates have occurred
     // since the caller's sequence number.

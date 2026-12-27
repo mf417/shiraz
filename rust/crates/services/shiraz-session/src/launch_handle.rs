@@ -17,7 +17,7 @@ use crate::process_control::ProcessController;
 pub const MAX_HOST_APPS: usize = 16;
 pub const MAX_COMPLETED_BACKLOG: usize = 256;
 
-pub const SCRUBBED_SESSION_ENV: [&str; 10] = [
+pub const SCRUBBED_SESSION_ENV: [&str; 12] = [
     "SHIRAZ_BROKER_FD",
     "SHIRAZ_PACKAGE_UID",
     "SHIRAZ_SERVICE_CALLER_UID",
@@ -26,6 +26,8 @@ pub const SCRUBBED_SESSION_ENV: [&str; 10] = [
     "SHIRAZ_LIVE_INPUT",
     "SHIRAZ_EMBED_FRAME",
     "SHIRAZ_PROCESS_CONTROL_FD",
+    shiraz_types::window::WORKER_DIR,
+    shiraz_types::window::WORKER_MODE,
     "SHIRAZ_ACTIVITY_FD",
     "SHIRAZ_ACTIVITY_CALLER_UID",
 ];
@@ -270,6 +272,8 @@ pub(crate) struct LaunchRecord {
     pub work: PathBuf,
     pub handle: Arc<dyn LaunchHandle>,
     pub settings: shiraz_types::LaunchSettings,
+    #[cfg(target_os = "linux")]
+    pub resident_env: Option<BTreeMap<String, String>>,
     pub control: ProcessController,
     pub identity: PackageIdentity,
     pub inbox: Option<PathBuf>,

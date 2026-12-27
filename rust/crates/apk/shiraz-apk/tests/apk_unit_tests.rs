@@ -486,6 +486,57 @@ fn test_elf_32_64_and_rejections() {
     assert!(inspect_elf(&bad_str).is_err());
 }
 
+fn inspect_for_launch(bytes: &[u8]) -> shiraz_apk::Result<shiraz_apk::ApkReport> {
+    use sha2::{Digest, Sha256};
+    let zip = shiraz_apk::BoundedZip::open(Cursor::new(bytes), true)?;
+    let digest = shiraz_types::Sha256::from_bytes(Sha256::digest(bytes).into());
+    shiraz_apk::dex::inspect_staged_apk(zip, &digest, true)
+}
+
+#[test]
+fn launch_inspection_validates_the_same_dex_references_as_inventory() {
+    let apk = |bytes: &[u8]| {
+        write_zip(&[
+            (
+                "AndroidManifest.xml",
+                br#"<manifest package="sample.app"/>"#,
+            ),
+            ("classes.dex", bytes),
+        ])
+    };
+    let dex = dex_fixture();
+    let valid = apk(&dex);
+    let full = inspect_apk_bytes(&valid, true, None).unwrap();
+    let fast = inspect_for_launch(&valid).unwrap();
+    assert_eq!(fast.apk_sha256, full.apk_sha256);
+    assert_eq!(fast.manifest, full.manifest);
+    assert_eq!(fast.dex, full.dex);
+    assert!(fast.framework_methods.is_empty());
+    assert!(!full.framework_methods.is_empty());
+    // Offsets from dex_fixture. Corrupt each referenced table in turn.
+    for (name, off) in [
+        ("string data", 112),
+        ("type descriptor", 132),
+        ("return type", 152),
+        ("prototype parameters", 156),
+        ("method owner", 160),
+        ("method prototype", 162),
+        ("method name", 164),
+        ("class definition", 168),
+        ("parameter type", 204),
+    ] {
+        let mut malformed = dex.clone();
+        malformed[off..off + 2].fill(0xff);
+        let bytes = apk(&malformed);
+        let inventory_error = inspect_apk_bytes(&bytes, true, None).unwrap_err();
+        assert_eq!(
+            inspect_for_launch(&bytes).unwrap_err().to_string(),
+            inventory_error.to_string(),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn test_dex_and_apk_inventory_and_bounds() {
     let dex = dex_fixture();
@@ -525,6 +576,20 @@ fn test_dex_and_apk_inventory_and_bounds() {
         ("classes.dex", &dex),
         ("lib/arm64-v8a/libsample.so", &arm64_elf),
     ]);
+    let fast = inspect_for_launch(&arm_apk).unwrap();
+    assert_eq!(fast.native_abis, ["arm64-v8a"]);
+    assert!(fast.native_libraries.is_empty());
+    assert!(
+        inspect_for_launch(&write_zip(&[
+            (
+                "AndroidManifest.xml",
+                br#"<manifest package="sample.app"/>"#
+            ),
+            ("classes.dex", &dex),
+            ("lib/x86_64/libsample.so", &arm64_elf),
+        ]))
+        .is_err()
+    );
     assert!(
         inspect_apk_bytes(&arm_apk, true, Some("aarch64"))
             .unwrap()
@@ -635,6 +700,59 @@ fn test_dex_and_apk_inventory_and_bounds() {
     let mut oob_dex = dex;
     oob_dex[60..64].copy_from_slice(&0xFFFF_FFF0u32.to_le_bytes());
     assert!(Dex::parse(&oob_dex).is_err());
+}
+
+#[test]
+fn intent_filters_preserve_uri_constraints_as_a_set_or_reject_the_whole_set() {
+    use shiraz_apk::manifest::UriRule;
+
+    let rules = |data: &str| {
+        let xml = format!(
+            r#"<manifest xmlns:android="{ANDROID_NS}" package="test.links">
+                <application><activity android:name=".Link" android:exported="true">
+                    <intent-filter><action android:name="android.intent.action.VIEW"/>
+                        <data android:scheme="https"/>{data}
+                    </intent-filter>
+                </activity></application>
+            </manifest>"#
+        );
+        let m = inspect_manifest(xml.as_bytes()).unwrap();
+        let filter = &m.activities[0].filters[0];
+        // Legacy readers lack URI matching and must continue to reject this.
+        assert!(filter.unsupported_data);
+        filter.uri_data.clone()
+    };
+    assert_eq!(
+        rules(
+            r#"<data android:pathPrefix="/link"/>
+                 <data android:host="*.example.org" android:port="8443"/>
+                 <data android:sspPattern="abc.*"/>"#
+        ),
+        [
+            UriRule::Path {
+                value: "/link".into(),
+                pattern: 1
+            },
+            UriRule::Authority {
+                host: "*.example.org".into(),
+                port: Some(8443)
+            },
+            UriRule::Part {
+                value: "abc.*".into(),
+                pattern: 2
+            },
+        ]
+    );
+    for data in [
+        r#"<data android:host="a" android:port="65536"/>"#,
+        r#"<data android:host="a" android:port="+12"/>"#,
+        r#"<data android:port="80"/>"#,
+        r#"<data android:path="/no-host"/>"#,
+        r#"<data android:host="@string/host"/>"#,
+        r#"<data android:host="a"/><data android:unknown="b"/>"#,
+    ] {
+        assert!(rules(data).is_empty(), "{data}");
+    }
 }
 
 #[test]

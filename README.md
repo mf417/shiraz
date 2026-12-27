@@ -131,6 +131,28 @@ and pass `--digitalis-system` on a direct launch. See
 [the app and SDK results](docs/tested.md#rust-cli-on-linux-x86-64) for
 tested builds, required splits and remaining issues.
 
+### Reopen an app quickly on Linux
+
+The Rust CLI raises an existing sandboxed window when the APK, launch
+settings and display match. Closing the window still exits. To keep the
+activity ready while hidden, use `--warm hide`. You can also start it
+hidden before the first click.
+
+```sh
+shiraz run application.apk --no-network --warm prepare &
+shiraz run application.apk --no-network --warm status
+# Once status reports prepared, use the normal launch command.
+shiraz run application.apk --no-network
+shiraz run application.apk --no-network --warm hide
+shiraz run application.apk --no-network --warm stop
+```
+
+Preparation runs real app code and uses memory. Background work can
+continue with the original permissions. Repeat the same SDK, split and
+network options on each command. A new process still pays the cost of
+Android startup and app initialization. See [launch timing and controls](docs/DEVELOPMENT.md#measure-app-opening)
+and [measured results](docs/tested.md#linux-window-reopens).
+
 ### Build from source or use the browser
 
 - **Package an AppImage or Flatpak in your browser:** Open [Shiraz Builder](https://shiraz.foo/#builder) — no upload, everything runs locally in WebAssembly ([Builder guide](docs/BUILDER.md)).

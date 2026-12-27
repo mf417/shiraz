@@ -6,8 +6,8 @@ changes matter. New framework experiments run only in a separate test VM.
 
 ## Rust CLI on Linux x86-64
 
-On 2026-12-24 the Rust source build launched unmodified APKs under standalone
-ART with software EGL and app-only snapshots. The selected SDK controls the
+On December 24–27, 2026 the Rust source build launched unmodified APKs under
+standalone ART with software EGL and app-only captures. The selected SDK controls the
 runtime level. The app keeps its original target SDK. The table records the
 furthest observed screen and any startup refusal across repeated tests.
 
@@ -15,9 +15,9 @@ furthest observed screen and any startup refusal across repeated tests.
 | --- | --- | --- | --- |
 | X 12.54.2-prod.01 | Requires 32 | Retry | Retry |
 | Instagram 460.0.0.45.74 | Requires 28 | Page unavailable | Page unavailable |
-| TikTok 48.3.3 | Terms | Terms and birthday picker on restart | Terms |
-| Delta Chat 2.73.0 | Welcome | Welcome and profile recovery dialog | Welcome |
-| OsmAnd 5.5.4 (`net.osmand`) | Welcome | Map, search and settings | Welcome |
+| TikTok 48.3.3 | Terms | Terms, birthday picker and login forms | Terms |
+| Delta Chat 2.73.0 | Welcome and profile recovery dialog | Welcome and profile recovery dialog | Welcome and profile recovery dialog |
+| OsmAnd 5.5.4 (`net.osmand`) | Map and search | Map, search and settings | Map and search |
 
 The ARM64 builds ran through Digitalis. X used ARM64, English and mdpi
 splits. Instagram used the mdpi split. OsmAnd used ARM64 and mdpi splits.
@@ -46,7 +46,8 @@ TikTok fetched remote resources. Some runs on 32 and 33 encountered a
 HandlerThread shutdown timeout after rendering the terms screen. Four
 consecutive SDK 33 runs exited cleanly after the cancellation change.
 One earlier SDK 33 run with that change still exceeded the deadline.
-No accounts were used, terms accepted or birthday submitted. Sign-in,
+On SDK 32, a later offline test opened both the phone and email login
+forms. No account details or birthday were submitted. Sign-in,
 feeds, video playback and posting remain unverified.
 
 Delta Chat and OsmAnd ran offline. App-scoped input opened and dismissed the
@@ -121,6 +122,69 @@ an app-provided page without executing its script, rejected an oversized
 response and reported connection errors for the public URLs. These
 results only cover the embedded view. The native app outcomes are in
 the table above.
+
+### Linux window reopens
+
+These are elapsed milliseconds from invoking the Rust CLI to the first
+display refresh containing the app's newly submitted frame. All rows used
+the APK versions above, a 360 × 640 mobile window, software rendering and
+a private headless Weston compositor on x86-64 Linux. The apps ran offline.
+The host lacked Landlock, so these timing runs used a test supervisor with
+private namespaces, an allowlist of mounts and seccomp. A separate Linux
+VM exercised the packaged CLI and daemon with the production sandbox.
+VM timings are excluded.
+
+| App and screen | SDK | Under 200 ms | Median | p95 | Slowest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Delta Chat welcome | 27 | 8/8 | 53 | 121 | 121 |
+| Delta Chat welcome | 32 | 16/16 | 52 | 59 | 59 |
+| Delta Chat welcome | 33 | 8/8 | 55 | 99 | 99 |
+| OsmAnd map | 27 | 8/8 | 124 | 187 | 187 |
+| OsmAnd map | 32 | 30/30 | 89 | 118 | 122 |
+| OsmAnd map | 33 | 8/8 | 119 | 135 | 135 |
+| X retry | 32 | 39/40 | 66 | 118 | 298 |
+| Instagram unavailable | 32 | 22/22 | 52 | 98 | 104 |
+| TikTok login | 32 | 25/25 | 65 | 76 | 78 |
+
+Use the [interactive launch instructions](DEVELOPMENT.md#measure-app-opening)
+to start a window or prepare it hidden. For each reopen, hide the app,
+confirm it is absent from the display and invoke the same ordinary launch.
+Match its first surface commit after `submit` to the output's repaint and
+presentation timestamp in the Weston timeline. Inspect the displayed
+pixels too. Separate immediate taps opened the profile recovery dialog
+and map search on all three SDKs. The social app rows measure their
+offline screens. Login and feed loading remain unverified.
+
+On SDK 32, the Delta Chat profile dialog reopened in 49–135 ms over 12
+trials. OsmAnd restored a search for Koforidua and its result in 84–155 ms
+over 20 trials. Selecting the result and zooming out showed the city on
+the base map. The map and search history persisted through a restart.
+
+The same SDK and software renderer also passed these larger-window tests.
+The measurements cover display refresh. In separate trials, a tap sent
+immediately after the CLI returned opened the dialog or map search.
+
+| App | Window | Under 200 ms | Median | Slowest |
+| --- | ---: | ---: | ---: | ---: |
+| Delta Chat | 720 × 1280 | 10/10 | 57 | 74 |
+| Delta Chat | 1080 × 1920 | 10/10 | 77 | 92 |
+| OsmAnd | 720 × 1280 | 16/16 | 102 | 171 |
+| OsmAnd | 1080 × 1920 | 15/15 | 120 | 158 |
+
+Starting a new process costs more. A separate SDK 32 test measured CLI
+invocation to the first SDL swap, which can include a splash screen.
+Each build used a separate profile. These are medians of five new
+processes after one initial launch, with the same APKs and no live window.
+The precompiled column excludes the one-time compilation step.
+
+| App | Original CLI (8a5886a4) | New defaults | Precompiled framework and app |
+| --- | ---: | ---: | ---: |
+| Delta Chat | 2,412 ms | 967 ms | 453 ms |
+| OsmAnd | 5,478 ms | 2,611 ms | 1,537 ms |
+
+The initial launches with the new defaults took 3,134 ms for Delta Chat
+and 4,038 ms for OsmAnd. New processes still exceed 200 ms. App
+initialization, device performance and display size affect the results.
 
 ## Established app targets
 

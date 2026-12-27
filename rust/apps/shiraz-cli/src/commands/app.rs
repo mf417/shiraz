@@ -52,6 +52,12 @@ pub struct UninstallAppArgs {
 pub struct LaunchAppArgs {
     #[command(flatten)]
     pub sdk: super::SdkOptions,
+    #[arg(
+        long,
+        value_enum,
+        help = "Prepare, open or control a resident Linux app window"
+    )]
+    pub warm: Option<super::run::Warm>,
     pub package: String,
     #[command(flatten)]
     pub google: super::play_services::GoogleOptions,
@@ -337,13 +343,34 @@ fn ensure_daemon_running(root: &Path, env: &BTreeMap<String, String>) -> CliResu
 }
 
 pub fn cmd_launch_app(args: LaunchAppArgs) -> CliResult<i32> {
+    if args.warm.is_some()
+        && (!cfg!(target_os = "linux")
+            || args.no_sandbox
+            || args.frames.is_some()
+            || args.snapshot.is_some()
+            || args.timeout.is_some())
+    {
+        return Err(CliError::Message(
+            "--warm requires an interactive sandboxed Linux launch".into(),
+        ));
+    }
     let (root, _) = resolve_shiraz_paths();
     let mut env = current_env_map();
     ensure_nix_runtime_env(&mut env, Some(&root));
     ensure_daemon_running(&root, &env)?;
 
     let mut payload = Map::new();
-    payload.insert("cmd".into(), Value::String("launch".to_owned()));
+    // Older daemons must reject window controls instead of treating a
+    // status, hide or stop request as a launch.
+    if let Some(op) = args.warm {
+        payload.insert("cmd".into(), Value::String("window".to_owned()));
+        payload.insert(
+            "warm".into(),
+            serde_json::to_value(shiraz_types::window::Operation::from(op))?,
+        );
+    } else {
+        payload.insert("cmd".into(), Value::String("launch".to_owned()));
+    }
     payload.insert("package".into(), Value::String(args.package));
     if let Some(sdk) = args.sdk.use_sdk {
         payload.insert("use_sdk".into(), Value::from(sdk.level()));

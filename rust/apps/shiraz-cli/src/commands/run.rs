@@ -54,6 +54,12 @@ pub struct RunOptions {
     pub sdk: super::SdkOptions,
     #[arg(
         long,
+        value_enum,
+        help = "Linux resident app window. Prepare hidden or open visibly, then reuse the same launch options to control it"
+    )]
+    pub warm: Option<Warm>,
+    #[arg(
+        long,
         value_name = "DIRECTORY",
         help = "Guest system directory for ARM64 APKs on Linux x86_64 using Digitalis"
     )]
@@ -101,6 +107,27 @@ pub struct RunOptions {
         help = "Linux private mode. Offline unless --allow-network is given. Automatic for Instagram and X."
     )]
     pub isolate: bool,
+}
+
+#[derive(Clone, Copy, Debug, clap::ValueEnum)]
+pub enum Warm {
+    Prepare,
+    Open,
+    Hide,
+    Status,
+    Stop,
+}
+
+impl From<Warm> for shiraz_types::window::Operation {
+    fn from(value: Warm) -> Self {
+        match value {
+            Warm::Prepare => Self::Prepare,
+            Warm::Open => Self::Open,
+            Warm::Hide => Self::Hide,
+            Warm::Status => Self::Status,
+            Warm::Stop => Self::Stop,
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -185,8 +212,40 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
 
     let (root, host) = resolve_shiraz_paths();
     let mut env = current_env_map();
+    shiraz_art::startup::begin(&mut env);
     args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
+    let direct = cfg!(target_os = "linux") && !no_sandbox && registry.is_none();
+    let interactive =
+        direct && args.frames.is_none() && args.timeout.is_none() && args.network_check.is_none();
+    if args.warm.is_some() && !interactive {
+        return Err(CliError::Message(
+            "--warm requires a direct sandboxed Linux launch without --frames, --timeout or --network-check"
+                .into(),
+        ));
+    }
+    if direct {
+        env.entry("SHIRAZ_FAST_INSPECT".into())
+            .or_insert_with(|| "1".into());
+        env.entry("SHIRAZ_CACHE_NATIVE_LIBS".into())
+            .or_insert_with(|| "1".into());
+        if cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+            && host.join("lib64/libart-compiler.so").is_file()
+            && root.join("build/libshiraz_android_process.so").is_file()
+        {
+            let mode = env
+                .entry("SHIRAZ_ART_MODE".into())
+                .or_insert_with(|| "jit".into());
+            if mode == "jit" {
+                // Use the daemon's normal JIT launch defaults, including
+                // in the standalone CLI. Preserve every explicit override.
+                env.entry("SHIRAZ_FAST_GC".into())
+                    .or_insert_with(|| "1".into());
+                env.entry("SHIRAZ_CHECK_JNI".into())
+                    .or_insert_with(|| "0".into());
+            }
+        }
+    }
 
     if let Some(system) = &args.digitalis_system {
         if !cfg!(all(target_os = "linux", target_arch = "x86_64"))
@@ -211,6 +270,13 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     let use_sandbox = !no_sandbox;
     let allow_network = !args.no_network;
     let log_level = LogLevel::parse(&args.log_level)?;
+    #[cfg(target_os = "linux")]
+    let (report, staged) = if direct {
+        shiraz_art::launch_input::inspect(&apk, &env)?
+    } else {
+        (inspect_apk_path_with_env(&apk, true, &env)?, None)
+    };
+    #[cfg(not(target_os = "linux"))]
     let report = inspect_apk_path_with_env(&apk, true, &env)?;
     let sdk = args.sdk.use_sdk.unwrap_or_default();
     if !sdk.supports(report.manifest.min_sdk.as_deref()) {
@@ -348,6 +414,24 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     opts.environ = env;
     opts.native_split = native_split;
     opts.resource_splits = resource_splits;
+    #[cfg(target_os = "linux")]
+    if interactive && (args.warm.is_some() || opts.snapshot.is_none()) {
+        use shiraz_art::resident::{Outcome, dispatch};
+        let op = args.warm.map(Into::into);
+        match dispatch(&opts, op) {
+            Ok(Outcome::Complete(status)) => {
+                println!("{status}");
+                return Ok(0);
+            }
+            Ok(Outcome::Launch(session)) => opts.resident = Some(session.into()),
+            Ok(Outcome::Cold) => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(base) = staged {
+        return Ok(base.run(&opts)?);
+    }
     Ok(run_activity(&opts)?)
 }
 

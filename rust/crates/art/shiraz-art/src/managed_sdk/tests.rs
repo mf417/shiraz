@@ -203,7 +203,7 @@ fn profiles_are_separate_and_keep_the_shared_framework_immutable() {
 fn only_an_explicit_check_adds_a_request_to_the_guest() {
     let (dir, jar) = mock_framework();
     let origin = "https://example.com/";
-    let dex = stage_for_launch(dir.path(), SdkLevel::default(), &jar, None, Some(origin)).unwrap();
+    let dex = stage_for_launch(dir.path(), SdkLevel::default(), &jar, Some(origin), None).unwrap();
     let classes = select_classes(
         &fs::read(dex).unwrap(),
         &[looper::LOOPER, network_check::CAPS],
@@ -284,11 +284,15 @@ fn aot_sdk_matches_default_launch_and_repairs_modified_cache() {
     assert_eq!(
         metadata,
         format!(
-            "sdk={}\nsource=classes2.dex\nsha256={:x}\n",
+            "sdk={}\nsource=classes2.dex\nsha256={:x}\ngenerator={}\ncharging={}\n",
             SdkLevel::default(),
-            Sha256::digest(read_jar(&jar).unwrap())
+            Sha256::digest(read_jar(&jar).unwrap()),
+            env!("SHIRAZ_SDK_GENERATOR"),
+            host::is_charging(),
         )
     );
+    assert!(current_bundle(&bundle, host::is_charging()).is_some());
+    assert!(current_bundle(&bundle, !host::is_charging()).is_none());
     for (name, bytes) in [
         ("classes.dex", fs::read(launch).unwrap()),
         ("classes2.dex", read_jar(&jar).unwrap()),

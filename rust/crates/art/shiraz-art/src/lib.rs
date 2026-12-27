@@ -14,7 +14,11 @@ mod digitalis;
 pub mod error;
 #[cfg(target_os = "linux")]
 mod file_picker;
+mod host_cache;
+#[cfg(target_os = "linux")]
+pub mod launch_input;
 mod managed_sdk;
+pub mod startup;
 pub use managed_sdk::{bundle_framework, prepare_aot_sdk};
 #[cfg(target_os = "linux")]
 mod media_channel;
@@ -22,9 +26,13 @@ mod media_channel;
 mod microphone;
 pub mod native_payload;
 #[cfg(target_os = "linux")]
+mod private_aot;
+#[cfg(target_os = "linux")]
 mod private_files;
 pub mod profile;
 mod proxy;
+#[cfg(target_os = "linux")]
+pub mod resident;
 pub mod sdk_resources;
 pub mod session_locks;
 mod split_apks;

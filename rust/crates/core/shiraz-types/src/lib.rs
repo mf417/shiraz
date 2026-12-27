@@ -11,6 +11,7 @@ pub mod limits;
 pub mod profile;
 pub mod sandbox;
 pub mod settings;
+pub mod window;
 
 pub use abi::{
     Abi, HostOs, default_host_page_size, elf_needs_copy_load, native_abi, supports_native_abis,

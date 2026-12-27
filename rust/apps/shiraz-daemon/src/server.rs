@@ -881,16 +881,6 @@ impl ShirazDaemon {
             .flatten()
         };
 
-        if let Some(_pid) = existing_pid {
-            // If the compositor still had a visible window for this package, it focuses
-            // that window directly without invoking `launch`. A `launch` request while
-            // an old PID is still alive means the window was already closed (lingering
-            // windowless background mode or slow teardown); stop it cleanly and relaunch.
-            let d = Arc::clone(self);
-            let pkg_stop = package.clone();
-            let _ = tokio::task::spawn_blocking(move || d.stop_package_sync(&pkg_stop)).await;
-        }
-
         let (def_w, def_h, def_sandbox, cfg_wl, dbus_addr, aot_enabled) = {
             let st = self.state.lock().unwrap_or_else(|e| e.into_inner());
             (
@@ -924,9 +914,15 @@ impl ShirazDaemon {
         if let Some(requested) = requested_us {
             launch_env.insert("SHIRAZ_REQUEST_US".to_owned(), requested.to_string());
         }
-        if let Some(sdk) = args.use_sdk {
-            launch_env.insert(shiraz_types::android::SdkLevel::ENV.into(), sdk.to_string());
-        }
+        // An omitted SDK and an explicit choice of that same SDK select
+        // the same activity, including when the daemon has a configured SDK.
+        let sdk_key = shiraz_types::android::SdkLevel::ENV;
+        let sdk = args
+            .use_sdk
+            .map(|sdk| sdk.to_string())
+            .or_else(|| self.env.get(sdk_key).cloned())
+            .unwrap_or_else(|| shiraz_types::android::SdkLevel::default().to_string());
+        launch_env.insert(sdk_key.into(), sdk);
         match shiraz_play_services::Policy::resolve(&self.env, args.enable_google_services) {
             Ok(policy) => policy.apply(&mut launch_env),
             Err(error) => {
@@ -1019,6 +1015,36 @@ impl ShirazDaemon {
                 }
             };
 
+        #[cfg(target_os = "linux")]
+        match self
+            .window_request(
+                &package,
+                args.warm,
+                &settings,
+                &mut launch_env,
+                existing_pid.is_some(),
+            )
+            .await
+        {
+            Ok(Some(reply)) => return reply,
+            Ok(None) => (),
+            Err(error) => return DaemonReply::Error { error },
+        }
+        #[cfg(not(target_os = "linux"))]
+        if args.warm.is_some() {
+            return DaemonReply::Error {
+                error: "Resident windows require Linux".into(),
+            };
+        }
+
+        if existing_pid.is_some() {
+            // A nonresident worker can outlive its closed window. Preserve
+            // ordinary relaunch semantics only after checking for a resident.
+            let d = Arc::clone(self);
+            let pkg_stop = package.clone();
+            let _ = tokio::task::spawn_blocking(move || d.stop_package_sync(&pkg_stop)).await;
+        }
+
         tokio::task::spawn_blocking(|| {
             let _ = boost_gpu_freq(Duration::from_secs(3));
         });
@@ -1109,6 +1135,69 @@ impl ShirazDaemon {
             desktop_id: format!("{}.Shiraz.desktop", args.package.trim()),
             aot_ready,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    async fn window_request(
+        &self,
+        package: &str,
+        requested: Option<shiraz_types::window::Operation>,
+        settings: &LaunchSettings,
+        env: &mut BTreeMap<String, String>,
+        running: bool,
+    ) -> std::result::Result<Option<DaemonReply>, String> {
+        use shiraz_types::window::{Operation, WORKER_MODE};
+        let interactive = settings.sandbox
+            && settings.frames.is_none()
+            && settings.timeout.is_none()
+            && settings.snapshot.is_none()
+            && settings.embed.is_none();
+        if requested.is_some() && !interactive {
+            return Err("Resident windows require an interactive sandboxed launch".into());
+        }
+        let op = requested.unwrap_or(Operation::Open);
+        let start = Instant::now();
+        let reply = |pid, state| {
+            Some(DaemonReply::Window {
+                package: package.to_owned(),
+                pid,
+                state,
+                launch_ms: start.elapsed().as_millis() as u64,
+            })
+        };
+        if running {
+            let worker = self
+                .session
+                .resident_worker(package, settings, env)
+                .map_err(|e| e.to_string())?;
+            if let Some((pid, work)) = worker {
+                let state = tokio::task::spawn_blocking(move || {
+                    shiraz_art::resident::control_worker(&work, op)
+                })
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+                return Ok(reply(pid, state));
+            }
+            if requested.is_some() {
+                return Err("Package is running without a resident window".into());
+            }
+        }
+        if let Some(operation) = requested {
+            let mode = match operation {
+                Operation::Prepare => "prepare",
+                Operation::Open => "open",
+                Operation::Status => return Ok(reply(0, "stopped")),
+                Operation::Hide | Operation::Stop => {
+                    return Err("No matching resident launch".into());
+                }
+            };
+            shiraz_art::resident::bridge_path(&self.root).map_err(|e| e.to_string())?;
+            env.insert(WORKER_MODE.into(), mode.into());
+        } else if interactive && shiraz_art::resident::auto_reuse(&self.root, &self.env) {
+            env.insert(WORKER_MODE.into(), "open".into());
+        }
+        Ok(None)
     }
 
     async fn handle_configure(self: &Arc<Self>, args: ConfigureArgs) -> DaemonReply {

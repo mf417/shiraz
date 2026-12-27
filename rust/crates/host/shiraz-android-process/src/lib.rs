@@ -24,6 +24,13 @@ use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
 use std::sync::OnceLock;
 
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod art;
+
 const PROFILE_PROPERTIES: &[(&[u8], &[u8])] = &[
     (b"ro.product.model\0", b"SHIRAZ_ANDROID_MODEL\0"),
     (

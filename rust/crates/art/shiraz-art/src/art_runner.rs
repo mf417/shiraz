@@ -281,6 +281,8 @@ pub struct RunActivityOptions {
     pub echo_logs_to_stdio: bool,
     pub native_split: Option<PathBuf>,
     pub resource_splits: Vec<PathBuf>,
+    #[cfg(target_os = "linux")]
+    pub resident: Option<Arc<crate::resident::Session>>,
 }
 
 impl RunActivityOptions {
@@ -314,6 +316,8 @@ impl RunActivityOptions {
             echo_logs_to_stdio: true,
             native_split: None,
             resource_splits: Vec::new(),
+            #[cfg(target_os = "linux")]
+            resident: None,
         }
     }
 }
@@ -329,6 +333,19 @@ pub fn requires_isolation(package: &str) -> bool {
 
 /// Validates and executes an activity, service, receiver, or job via ART (`runtime.py:1803-2481`).
 pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
+    run_inner(
+        opts,
+        #[cfg(target_os = "linux")]
+        None,
+    )
+}
+
+pub(crate) fn run_inner(
+    opts: &RunActivityOptions,
+    #[cfg(target_os = "linux")] staged: Option<crate::launch_input::StagedBase>,
+) -> Result<i32> {
+    let milestone = |stage| crate::startup::mark(&opts.environ, stage);
+    milestone("inspected");
     if !opts.allow_network && !opts.sandbox {
         return Err(ArtError::Format(
             "Disabling network requires sandbox=True".to_owned(),
@@ -642,26 +659,26 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
 
     let inputs =
         runtime_inputs(system, &opts.root, &opts.host, execution_mode)?.for_sdk(&opts.root, sdk)?;
+    milestone("inputs");
     let legacy_http = opts.root.join("build/shiraz-legacy-http.jar");
     let input_apk = std::fs::canonicalize(&opts.apk)?;
     #[cfg(target_os = "linux")]
-    let mut private = if opts.sandbox && system == HostOs::Linux {
-        Some(crate::private_files::PrivateFiles::new(isolate)?)
-    } else {
-        None
-    };
-    #[cfg(target_os = "linux")]
-    let apk = if let Some(files) = &private {
-        let (staged, actual) = files.apk(&input_apk, 0)?;
-        if actual != opts.report.apk_sha256 {
-            return Err(ArtError::Permission("APK changed after inspection".into()));
+    let (mut private, prepared) = if opts.sandbox && system == HostOs::Linux {
+        if let Some(mut base) = staged {
+            if base.source != input_apk || base.digest.as_ref() != opts.report.apk_sha256 {
+                return Err(ArtError::Permission("Staged APK identity mismatch".into()));
+            }
+            base.files.set_isolated(isolate);
+            (Some(base.files), Some(base.path))
+        } else {
+            (
+                Some(crate::private_files::PrivateFiles::new(isolate)?),
+                None,
+            )
         }
-        staged
     } else {
-        input_apk.clone()
+        (None, None)
     };
-    #[cfg(not(target_os = "linux"))]
-    let apk = input_apk.clone();
     if opts.resource_splits.len() > 32 {
         return Err(ArtError::Format("Too many resource splits".into()));
     }
@@ -672,41 +689,46 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             "Resource splits require the Linux sandbox".into(),
         ));
     }
-    let mut splits: Vec<crate::split_apks::Split> = Vec::new();
-    let mut budget = shiraz_apk::MAX_TOTAL;
-    let parts = opts
-        .native_split
-        .iter()
-        .map(|p| (p, true))
-        .chain(opts.resource_splits.iter().map(|p| (p, false)));
-    for (source, native) in parts {
-        if opts.registry.is_some() {
-            return Err(ArtError::Format(
-                "Registered split APK launch is not implemented".into(),
-            ));
-        }
-        let path = source.canonicalize()?;
+    let base = || -> Result<PathBuf> {
         #[cfg(target_os = "linux")]
-        let path = if let Some(files) = &private {
-            files.apk(&path, splits.len() + 1)?.0
-        } else {
-            path
-        };
-        let split = crate::split_apks::inspect(path, &opts.report, native, &mut budget)?;
-        if splits.iter().any(|s| s.name == split.name) {
-            return Err(ArtError::Format("Duplicate APK split name".into()));
+        if let Some(files) = &private {
+            if let Some(path) = prepared {
+                return Ok(path);
+            }
+            let (path, actual) = files.apk(&input_apk, 0)?;
+            if actual.as_ref() != opts.report.apk_sha256 {
+                return Err(ArtError::Permission("APK changed after inspection".into()));
+            }
+            return Ok(path);
         }
-        #[cfg(target_os = "linux")]
-        let split = if let Some(files) = &private {
-            files.name_split(split)?
-        } else {
-            split
-        };
-        splits.push(split);
-    }
-    // Android reports splits by name. Keep profile identity stable when
-    // arguments are supplied in a different order.
-    splits.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+        Ok(input_apk.clone())
+    };
+    let parts = || {
+        let splits = crate::split_apks::stage(
+            opts,
+            #[cfg(target_os = "linux")]
+            private.as_ref(),
+        )?;
+        milestone("splits_staged");
+        Ok::<_, ArtError>(splits)
+    };
+    let (apk, splits) = if opts.native_split.is_none() && opts.resource_splits.is_empty() {
+        let apk = base()?;
+        milestone("base_staged");
+        (apk, Vec::new())
+    } else {
+        // Only one helper, regardless of split count. The base and the
+        // split set have separate read handles and staging names.
+        std::thread::scope(|scope| -> Result<_> {
+            let worker = std::thread::Builder::new().spawn_scoped(scope, parts)?;
+            let apk = base();
+            milestone("base_staged");
+            let splits = worker
+                .join()
+                .map_err(|_| ArtError::Format("Split staging failed".into()))?;
+            Ok((apk?, splits?))
+        })?
+    };
 
     let native_split = splits.iter().find(|s| !s.native_abis.is_empty());
     let (native_source, effective_native_abis) = match native_split {
@@ -759,12 +781,36 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     let mut cp_framework = inputs.framework.clone();
     let mut bundled = false;
     let mut cp_apk = apk.clone();
+    #[cfg(target_os = "linux")]
+    let compiled = if private.is_some() && execution_mode == "jit" {
+        art_isa_for_machine(&machine)
+            .ok()
+            .and_then(|isa| crate::private_aot::select(opts, sdk, isa, &apk))
+    } else {
+        None
+    };
+    #[cfg(target_os = "linux")]
+    if let Some(cache) = &compiled {
+        milestone("boot_aot");
+        if let Some(framework) = &cache.framework {
+            cp_framework = framework.clone();
+            bundled = true;
+            milestone("framework_aot");
+        }
+        if cache.app {
+            milestone("app_aot");
+            if opts.environ.get("SHIRAZ_ART_USE_JIT").map(String::as_str) == Some("0") {
+                execution_options = vec!["-Xusejit:false".to_owned()];
+            }
+        }
+    }
     let aot_dir_raw = opts
         .environ
         .get("SHIRAZ_AOT_DIR")
         .map(|s| s.trim())
         .unwrap_or("");
     if !darwin
+        && !(opts.sandbox && system == HostOs::Linux)
         && !aot_dir_raw.is_empty()
         && execution_mode != "interpreter"
         && let Ok(isa) = art_isa_for_machine(&machine)
@@ -776,9 +822,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             Some(&apk),
             Some(&opts.report.apk_sha256),
         );
-        let sdk_jar = if opts.network_check.is_none()
-            && digitalis.as_ref().is_none_or(|bridge| bridge.vulkan)
-        {
+        let sdk_jar = if opts.network_check.is_none() {
             crate::managed_sdk::compiled_framework(
                 Path::new(aot_dir_raw),
                 isa,
@@ -956,6 +1000,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     }
 
     let app_lib = work.join("app_lib");
+    milestone("work_ready");
     let target_arch = if app_abi == Some(Abi::X86_64) {
         "x86_64"
     } else {
@@ -1007,6 +1052,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         }
     }
     std::fs::create_dir_all(&app_lib)?;
+    milestone("libs_ready");
 
     let metadata = work.join("application.properties");
     let mut facts = application_metadata_for_apk(&apk, &manifest, &data)?;
@@ -1077,6 +1123,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         }
         None => None,
     };
+    milestone("metadata_ready");
     let sdk_dex = if bundled {
         None
     } else {
@@ -1084,8 +1131,8 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
             &work,
             sdk,
             &inputs.framework,
-            digitalis.as_ref(),
             check_origin.as_deref(),
+            (opts.sandbox && system == HostOs::Linux).then_some(&opts.environ),
         )?;
         classpath = format!("{}:{classpath}", dex.display());
         Some(dex)
@@ -1097,12 +1144,30 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         _ => snapshot,
     };
     let boot = crate::managed_sdk::stage_boot(&work, sdk, &opts.host, system)?;
+    milestone("sdk_ready");
+    let launch_env = opts.environ.clone();
+    #[cfg(target_os = "linux")]
+    let launch_env = {
+        let mut env = launch_env;
+        if private.is_some() {
+            env.remove("SHIRAZ_AOT_DIR");
+            if let Some(cache) = &compiled {
+                env.insert("SHIRAZ_AOT_DIR".into(), cache.cache.display().to_string());
+            }
+        }
+        env.remove(shiraz_types::window::REQUEST);
+        env.remove(shiraz_types::window::REPLY);
+        if let Some(session) = &opts.resident {
+            session.preload(&mut env)?;
+        }
+        env
+    };
     let (mut command, mut env) = launch_command_with_boot(
         &LaunchCommandSpec {
             system,
             root: opts.root.clone(),
             host: opts.host.clone(),
-            environ: opts.environ.clone(),
+            environ: launch_env,
             vm: inputs.vm,
             classpath,
             framework_resources: inputs.framework_resources.clone(),
@@ -1199,6 +1264,10 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
     let effective_allow_network = network && !is_isolated_service;
     // This is a hint for framework queries. The Linux namespace and syscall
     // filter independently enforce the policy for Java and native code.
+    env.remove(crate::managed_sdk::GLES_ONLY);
+    if digitalis.as_ref().is_some_and(|bridge| !bridge.vulkan) {
+        env.insert(crate::managed_sdk::GLES_ONLY.into(), "1".into());
+    }
     env.remove("SHIRAZ_OFFLINE");
     if !effective_allow_network {
         env.insert("SHIRAZ_OFFLINE".into(), "1".into());
@@ -1243,7 +1312,11 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
                 ro_paths.push(canon.to_string_lossy().into_owned());
             }
         }
-        if !aot_dir_raw.is_empty() {
+        #[cfg(target_os = "linux")]
+        if let Some(cache) = compiled {
+            ro_paths.extend(cache.files);
+        }
+        if system != HostOs::Linux && !aot_dir_raw.is_empty() {
             push_canon_if_uncovered(&mut ro_paths, Path::new(aot_dir_raw));
         }
         if let Some(ref dp) = device_profile {
@@ -1342,6 +1415,9 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         }
         #[cfg(target_os = "linux")]
         if let Some(files) = &mut private {
+            if let Some(session) = &opts.resident {
+                session.configure(&mut env, &mut ro_paths, &mut extra_rw);
+            }
             files.configure(
                 &mut env,
                 &work,
@@ -1427,6 +1503,7 @@ pub fn run_activity(opts: &RunActivityOptions) -> Result<i32> {
         eprintln!("App data: {}\nLogs: {}", data.display(), logs.display());
     }
     let launch = || {
+        milestone("spawn");
         run_with_live_logs(
             &command,
             &run_cwd,

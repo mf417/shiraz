@@ -161,9 +161,9 @@ make digitalis-platform-proxies build/libjnigraphics.so \
 make digitalis-platform-smoke DIGITALIS_GUEST_SYSTEM="$DIGITALIS_GUEST_SYSTEM"
 
 cargo build --manifest-path rust/Cargo.toml --release --locked \
-  -p shiraz-cli -p shiraz-sandbox-exec -p shiraz-android-process \
+  -p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec \
   -p shiraz-digitalis-libc -p shiraz-digitalis-jnigraphics
-install -m 755 rust/target/release/libshiraz_android_process.so build/
+make rust-launch-bridges
 install -d build/digitalis-host/rust
 install -m 755 rust/target/release/libberberis_proxy_libc.so \
   rust/target/release/libberberis_proxy_libjnigraphics.so build/digitalis-host/rust/
@@ -215,6 +215,60 @@ Translated runs use a default address-space ceiling of 80 GiB, subject to
 the hard limit. Native runs keep the 32 GiB default. An explicit
 `SHIRAZ_SANDBOX_MEMORY_MB` still applies. These limits describe virtual
 memory reservations. Physical usage depends on the app.
+
+### Measure app opening
+
+Build the Rust CLI, sandbox helper and daemon in release mode. Run
+`make rust-launch-bridges` after a source build to install the two Rust
+libraries for the host ART process. The standalone build includes them.
+Direct runs of ARM64 APKs on x86-64 still need Digitalis and their matching
+splits. Use a graphical session with Wayland for isolated windows.
+
+The Linux CLI supports these interactive window operations on `run`,
+`store run` and `launch-app`. Repeat the original launch options each time.
+
+| Operation | Effect |
+| --- | --- |
+| Ordinary launch | Start visibly, or resume a matching live activity and wait for its next SDL presentation. |
+| `--warm prepare` | Start hidden, render the initial content, then pause the activity. A direct run stays attached to the terminal. |
+| `--warm open` | Explicitly request a reusable visible window. |
+| `--warm status` | Query the launch without starting an activity. Wait for `prepared` before timing a prepared open. |
+| `--warm hide` | Hide the window and pause the activity while retaining process state. |
+| `--warm stop` | Request normal exit and wait for the supervisor to release the window. |
+
+For example, after `shiraz install-app application.apk`, prepare the
+registered package with `shiraz launch-app org.example.app --warm prepare`.
+Check `shiraz launch-app org.example.app --warm status` and then time
+`shiraz launch-app org.example.app`. A new daemon worker returns its PID
+before the first frame. A reused window returns `presented` after SDL swaps
+the resumed frame. The first call can report `pending` during startup.
+The daemon and CLI must both support the window protocol.
+
+An interactive window retains the original permissions, profile and app
+memory. Hiding also keeps background workers and any allowed networking
+alive. Closing the window or stopping it releases that process. Set
+`SHIRAZ_REUSE_WINDOWS=0` in the direct launcher or before starting the daemon
+to disable automatic registration. Explicit window controls require the
+sandbox. Batch runs with `--frames`, `--timeout` or `--network-check` start
+separately. Use `launch-app` for enrolled packages instead of `run --registry`.
+
+For a new process, set `SHIRAZ_ANIMATION_PROFILE=1` before launching.
+Compare the monotonic microsecond timestamps in `SHIRAZ_MOTION` for
+`request`, `spawn`, `start`, `activity_created`, `submit` and `swap`.
+For repeated opens, start the timer before invoking the CLI and use
+`shown`, `submit` and `swap` in the original activity's log. For a visible
+latency measurement, also record the compositor's first repaint of that
+surface and its presentation timestamp. Check a tap against the newly
+shown UI. Report first-use cost, a new process with populated caches and
+reopening a live app separately. A splash frame can precede usable content.
+
+Linux caches validated launch metadata and generated SDK code under
+`$XDG_CACHE_HOME/shiraz` (normally `~/.cache/shiraz`). A new process still
+checks the private APK copy against its digest. Installation can also
+precompile the boot image, framework and app. The sandbox mounts only the
+selected compiled inputs. A missing or stale entry falls back to runtime
+compilation. Use `SHIRAZ_FAST_INSPECT=0`, `SHIRAZ_CACHE_NATIVE_LIBS=0` or
+`SHIRAZ_AOT_DIR=` to isolate these costs during a direct launch.
 
 ### Platform resources
 
@@ -329,13 +383,16 @@ remain local to Shiraz. Use the XML stream methods for persistent storage.
 
 On Linux with standalone ART, the compiled framework, framework resources
 and native libraries, run the SDK regression tests from the repository root.
+The resource test uses the framework build's `.deps/framework-res/aapt2`.
+Set `AAPT2` to an absolute executable path to use a separate installation.
 
 ```sh
 (cd rust && cargo test --locked -p shiraz-art --lib managed_sdk -- --include-ignored)
 ```
 
-The execution test generates its own small DEX and starts ART on SDK 27,
-32 and 33. It exercises Bundle copies, nested persistable values, malformed
+The execution test generates its own small DEX, compiles a resource-only
+APK and starts ART on SDK 27, 32 and 33. It checks selector states, alpha
+and drawable dimensions. It exercises Bundle copies, nested persistable values, malformed
 Parcel tags, character and sparse arrays, content URI IDs, layered drawable
 callbacks, relative padding and HandlerThread shutdown. It checks display
 mode parcels, configuration updates, script-sensitive locale matching,

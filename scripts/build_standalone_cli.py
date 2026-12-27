@@ -30,6 +30,8 @@ BRIDGES = (
     *(f'lib{name}.so' for name in runtime.RUNTIME_LIBS),
     'libshiraz-power.so',
     'libshiraz-warm-pool.so',
+    'libshiraz_android_process.so',
+    'libshiraz_warm_pool_jni.so',
     'libandroid.so.0',
     'libEGL_shim.so',
     'libEGL_shiraz.so.1',

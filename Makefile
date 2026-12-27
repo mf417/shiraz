@@ -2218,7 +2218,15 @@ RUST_STANDALONE_TARGET := $(HOST_ARCH)-unknown-linux-musl
 RUST_MUSL_CC := CC_$(subst -,_,$(RUST_STANDALONE_TARGET))
 RUST_MUSL_LINKER := CARGO_TARGET_$(shell echo $(RUST_STANDALONE_TARGET) | tr 'a-z-' 'A-Z_')_LINKER
 RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
-.PHONY: rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
+.PHONY: rust-launch-bridges rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
+# ART is a host glibc process even when its launcher is a static musl binary.
+# Keep the Rust libraries separate from the legacy launcher's native targets.
+rust-launch-bridges:
+	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked --release --target-dir "$(RUST_STANDALONE_DIR)" \
+		-p shiraz-android-process -p shiraz-warm-pool-jni
+	install -Dm755 "$(RUST_STANDALONE_DIR)/release/libshiraz_android_process.so" build/libshiraz_android_process.so
+	install -Dm755 "$(RUST_STANDALONE_DIR)/release/libshiraz_warm_pool_jni.so" build/libshiraz_warm_pool_jni.so
+
 rust-standalone:
 	$(MAKE) runtime-art
 	$(MAKE) build framework ndk-build system-video build/libEGL_shiraz.so.1
@@ -2243,7 +2251,7 @@ rust-standalone-bins:
 		--target $(RUST_STANDALONE_TARGET) --target-dir "$(RUST_STANDALONE_DIR)" \
 		-p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec -p shiraz-standalone
 
-rust-standalone-package: rust-standalone-bins
+rust-standalone-package: rust-standalone-bins rust-launch-bridges
 	python3 scripts/build_standalone_cli.py --bin-dir "$(RUST_STANDALONE_DIR)/$(RUST_STANDALONE_TARGET)/release" \
 		$(if $(filter yes,$(RUST_STANDALONE_RELEASE)),--release-manifest "$(RUST_MANIFEST)")
 

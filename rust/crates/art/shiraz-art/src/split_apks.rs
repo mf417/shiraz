@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use shiraz_apk::{ApkReport, BoundedZip, inspect_apk_reader, is_native_so_path};
 
-use crate::{ArtError, Result};
+use crate::{ArtError, Result, RunActivityOptions};
 
 pub(crate) struct Split {
     pub name: String,
@@ -17,11 +17,65 @@ pub(crate) struct Split {
     pub native_abis: Vec<String>,
 }
 
-pub(crate) fn inspect(
+pub(crate) fn stage(
+    opts: &RunActivityOptions,
+    #[cfg(target_os = "linux")] files: Option<&crate::private_files::PrivateFiles>,
+) -> Result<Vec<Split>> {
+    if opts.registry.is_some() {
+        return Err(ArtError::Format(
+            "Registered split APK launch is not implemented".into(),
+        ));
+    }
+    let parts = opts
+        .native_split
+        .iter()
+        .map(|p| (p, true))
+        .chain(opts.resource_splits.iter().map(|p| (p, false)));
+    let mut splits: Vec<Split> = Vec::new();
+    let mut budget = shiraz_apk::MAX_TOTAL;
+    for (source, native) in parts {
+        let path = source.canonicalize()?;
+        #[cfg(target_os = "linux")]
+        let (path, staged) = if let Some(files) = files {
+            let (copy, digest) = files.apk(&path, splits.len() + 1)?;
+            let slot = crate::launch_input::Slot::split(&opts.environ, &path, &digest);
+            (copy, Some((digest, slot)))
+        } else {
+            (path, None)
+        };
+        let split = inspect(
+            path,
+            &opts.report,
+            native,
+            &mut budget,
+            #[cfg(target_os = "linux")]
+            staged,
+        )?;
+        if splits.iter().any(|s| s.name == split.name) {
+            return Err(ArtError::Format("Duplicate APK split name".into()));
+        }
+        #[cfg(target_os = "linux")]
+        let split = if let Some(files) = files {
+            files.name_split(split)?
+        } else {
+            split
+        };
+        splits.push(split);
+    }
+    // Keep profile identity stable even if the caller reorders splits.
+    splits.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    Ok(splits)
+}
+
+fn inspect(
     path: PathBuf,
     base: &ApkReport,
     native: bool,
     budget: &mut u64,
+    #[cfg(target_os = "linux")] staged: Option<(
+        shiraz_types::Sha256,
+        Option<crate::launch_input::Slot>,
+    )>,
 ) -> Result<Split> {
     let mut file = BufReader::new(File::open(&path)?);
     let zip = BoundedZip::open(&mut file, true)?;
@@ -48,8 +102,31 @@ pub(crate) fn inspect(
             "Missing resource table in configuration split".into(),
         ));
     }
+    // Recheck the aggregate size, allowed entries and base/split relationship
+    // for every launch, even when the ELF inventory is cached.
+    #[cfg(target_os = "linux")]
+    if let Some((digest, slot)) = staged {
+        if let Some(report) = slot.as_ref().and_then(|s| s.read())
+            && report.apk_sha256 == digest.as_ref()
+        {
+            return validate(path, base, native, report);
+        }
+        let report = shiraz_apk::dex::inspect_staged_apk(zip, &digest, false)?;
+        if let Some(slot) = slot {
+            slot.save(&report);
+        }
+        return validate(path, base, native, report);
+    }
     drop(zip);
-    let info = inspect_apk_reader(&mut file, false, None)?;
+    validate(
+        path,
+        base,
+        native,
+        inspect_apk_reader(&mut file, false, None)?,
+    )
+}
+
+fn validate(path: PathBuf, base: &ApkReport, native: bool, info: ApkReport) -> Result<Split> {
     let part = &info.manifest;
     if part.package != base.manifest.package
         || part.version_code != base.manifest.version_code

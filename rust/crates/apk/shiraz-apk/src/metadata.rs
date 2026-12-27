@@ -9,7 +9,7 @@ use shiraz_wire::properties::properties_text;
 
 use crate::dex::ApkReport;
 use crate::error::{ApkError, Result};
-use crate::manifest::{IntentFilter, Manifest, MetaDataEntry};
+use crate::manifest::{IntentFilter, Manifest, MetaDataEntry, UriRule};
 use crate::manifest_flags::normalize_manifest_flags_from_reader;
 
 pub const REGISTRY_METADATA_VERSION: &str = "2";
@@ -79,6 +79,34 @@ fn emit_filters(
                 "false"
             },
         );
+        if !filter.uri_data.is_empty() {
+            if filter.uri_data.len() > 1024 {
+                return Err(ApkError::Format("URI rule limit".into()));
+            }
+            insert_str(
+                values,
+                format!("{prefix}uri.count"),
+                filter.uri_data.len().to_string(),
+            );
+            for (idx, rule) in filter.uri_data.iter().enumerate() {
+                let key = format!("{prefix}uri.{idx}.");
+                match rule {
+                    UriRule::Authority { host, port } => {
+                        insert_str(values, format!("{key}host"), host.clone());
+                        insert_opt(values, format!("{key}port"), port.map(|p| p.to_string()));
+                    }
+                    UriRule::Path { value, pattern } | UriRule::Part { value, pattern } => {
+                        let field = if matches!(rule, UriRule::Path { .. }) {
+                            "path"
+                        } else {
+                            "part"
+                        };
+                        insert_str(values, format!("{key}{field}"), value.clone());
+                        insert_str(values, format!("{key}pattern"), pattern.to_string());
+                    }
+                }
+            }
+        }
         for (kind, list) in [
             ("action", &filter.action),
             ("category", &filter.category),

@@ -7,8 +7,10 @@ use super::*;
 use std::process::Command;
 
 mod graphics;
+mod launch;
 mod parcel;
 mod platform;
+mod selectors;
 mod web;
 
 #[test]
@@ -28,10 +30,17 @@ fn sdk_behavior_on_standalone_art() {
     let platform = SmaliClass::from_smali(platform::PROBE).unwrap();
     let graphics = SmaliClass::from_smali(graphics::PROBE).unwrap();
     let web = SmaliClass::from_smali(web::PROBE).unwrap();
+    let launch = SmaliClass::from_smali(launch::PROBE).unwrap();
+    let selectors = SmaliClass::from_smali(selectors::PROBE).unwrap();
+    launch::inputs(work);
+    selectors::inputs(&root, work);
     let probe = work.join("test.dex");
     fs::write(
         &probe,
-        build_dex_file_bytes(&[main, worker, parcel, platform, graphics, web]).unwrap(),
+        build_dex_file_bytes(&[
+            main, worker, parcel, platform, graphics, web, launch, selectors,
+        ])
+        .unwrap(),
     )
     .unwrap();
     let libs = std::env::join_paths([
@@ -43,6 +52,18 @@ fn sdk_behavior_on_standalone_art() {
     for level in [27, 32, 33] {
         let sdk = SdkLevel::try_from(level).unwrap();
         let dex = stage(work, sdk, &jar).unwrap();
+        let drawables = select_classes(&fs::read(&dex).unwrap(), &[xml::DRAWABLE]).unwrap();
+        let shape = drawables[0]
+            .methods
+            .iter()
+            .find(|m| m.name == "shape")
+            .unwrap();
+        assert!(shape.ops.iter().any(|op| matches!(
+            op,
+            Op(DexOp::ConstString { value, .. } | DexOp::ConstStringJumbo { value, .. })
+                if value.starts_with("shape dither visible ")
+                    && value.contains("layout_width layout_height")
+        )));
         let mut jars = crate::art_command::JARS
             .iter()
             .map(|name| host.join("framework").join(name))
@@ -75,6 +96,7 @@ fn sdk_behavior_on_standalone_art() {
             .env("ANDROID_ROOT", &host)
             .env("LD_LIBRARY_PATH", &libs)
             .env("BOOTCLASSPATH", &boot)
+            .env(shiraz_types::window::REQUEST, "test-window")
             .output()
             .unwrap();
         assert!(
@@ -106,6 +128,8 @@ invoke-static {}, Landroid/webkit/ShirazWebChecks;->run()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V
+invoke-static {}, Lshiraz/test/LaunchChecks;->run()V
+invoke-static {}, Lshiraz/test/SelectorChecks;->run()V
 invoke-static {}, Lshiraz/test/RetryingWorker;->check()V
 const/16 v2, 0x20
 if-lt v0, v2, :done

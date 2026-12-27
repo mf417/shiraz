@@ -24,6 +24,7 @@ fn window() -> SmaliOp {
 }
 
 pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
+    resume_dialog(class);
     class.methods.push(implementation(
         "addContentView",
         CONTENT,
@@ -90,6 +91,64 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
     ));
     dispatch(class);
     menus::extend(class)
+}
+
+// A dialog fragment hides its existing dialog in onStop and restores it
+// in onStart. The underlying window is still unmapped during onStart. Do
+// not replay the entrance over the activity for an already open dialog.
+// New dialogs and show()/hide() within a visible window keep their motion.
+fn resume_dialog(class: &mut SmaliClass) {
+    let Ok(m) = method(class, "shirazAnimateEntrance", "()Z") else {
+        return;
+    };
+    m.locals = m.locals.max(1);
+    m.ops.splice(
+        0..0,
+        [
+            Op(IGetBoolean {
+                dest: v(0),
+                object: p(0),
+                field: member(DIALOG, "hidden", "Z"),
+            }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("entrance"),
+            }),
+            Op(IGetObject {
+                dest: v(0),
+                object: p(0),
+                field: member(DIALOG, "content", VIEW),
+            }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("entrance"),
+            }),
+            virtual_call(VIEW, "getWindowVisibility", "()I", &[v(0)]),
+            Op(MoveResult { dest: v(0) }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("entrance"),
+            }),
+            literal(v(0), shiraz_types::window::REQUEST),
+            static_call(
+                "Ljava/lang/System;",
+                "getenv",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[v(0)],
+            ),
+            Op(MoveResultObject { dest: v(0) }),
+            Op(IfEqz {
+                reg: v(0),
+                offset: label("entrance"),
+            }),
+            Op(Const4 {
+                dest: v(0),
+                value: 0,
+            }),
+            Op(Return { src: v(0) }),
+            Label(label("entrance")),
+        ],
+    );
 }
 
 fn dispatch(class: &mut SmaliClass) {

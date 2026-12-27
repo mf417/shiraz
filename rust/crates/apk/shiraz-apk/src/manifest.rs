@@ -63,7 +63,85 @@ pub struct IntentFilter {
     pub category: Vec<String>,
     pub scheme: Vec<String>,
     pub mime: Vec<String>,
+    /// Keep legacy resolvers from accepting a scheme alone when the
+    /// manifest also restricts its authority, path or scheme-specific part.
     pub unsupported_data: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uri_data: Vec<UriRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UriRule {
+    Authority { host: String, port: Option<u16> },
+    Path { value: String, pattern: u8 },
+    Part { value: String, pattern: u8 },
+}
+
+/// All data elements of a filter contribute to the same set of constraints.
+/// An unknown or unresolved attribute leaves the whole filter unsupported.
+fn uri_rules(nodes: &[&XmlNode]) -> Option<Vec<UriRule>> {
+    let mut rules = Vec::new();
+    let mut authority = false;
+    let mut path = false;
+    for node in nodes {
+        let host = node.android_attr_str("host");
+        let port = node.android_attr_str("port");
+        if port.is_some() && host.is_none() {
+            return None;
+        }
+        for attr in &node.attrs {
+            if attr.namespace.as_deref() != Some(ANDROID_NS)
+                || attr.typed.as_ref().is_some_and(|t| t.data_type != 3)
+                || attr.value.starts_with(['@', '?']) && attr.typed.is_none()
+                || attr.value.len() > 4096
+            {
+                return None;
+            }
+            let value = &attr.value;
+            let rule = match attr.name.as_str() {
+                "scheme" | "mimeType" | "port" => continue,
+                "host" if !value.is_empty() => {
+                    let port = match port {
+                        None => None,
+                        Some(p) if p.bytes().all(|c| c.is_ascii_digit()) => Some(p.parse().ok()?),
+                        _ => return None,
+                    };
+                    authority = true;
+                    UriRule::Authority {
+                        host: value.clone(),
+                        port,
+                    }
+                }
+                name => {
+                    let pattern = match name {
+                        "path" | "ssp" => 0,
+                        "pathPrefix" | "sspPrefix" => 1,
+                        "pathPattern" | "sspPattern" => 2,
+                        "pathAdvancedPattern" | "sspAdvancedPattern" => 3,
+                        "pathSuffix" | "sspSuffix" => 4,
+                        _ => return None,
+                    };
+                    if name.starts_with("path") {
+                        path = true;
+                        UriRule::Path {
+                            value: value.clone(),
+                            pattern,
+                        }
+                    } else {
+                        UriRule::Part {
+                            value: value.clone(),
+                            pattern,
+                        }
+                    }
+                }
+            };
+            if rules.len() >= 1024 {
+                return None;
+            }
+            rules.push(rule);
+        }
+    }
+    (!path || authority).then_some(rules)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -613,7 +691,7 @@ fn activity_filters(element: &XmlNode) -> Result<Vec<IntentFilter>> {
         let mut seen_mime = HashSet::new();
         let mut unsupported_data = false;
 
-        for item in data_nodes {
+        for item in &data_nodes {
             if let Some(s) = item.android_attr_str("scheme")
                 && seen_scheme.insert(s)
             {
@@ -633,6 +711,11 @@ fn activity_filters(element: &XmlNode) -> Result<Vec<IntentFilter>> {
             }
         }
 
+        let uri_data = if unsupported_data && !scheme.is_empty() {
+            uri_rules(&data_nodes).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         result.push(IntentFilter {
             priority: priority.to_string(),
             action,
@@ -640,6 +723,7 @@ fn activity_filters(element: &XmlNode) -> Result<Vec<IntentFilter>> {
             scheme,
             mime,
             unsupported_data,
+            uri_data,
         });
     }
     Ok(result)

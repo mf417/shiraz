@@ -47,6 +47,10 @@ pub fn run_app_worker(
 
     let mut env = env_in.clone();
     let control_fd_str = env.remove("SHIRAZ_PROCESS_CONTROL_FD");
+    #[cfg(target_os = "linux")]
+    let window = env
+        .remove(shiraz_types::window::WORKER_MODE)
+        .zip(env.remove(shiraz_types::window::WORKER_DIR));
     let settings: LaunchSettings = if args.len() >= 6 {
         let raw: serde_json::Value = serde_json::from_str(&args[5])?;
         normalize_settings(Some(&raw))?
@@ -109,6 +113,15 @@ pub fn run_app_worker(
 
     let reg = PackageRegistry::open(registry_dir)?;
     let apk = reg.launch_apk_with_env(package, sha256, &env)?;
+    // Keep registry verification above. The activity needs the manifest and
+    // ABI list, while a full reference inventory is only useful for analysis.
+    #[cfg(target_os = "linux")]
+    let (report, staged) = if settings.sandbox {
+        shiraz_art::launch_input::inspect(&apk, &env)?
+    } else {
+        (inspect_apk_path_with_env(&apk, true, &env)?, None)
+    };
+    #[cfg(not(target_os = "linux"))]
     let report = inspect_apk_path_with_env(&apk, true, &env)?;
     if report.apk_sha256 != *sha256 || report.manifest.package != *package {
         return Err(SessionError::Format(
@@ -133,6 +146,29 @@ pub fn run_app_worker(
     opts.broker_fd = Some(broker_fd);
     opts.package_uid = Some(reg.identity(package)?.uid);
     opts.environ = env;
+    #[cfg(target_os = "linux")]
+    if let Some((mode, work)) = window {
+        use shiraz_types::window::Operation;
+        if !opts.sandbox || args.len() > 6 || control_fd.is_none() {
+            return Err(SessionError::Value(
+                "Resident window requires a supervised launcher".into(),
+            ));
+        }
+        let op = match mode.as_str() {
+            "prepare" => Operation::Prepare,
+            "open" => Operation::Open,
+            _ => {
+                return Err(SessionError::Value(
+                    "Invalid initial window operation".into(),
+                ));
+            }
+        };
+        opts.resident = Some(Arc::new(shiraz_art::resident::worker(
+            &opts.root,
+            Path::new(&work),
+            op,
+        )?));
+    }
     if args.len() >= 7 {
         opts.target = LaunchTargetKind::ExplicitActivity {
             component: args[6].clone(),
@@ -158,6 +194,12 @@ pub fn run_app_worker(
         None
     };
 
+    #[cfg(target_os = "linux")]
+    let activity_res = match staged {
+        Some(base) => base.run(&opts),
+        None => run_activity(&opts),
+    };
+    #[cfg(not(target_os = "linux"))]
     let activity_res = run_activity(&opts);
     if let Some(err) = supervise_error.lock().ok().and_then(|mut g| g.take()) {
         return Err(err);

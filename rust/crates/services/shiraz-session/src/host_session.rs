@@ -103,6 +103,14 @@ struct ActiveLaunch {
     reaper_sync: Arc<ReaperSync>,
 }
 
+#[cfg(target_os = "linux")]
+fn window_environment(overlay: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    let mut profile = overlay.clone();
+    profile.remove("SHIRAZ_REQUEST_US");
+    profile.remove(shiraz_types::window::WORKER_MODE);
+    profile
+}
+
 struct HostState {
     closed: bool,
     launches: Vec<ActiveLaunch>,
@@ -528,6 +536,34 @@ impl HostSession {
 
     pub fn running_app_pid(&self, package: &str) -> Option<u32> {
         self.inner.running_app_pid(package)
+    }
+
+    /// Return a handle only for the same registered launch profile. The
+    /// registry generation lease remains held until that worker exits.
+    #[cfg(target_os = "linux")]
+    pub fn resident_worker(
+        &self,
+        package: &str,
+        settings: &LaunchSettings,
+        overlay: &BTreeMap<String, String>,
+    ) -> Result<Option<(u32, PathBuf)>> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .map_err(|_| SessionError::Runtime("Host lock poisoned".into()))?;
+        let Some(active) = state.find_launch(package, None, None) else {
+            return Ok(None);
+        };
+        let Some(profile) = &active.rec.resident_env else {
+            return Ok(None);
+        };
+        if active.rec.settings != *settings || *profile != window_environment(overlay) {
+            return Err(SessionError::Value(
+                "Resident window uses different launch options".into(),
+            ));
+        }
+        Ok(Some((active.rec.handle.pid(), active.rec.work.clone())))
     }
 
     pub fn launch_info(&self, launch_id: &str) -> Option<(u32, PathBuf, Option<PathBuf>)> {
@@ -1025,6 +1061,31 @@ impl HostSessionInner {
         for key in SCRUBBED_SESSION_ENV {
             env.remove(key);
         }
+        #[cfg(target_os = "linux")]
+        let resident_env = if let Some(overlay) = env_overlay
+            && let Some(mode) = overlay.get(shiraz_types::window::WORKER_MODE)
+        {
+            if !matches!(mode.as_str(), "prepare" | "open")
+                || component.is_some()
+                || !settings.sandbox
+                || settings.embed.is_some()
+                || settings.frames.is_some()
+                || settings.timeout.is_some()
+                || settings.snapshot.is_some()
+            {
+                return Err(SessionError::Value(
+                    "Expected an interactive sandboxed window".into(),
+                ));
+            }
+            env.insert(shiraz_types::window::WORKER_MODE.into(), mode.clone());
+            env.insert(
+                shiraz_types::window::WORKER_DIR.into(),
+                work.display().to_string(),
+            );
+            Some(window_environment(overlay))
+        } else {
+            None
+        };
 
         let mut inbox: Option<PathBuf> = None;
         if let Some(ref lib) = self.library {
@@ -1406,6 +1467,8 @@ impl HostSessionInner {
                 work: work.clone(),
                 handle,
                 settings,
+                #[cfg(target_os = "linux")]
+                resident_env,
                 control: controller,
                 identity,
                 inbox: inbox.clone(),

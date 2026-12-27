@@ -3,6 +3,10 @@
 
 #[path = "../../../../tests/fixtures/framework.rs"]
 mod framework;
+
+#[cfg(target_os = "linux")]
+#[path = "launch/resident.rs"]
+mod resident;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;

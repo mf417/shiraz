@@ -4,6 +4,8 @@
 //! Mirrors `native/warm_pool.cpp` and reuses `shiraz_wire::warm_pool` payload decoding.
 
 pub mod jni_abi;
+#[cfg(target_os = "linux")]
+mod window;
 
 use std::ffi::{CString, c_char};
 use std::mem::size_of;

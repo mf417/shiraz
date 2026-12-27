@@ -48,6 +48,18 @@ executable never installs a profile or invokes sudo.
 - Host diagnostic snapshots are relayed through a private directory. Explicit
   input and frame statistics paths grant access to the individual files.
   The child accepts only the expected inherited descriptors for a launch.
+- Reusable Rust windows receive a read-only request file and a writable
+  reply file. Each message contains an operation and a sequence number.
+  The host keeps the process lock and the directory outside the guest.
+  Treat replies as app-supplied status. They cannot establish that the
+  displayed content is correct or authorize a different launch profile.
+  Preparing a window starts the app with its requested permissions.
+  Hiding it can leave networking and background tasks active. Use
+  `--warm stop` to end that session.
+- The Rust launcher stores generated framework code and APK inspection
+  reports in the user's private cache. A new process checks the staged APK
+  digest even on a cache hit. The sandbox receives selected read-only
+  compiled files. Keep the host cache inaccessible to untrusted users.
 - Networking defaults to enabled. Use `--no-network` for direct network denial
   through a separate network namespace and a socket filter. The broker carries
   the restriction to secondary launches and future workers in the session.

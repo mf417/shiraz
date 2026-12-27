@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Resource identifiers and string lookups in the selected framework.
 pub(super) mod identifiers;
+pub(super) mod selectors;
 
 use super::dex;
 use smali::types::{Modifier, SmaliClass};
