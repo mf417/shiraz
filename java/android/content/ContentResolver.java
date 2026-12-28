@@ -130,6 +130,10 @@ public class ContentResolver {
   if(!"content".equals(uri.getScheme()))throw new FileNotFoundException("No content provider for "+uri);
   return localProvider(uri).openAssetFile(uri,mode,signal);
  }
+ public final AssetFileDescriptor openTypedAssetFile(Uri uri, String mimeType, android.os.Bundle opts,
+         android.os.CancellationSignal signal) throws FileNotFoundException {
+  return openTypedAssetFileDescriptor(uri, mimeType, opts, signal);
+ }
  public final AssetFileDescriptor openTypedAssetFileDescriptor(Uri uri,String mimeType,android.os.Bundle opts)throws FileNotFoundException{
   return openTypedAssetFileDescriptor(uri,mimeType,opts,null);
  }

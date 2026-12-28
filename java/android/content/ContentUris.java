@@ -4,5 +4,6 @@ import android.net.Uri;
 public class ContentUris {
  private ContentUris(){}
  public static long parseId(Uri uri){String last=uri.getLastPathSegment();return last==null?-1:Long.parseLong(last);}
- public static Uri withAppendedId(Uri uri,long id){return Uri.parse(uri.toString().replaceAll("/+$","")+"/"+id);}
+ public static Uri.Builder appendId(Uri.Builder builder,long id){return builder.appendEncodedPath(Long.toString(id));}
+ public static Uri withAppendedId(Uri uri,long id){return appendId(uri.buildUpon(),id).build();}
 }

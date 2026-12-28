@@ -18,6 +18,8 @@ public final class Display {
     public int getFlags(){return 0;}
     public int getDisplayId() { return DEFAULT_DISPLAY; }
     public String getName() { return "Shiraz application display"; }
+    public static final int STATE_UNKNOWN = 0, STATE_OFF = 1, STATE_ON = 2;
+    public int getState() { return isValid() ? STATE_ON : STATE_UNKNOWN; }
     public boolean isValid() {
         try { resources.getDisplayMetrics(); return true; } catch (IllegalStateException closed) { return false; }
     }

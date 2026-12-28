@@ -88,6 +88,12 @@ typedef struct AMediaCodecOnAsyncNotifyCallback {
     AMediaCodecOnAsyncError onAsyncError;
 } AMediaCodecOnAsyncNotifyCallback;
 
+// NDK clients import these as data symbols (pointers, not inline strings).
+extern const char* AMEDIAFORMAT_KEY_MIME;
+extern const char* AMEDIAFORMAT_KEY_WIDTH;
+extern const char* AMEDIAFORMAT_KEY_HEIGHT;
+extern const char* AMEDIAFORMAT_KEY_FRAME_RATE;
+
 // AMediaFormat additions
 bool AMediaFormat_getDouble(AMediaFormat* format, const char* name, double* out);
 bool AMediaFormat_getSize(AMediaFormat* format, const char* name, size_t* out);

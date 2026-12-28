@@ -4,6 +4,7 @@ import java.util.Locale;
 import android.os.LocaleList;
 import android.os.Parcelable;
 import android.os.Parcel;
+import android.content.pm.ActivityInfo;
 
 public final class Configuration implements Parcelable {
     public static final int MNC_ZERO = 0xffff;
@@ -18,7 +19,21 @@ public final class Configuration implements Parcelable {
     public static final int NAVIGATIONHIDDEN_UNDEFINED=0,NAVIGATIONHIDDEN_NO=1,NAVIGATIONHIDDEN_YES=2;
     public static final int TOUCHSCREEN_UNDEFINED=0,TOUCHSCREEN_NOTOUCH=1,TOUCHSCREEN_STYLUS=2,TOUCHSCREEN_FINGER=3;
     public int keyboard,keyboardHidden,hardKeyboardHidden,navigation,navigationHidden,touchscreen;
+    public static final int FONT_WEIGHT_ADJUSTMENT_UNDEFINED = Integer.MAX_VALUE;
+    public static final int COLOR_MODE_WIDE_COLOR_GAMUT_MASK = 3, COLOR_MODE_WIDE_COLOR_GAMUT_NO = 1, COLOR_MODE_WIDE_COLOR_GAMUT_YES = 2;
+    public static final int COLOR_MODE_HDR_MASK = 12, COLOR_MODE_HDR_NO = 4, COLOR_MODE_HDR_YES = 8;
+    public int colorMode;
+    public int fontWeightAdjustment = FONT_WEIGHT_ADJUSTMENT_UNDEFINED;
     public float fontScale;
+
+    public boolean isScreenWideColorGamut() {
+        return (colorMode & COLOR_MODE_WIDE_COLOR_GAMUT_MASK) == COLOR_MODE_WIDE_COLOR_GAMUT_YES;
+    }
+    public boolean isScreenHdr() { return (colorMode & COLOR_MODE_HDR_MASK) == COLOR_MODE_HDR_YES; }
+    public boolean isLayoutSizeAtLeast(int size) {
+        int current = screenLayout & 15;
+        return current != 0 && current >= size;
+    }
     public Locale locale;
     public int orientation, screenWidthDp, screenHeightDp, smallestScreenWidthDp, densityDpi, screenLayout, uiMode;
     private LocaleList locales = LocaleList.getEmptyLocaleList();
@@ -30,6 +45,8 @@ public final class Configuration implements Parcelable {
     public Configuration() { }
     public Configuration(Configuration other) { setTo(other); }
     public void setTo(Configuration other) {
+        colorMode = other.colorMode;
+        fontWeightAdjustment = other.fontWeightAdjustment;
         mcc=other.mcc; mnc=other.mnc;
         keyboard=other.keyboard;keyboardHidden=other.keyboardHidden;hardKeyboardHidden=other.hardKeyboardHidden;
         navigation=other.navigation;navigationHidden=other.navigationHidden;touchscreen=other.touchscreen;
@@ -43,6 +60,18 @@ public final class Configuration implements Parcelable {
     public int updateFrom(Configuration delta) {
         if (delta == null) throw new NullPointerException("delta");
         int changed = 0;
+        if (delta.fontWeightAdjustment != FONT_WEIGHT_ADJUSTMENT_UNDEFINED
+                && fontWeightAdjustment != delta.fontWeightAdjustment) {
+            fontWeightAdjustment = delta.fontWeightAdjustment;
+            changed |= ActivityInfo.CONFIG_FONT_WEIGHT_ADJUSTMENT;
+        }
+        for (int mask : new int[]{COLOR_MODE_WIDE_COLOR_GAMUT_MASK, COLOR_MODE_HDR_MASK}) {
+            int value = delta.colorMode & mask;
+            if (value != 0 && value != (colorMode & mask)) {
+                colorMode = (colorMode & ~mask) | value;
+                changed |= ActivityInfo.CONFIG_COLOR_MODE;
+            }
+        }
         if (delta.mcc!=0 && mcc!=delta.mcc) { mcc=delta.mcc; changed|=1; }
         if (delta.mnc!=0 && mnc!=delta.mnc) { mnc=delta.mnc; changed|=2; }
         if(delta.keyboard!=0&&keyboard!=delta.keyboard){keyboard=delta.keyboard;changed|=0x10;}
@@ -99,14 +128,14 @@ public final class Configuration implements Parcelable {
     @Override public boolean equals(Object other) {
         if (!(other instanceof Configuration)) return false;
         Configuration c = (Configuration) other;
-        if (mcc!=c.mcc || mnc!=c.mnc) return false;
+        if (colorMode != c.colorMode || fontWeightAdjustment != c.fontWeightAdjustment || mcc!=c.mcc || mnc!=c.mnc) return false;
         return keyboard==c.keyboard&&keyboardHidden==c.keyboardHidden&&hardKeyboardHidden==c.hardKeyboardHidden&&navigation==c.navigation&&navigationHidden==c.navigationHidden&&touchscreen==c.touchscreen&&Float.compare(fontScale, c.fontScale) == 0 && getLocales().equals(c.getLocales())
             && orientation == c.orientation && screenWidthDp == c.screenWidthDp && screenHeightDp == c.screenHeightDp
             && smallestScreenWidthDp == c.smallestScreenWidthDp && densityDpi == c.densityDpi && screenLayout == c.screenLayout && uiMode == c.uiMode;
     }
     public boolean equals(Configuration other) { return equals((Object)other); }
     @Override public int hashCode() {
-        return java.util.Objects.hash(mcc,mnc,keyboard,keyboardHidden,hardKeyboardHidden,navigation,navigationHidden,touchscreen,fontScale, getLocales(), orientation, screenWidthDp, screenHeightDp, smallestScreenWidthDp, densityDpi, screenLayout, uiMode);
+        return java.util.Objects.hash(colorMode,fontWeightAdjustment,mcc,mnc,keyboard,keyboardHidden,hardKeyboardHidden,navigation,navigationHidden,touchscreen,fontScale, getLocales(), orientation, screenWidthDp, screenHeightDp, smallestScreenWidthDp, densityDpi, screenLayout, uiMode);
     }
     public int describeContents() { return 0; }
     public void writeToParcel(Parcel out, int flags) {
@@ -127,6 +156,8 @@ public final class Configuration implements Parcelable {
         out.writeInt(screenHeightDp);
         out.writeInt(smallestScreenWidthDp);
         out.writeInt(densityDpi);
+        out.writeInt(colorMode);
+        out.writeInt(fontWeightAdjustment);
     }
     public void readFromParcel(Parcel source) {
         fontScale = source.readFloat();
@@ -148,6 +179,8 @@ public final class Configuration implements Parcelable {
         screenHeightDp = source.readInt();
         smallestScreenWidthDp = source.readInt();
         densityDpi = source.readInt();
+        colorMode = source.readInt();
+        fontWeightAdjustment = source.readInt();
     }
     public static final Parcelable.Creator<Configuration> CREATOR = new Parcelable.Creator<Configuration>() {
         @Override public Configuration createFromParcel(Parcel source) {

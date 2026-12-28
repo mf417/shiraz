@@ -1206,7 +1206,7 @@ public class AccessibilityNodeInfo implements Parcelable {
         return extraRenderingInfo;
     }
 
-    void setExtraRenderingInfo(ExtraRenderingInfo info) {
+    public void setExtraRenderingInfo(ExtraRenderingInfo info) {
         live();
         extraRenderingInfo = info;
     }

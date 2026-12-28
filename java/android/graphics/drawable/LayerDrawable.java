@@ -9,7 +9,7 @@ public class LayerDrawable extends Drawable implements Drawable.Callback {
     private static final class Layer {
         Drawable child; int id=-1,left,top,right,bottom,start=Integer.MIN_VALUE,end=Integer.MIN_VALUE,width=-1,height=-1,gravity;
     }
-    private final Layer[] layers;
+    private Layer[] layers;
     private int paddingMode;
     private int opacityOverride=PixelFormat.UNKNOWN;
     private ColorFilter filter;
@@ -25,6 +25,83 @@ public class LayerDrawable extends Drawable implements Drawable.Callback {
     public void setId(int index,int value){layer(index).id=value;}
     public Drawable findDrawableByLayerId(int id){int index=findIndexByLayerId(id);return index<0?null:layers[index].child;}
     public int findIndexByLayerId(int id){for(int i=layers.length-1;i>=0;i--)if(layers[i].id==id)return i;return -1;}
+    public int addLayer(Drawable drawable) {
+        if (drawable == null) throw new NullPointerException("drawable");
+        if (layers.length >= 256) throw new IllegalArgumentException("Layer count");
+        int index = layers.length;
+        layers = java.util.Arrays.copyOf(layers, index + 1);
+        layers[index] = new Layer();
+        setDrawable(index, drawable);
+        return index;
+    }
+
+    public boolean setDrawableByLayerId(int id, Drawable drawable) {
+        int index = findIndexByLayerId(id);
+        if (index < 0) return false;
+        setDrawable(index, drawable);
+        return true;
+    }
+
+    public void setDrawable(int index, Drawable drawable) {
+        Layer target = layer(index);
+        Drawable old = target.child;
+        if (old == drawable) return;
+        target.child = drawable;
+        if (old != null && old.getCallback() == this && !contains(old)) old.setCallback(null);
+        if (drawable != null) {
+            drawable.setCallback(this);
+            drawable.setLayoutDirection(getLayoutDirection());
+            drawable.setVisible(isVisible(), false);
+            drawable.setLevel(getLevel());
+            drawable.setState(getState());
+            if (filter != null) drawable.setColorFilter(filter);
+        }
+        update();
+    }
+
+    private boolean contains(Drawable child) {
+        for (Layer l : layers) if (l.child == child) return true;
+        return false;
+    }
+
+    public void setLayerWidth(int index, int width) { setLayerSize(index, width, getLayerHeight(index)); }
+    public void setLayerHeight(int index, int height) { setLayerSize(index, getLayerWidth(index), height); }
+    public int getLayerInsetLeft(int index) { return layer(index).left; }
+    public void setLayerInsetLeft(int index, int value) {
+        inset(value);
+        layer(index).left = value;
+        update();
+    }
+    public int getLayerInsetTop(int index) { return layer(index).top; }
+    public void setLayerInsetTop(int index, int value) {
+        inset(value);
+        layer(index).top = value;
+        update();
+    }
+    public int getLayerInsetRight(int index) { return layer(index).right; }
+    public void setLayerInsetRight(int index, int value) {
+        inset(value);
+        layer(index).right = value;
+        update();
+    }
+    public int getLayerInsetBottom(int index) { return layer(index).bottom; }
+    public void setLayerInsetBottom(int index, int value) {
+        inset(value);
+        layer(index).bottom = value;
+        update();
+    }
+    public int getLayerInsetStart(int index) { return layer(index).start; }
+    public void setLayerInsetStart(int index, int value) {
+        if (value != Integer.MIN_VALUE) inset(value);
+        layer(index).start = value;
+        update();
+    }
+    public int getLayerInsetEnd(int index) { return layer(index).end; }
+    public void setLayerInsetEnd(int index, int value) {
+        if (value != Integer.MIN_VALUE) inset(value);
+        layer(index).end = value;
+        update();
+    }
     private static void inset(int value){if(value< -8192||value>8192)throw new IllegalArgumentException("layer inset bound");}
     public void setLayerInset(int index,int left,int top,int right,int bottom){inset(left);inset(top);inset(right);inset(bottom);Layer l=layer(index);l.left=left;l.top=top;l.right=right;l.bottom=bottom;l.start=l.end=Integer.MIN_VALUE;update();}
     public void setLayerInsetRelative(int index,int start,int top,int end,int bottom){if(start!=Integer.MIN_VALUE)inset(start);inset(top);if(end!=Integer.MIN_VALUE)inset(end);inset(bottom);Layer l=layer(index);l.start=start;l.end=end;l.top=top;l.bottom=bottom;update();}

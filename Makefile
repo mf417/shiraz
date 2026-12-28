@@ -367,7 +367,7 @@ sensor-smoke: framework
 .PHONY: runtime-xml
 runtime-xml:
 	python3 scripts/bootstrap_runtime.py xml
-build/runtime-xml.stamp: scripts/bootstrap_runtime.py scripts/bootstrap_boot.py patches/art-xml-entity-limits.patch build/runtime-resources.stamp
+build/runtime-xml.stamp: scripts/bootstrap_runtime.py scripts/bootstrap_boot.py patches/art-xml-entity-limits.patch patches/art-icu-list-formatter.patch build/runtime-resources.stamp
 	@mkdir -p build
 	$(MAKE) runtime-xml
 	@touch $@
@@ -1535,6 +1535,13 @@ check: sensors-smoke
 uri-permission-smoke: framework
 	python3 scripts/java_framework_smoke.py UriPermissionSmoke --marker URI_PERMISSION_VALUE_OK
 check: uri-permission-smoke
+
+.PHONY: browser-messaging-smoke
+browser-messaging-smoke: framework build/libandroid.so build/libshiraz-bitmap.so build/libshiraz-path.so
+	mkdir -p build/browser-messaging-smoke
+	javac --release 8 -cp build/framework/classes -d build/browser-messaging-smoke tests/java/BrowserMessagingSmoke.java
+	java -Djava.library.path=build -cp build/browser-messaging-smoke:build/framework/classes:context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar android.view.BrowserMessagingSmoke
+check: browser-messaging-smoke
 
 .PHONY: configuration-diff-smoke
 configuration-diff-smoke: framework

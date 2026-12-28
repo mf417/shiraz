@@ -61,6 +61,11 @@ template <class T> void set(AMediaFormat* f, const char* key, T value) {
 }
 } // namespace
 extern "C" {
+const char* AMEDIAFORMAT_KEY_MIME = "mime";
+const char* AMEDIAFORMAT_KEY_WIDTH = "width";
+const char* AMEDIAFORMAT_KEY_HEIGHT = "height";
+const char* AMEDIAFORMAT_KEY_FRAME_RATE = "frame-rate";
+
 AMediaFormat* AMediaFormat_new() {
     return new (std::nothrow) AMediaFormat;
 }

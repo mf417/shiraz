@@ -26,6 +26,10 @@ import java.util.Map;
  * bridging, navigation history, and DOM mutation re-rendering.
  */
 public class WebView extends FrameLayout {
+    /** Shiraz provides its WebView in the framework, with no separate provider APK. */
+    public static android.content.pm.PackageInfo getCurrentWebViewPackage() { return null; }
+    public static ClassLoader getWebViewClassLoader() { return WebView.class.getClassLoader(); }
+
     public interface FindListener {
         void onFindResultReceived(int activeMatchOrdinal, int numberOfMatches, boolean isDoneCounting);
     }

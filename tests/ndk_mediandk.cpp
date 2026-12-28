@@ -39,6 +39,17 @@ void testFormatAndCodecBoundaries() {
     AMediaFormat* f = AMediaFormat_new();
     assert(f != nullptr);
 
+    AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, "video/avc");
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, 1920);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, 1080);
+    AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_FRAME_RATE, 30);
+    const char* mime = nullptr;
+    int32_t value = 0;
+    assert(AMediaFormat_getString(f, "mime", &mime) && std::strcmp(mime, "video/avc") == 0);
+    assert(AMediaFormat_getInt32(f, "width", &value) && value == 1920);
+    assert(AMediaFormat_getInt32(f, "height", &value) && value == 1080);
+    assert(AMediaFormat_getInt32(f, "frame-rate", &value) && value == 30);
+
     AMediaFormat_setDouble(f, "frame-rate-precise", 59.94);
     AMediaFormat_setSize(f, "max-input-size", 65536u);
     AMediaFormat_setRect(f, "crop", 0, 0, 1920, 1080);

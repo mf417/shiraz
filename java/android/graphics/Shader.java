@@ -2,7 +2,7 @@
 package android.graphics;
 /** Source colors sampled in local drawing coordinates. */
 public class Shader {
- public enum TileMode { CLAMP, REPEAT, MIRROR }
+ public enum TileMode { CLAMP, REPEAT, MIRROR, DECAL }
  private final Matrix local=new Matrix();
  public Shader(){}
  public synchronized void setLocalMatrix(Matrix matrix){local.set(matrix);}

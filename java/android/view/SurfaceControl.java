@@ -23,6 +23,22 @@ public final class SurfaceControl implements Parcelable {
 
     private static final AtomicLong NEXT_HANDLE = new AtomicLong(1L);
 
+    // A view-backed control refers to the same producer queue as its SurfaceHolder.
+    private Surface producer;
+
+    static SurfaceControl forView(Surface surface, int width, int height, int format) {
+        SurfaceControl control = new SurfaceControl(NEXT_HANDLE.getAndIncrement(),
+                "SurfaceView", width, height, format, false, false, null);
+        control.producer = surface;
+        return control;
+    }
+
+    Surface requireProducer() {
+        if (!isValid()) throw new IllegalStateException("SurfaceControl released");
+        if (producer == null) throw new UnsupportedOperationException("No local producer for this layer");
+        return producer;
+    }
+
     private long mHandle;
     private String mName;
     private int mWidth;
@@ -67,6 +83,7 @@ public final class SurfaceControl implements Parcelable {
     /** Copy constructor helper for SurfacePackage. */
     SurfaceControl(SurfaceControl other) {
         if (other != null && other.mValid) {
+            producer = other.producer;
             mHandle = other.mHandle;
             mName = other.mName;
             mWidth = other.mWidth;
@@ -90,6 +107,7 @@ public final class SurfaceControl implements Parcelable {
         if (in == null) {
             throw new NullPointerException("in");
         }
+        producer = null;
         mName = in.readString();
         mHandle = in.readLong();
         mWidth = in.readInt();
@@ -129,6 +147,7 @@ public final class SurfaceControl implements Parcelable {
     }
 
     public void release() {
+        producer = null;
         mValid = false;
         mHandle = 0L;
         mBuffer = null;
@@ -136,7 +155,7 @@ public final class SurfaceControl implements Parcelable {
     }
 
     public boolean isValid() {
-        return mValid && mHandle != 0L;
+        return mValid && mHandle != 0L && (producer == null || producer.isValid());
     }
 
     public int shirazWidth() {

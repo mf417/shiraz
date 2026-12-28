@@ -11,6 +11,27 @@ public class Surface implements android.os.Parcelable {
  static { System.loadLibrary("android"); }
  private Surface delegate;private boolean proxy;private long posts,lastNativeRevision,initialNativeRevision;private boolean hasPostedFrame;
  public Surface(){}
+ public Surface(SurfaceControl control) {
+  delegate = control.requireProducer();
+  proxy = true;
+ }
+
+ public static final int FRAME_RATE_COMPATIBILITY_DEFAULT = 0, FRAME_RATE_COMPATIBILITY_FIXED_SOURCE = 1;
+ public static final int CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS = 0, CHANGE_FRAME_RATE_ALWAYS = 1;
+ private float requestedFrameRate;
+ public void setFrameRate(float fps, int compatibility) {
+  setFrameRate(fps, compatibility, CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS);
+ }
+ /** A producer hint. The host display retains its own refresh rate. */
+ public synchronized void setFrameRate(float fps, int compatibility, int strategy) {
+  if (proxy) { target().setFrameRate(fps, compatibility, strategy); return; }
+  if (!valid) throw new IllegalStateException("Surface released");
+  if (!Float.isFinite(fps) || fps < 0 || compatibility < 0 || compatibility > 1
+      || strategy < 0 || strategy > 1) throw new IllegalArgumentException("Invalid frame rate hint");
+  requestedFrameRate = fps;
+  trace("frame-rate=" + requestedFrameRate);
+ }
+ public void clearFrameRate() { setFrameRate(0, FRAME_RATE_COMPATIBILITY_DEFAULT); }
  private Surface(long window,int w,int h){shirazConfigure(w,h,PixelFormat.RGBA_8888);nativeWindow=window;}
  public Surface(SurfaceTexture texture){if(texture==null)throw new NullPointerException("texture");delegate=texture.shirazSurface();proxy=true;}
  private Surface target(){if(delegate==null)throw new IllegalStateException("Surface released");return delegate;}
@@ -19,8 +40,8 @@ public class Surface implements android.os.Parcelable {
  public synchronized long shirazFrameNumber(){return proxy?target().shirazFrameNumber():posts+(nativeWindow==0?0:nativeWindowRevision(nativeWindow));}
 
  public synchronized long shirazNativeWindow() { if(proxy)return delegate==null?0:delegate.shirazNativeWindow(); if (!valid || width < 1 || height < 1) return 0; if (nativeWindow == 0) {nativeWindow = nativeCreateWindow(width, height);if(nativeWindow!=0&&front!=null){int[] pixels=new int[width*height];front.getPixels(pixels,0,width,0,0,width,height);if(!nativePostArgb(nativeWindow,pixels)){nativeReleaseWindow(nativeWindow);nativeWindow=0;}else initialNativeRevision=nativeWindowRevision(nativeWindow);}} return nativeWindow; }
- public int shirazWidth() { return width; }
- public int shirazHeight() { return height; }
+ public synchronized int shirazWidth() { return proxy ? target().shirazWidth() : width; }
+ public synchronized int shirazHeight() { return proxy ? target().shirazHeight() : height; }
  private static native long nativeCreateWindow(int width, int height);
  private static native boolean nativeResizeWindow(long window,int width,int height);
  private static native void nativeReleaseWindow(long window);

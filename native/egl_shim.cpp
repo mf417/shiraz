@@ -90,6 +90,15 @@ void* mesa() {
             library = dlopen("libEGL_mesa_host.so.1", RTLD_NOW | RTLD_LOCAL);
         if (!library)
             library = dlopen("/usr/lib/libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+        // Debian multiarch installs the host library outside /usr/lib. A bare
+        // soname can resolve back to this shim in the app's library path.
+#if defined(__x86_64__)
+        if (!library)
+            library = dlopen("/usr/lib/x86_64-linux-gnu/libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+#elif defined(__aarch64__)
+        if (!library)
+            library = dlopen("/usr/lib/aarch64-linux-gnu/libEGL.so.1", RTLD_NOW | RTLD_LOCAL);
+#endif
         return library;
 #endif
     }();

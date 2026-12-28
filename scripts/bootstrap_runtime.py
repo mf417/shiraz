@@ -308,6 +308,12 @@ PATCHES = {
             },
         ),
         (
+            'art-icu-list-formatter.patch',
+            {
+                'external/icu/android_icu4j/src/main/java/android/icu/text/ListFormatter.java': 'd072abc8cfc1c07963b1ac72e2d3bb260a20a389d3020b802350393de1681e6c',
+            },
+        ),
+        (
             'art-xml-entity-limits.patch',
             {
                 'libcore/xml/src/main/java/org/kxml2/io/KXmlParser.java': '918eb49d67890adbe7b2ab843e9076a91de6b2e4cfde809110e42ed4452aa161',

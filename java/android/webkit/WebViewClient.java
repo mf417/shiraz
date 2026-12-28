@@ -15,6 +15,9 @@ public class WebViewClient {
  public void onReceivedError(WebView view,int errorCode,String description,String failingUrl){}
  public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError error){if(request!=null&&request.isForMainFrame()&&error!=null&&request.getUrl()!=null)onReceivedError(view,error.getErrorCode(),error.getDescription()!=null?error.getDescription().toString():"",request.getUrl().toString());}
  public void onReceivedHttpError(WebView view,WebResourceRequest request,WebResourceResponse errorResponse){}
+ public void onReceivedSslError(WebView view,SslErrorHandler handler,android.net.http.SslError error){
+  onReceivedSslError(view,handler,(Object)error);
+ }
  public void onReceivedSslError(WebView view,SslErrorHandler handler,Object error){if(handler!=null)handler.cancel();}
  public void onReceivedClientCertRequest(WebView view,ClientCertRequest request){if(request!=null)request.cancel();}
  public void onReceivedHttpAuthRequest(WebView view,HttpAuthHandler handler,String host,String realm){if(handler!=null)handler.cancel();}

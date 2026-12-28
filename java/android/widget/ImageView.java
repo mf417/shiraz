@@ -37,6 +37,15 @@ public class ImageView extends View {
                 default:throw new IllegalArgumentException("Image tint mode");}setImageTintMode(mode);}
         } finally { values.recycle(); }
     }
+    private Matrix animationMatrix;
+    public void animateTransform(Matrix matrix) {
+        if (image == null) return;
+        animationMatrix = matrix == null ? null : new Matrix(matrix);
+        invalidate();
+    }
+    public void setImageIcon(android.graphics.drawable.Icon icon) {
+        setImageDrawable(icon == null ? null : icon.loadDrawable(getContext()));
+    }
     private final Matrix imageMatrix=new Matrix();
     private ScaleType scaleType=ScaleType.FIT_CENTER;
     private boolean adjust, crop, alphaSet;
@@ -60,6 +69,7 @@ public class ImageView extends View {
     public Drawable getDrawable() { return image; }
     public void setImageDrawable(Drawable value) {
         if (image == value) return;
+        animationMatrix = null;
         if (image != null) { image.setCallback(null); unscheduleDrawable(image); }
         int oldWidth=imageWidth,oldHeight=imageHeight;image=value;
         if (value != null) {
@@ -118,6 +128,7 @@ public class ImageView extends View {
         return imageTransform(w,h);
     }
     private Matrix imageTransform(int availableW,int availableH) {
+        if (animationMatrix != null) return new Matrix(animationMatrix);
         Matrix result=new Matrix();if(image==null)return result;
         int iw=image.getIntrinsicWidth(),ih=image.getIntrinsicHeight();if(iw<=0||ih<=0||scaleType==ScaleType.FIT_XY)return result;
         if(scaleType==ScaleType.MATRIX)return new Matrix(imageMatrix);
@@ -177,7 +188,7 @@ public class ImageView extends View {
             canvas.clipRect(0,0,getWidth(),getHeight());
             if (crop) canvas.clipRect(getPaddingLeft(),getPaddingTop(),(float)((long)getWidth()-getPaddingRight()),(float)((long)getHeight()-getPaddingBottom()));
             canvas.translate(getPaddingLeft(),getPaddingTop());
-            if (iw <= 0 || ih <= 0 || scaleType == ScaleType.FIT_XY) image.setBounds(0,0,availableW,availableH);
+            if (iw <= 0 || ih <= 0 || (animationMatrix == null && scaleType == ScaleType.FIT_XY)) image.setBounds(0,0,availableW,availableH);
             else {
                 image.setBounds(0,0,iw,ih);
                 Matrix transform=imageTransform(availableW,availableH);float[] v=new float[9];transform.getValues(v);

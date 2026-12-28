@@ -72,7 +72,10 @@ public class Resources {
             }
         } catch(java.io.IOException failure) {throw new IllegalArgumentException("Invalid resource archive path",failure);}
         this.width = width; this.height = height;
-        configuration = new Configuration(); configuration.fontScale=1; configuration.setLocale(locale);
+        configuration = new Configuration(); configuration.fontScale=1;
+        configuration.fontWeightAdjustment = 0;
+        configuration.colorMode = Configuration.COLOR_MODE_HDR_NO | Configuration.COLOR_MODE_WIDE_COLOR_GAMUT_NO;
+        configuration.setLocale(locale);
         configuration.densityDpi = density; configuration.screenWidthDp = Math.max(1,Math.round(width*160f/density)); configuration.screenHeightDp = Math.max(1,Math.round(height*160f/density));
         configuration.smallestScreenWidthDp = Math.min(configuration.screenWidthDp, configuration.screenHeightDp);
         configuration.screenLayout = displayScreenLayout(configuration.screenLayout, configuration.screenWidthDp, configuration.screenHeightDp);

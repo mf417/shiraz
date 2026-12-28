@@ -50,6 +50,7 @@ public class ViewConfiguration {
  public static long getDefaultActionModeHideDuration(){return 2000;}
  public int getScaledScrollBarSize(){return dp(4);}
  public int getScaledMinScrollbarTouchTarget(){return dp(48);}
+ public int getScaledHoverSlop(){return getScaledTouchSlop()/2;}
  public int getScaledTouchSlop(){return dp(8);}
  public int getScaledDoubleTapTouchSlop(){return dp(8);}
  public int getScaledPagingTouchSlop(){return 2*getScaledTouchSlop();}

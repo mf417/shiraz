@@ -133,7 +133,7 @@ public class Window {
  private boolean allowEnterTransitionOverlap=true,allowReturnTransitionOverlap=true,sharedElementsUseOverlay=true;
  private long transitionBackgroundFadeDuration=300L;
  private List<Rect> systemGestureExclusionRects=Collections.emptyList();
- private OnBackInvokedDispatcher backInvokedDispatcher;
+ private android.window.WindowOnBackInvokedDispatcher backInvokedDispatcher;
  // Selection metadata; host volume-key routing is not implemented yet.
  private int volumeControlStream=Integer.MIN_VALUE;
  public void setVolumeControlStream(int streamType){volumeControlStream=streamType;}
@@ -267,12 +267,12 @@ public class Window {
  public void setResizingCaptionDrawable(Drawable drawable){}
  public WindowInsetsController getInsetsController(){return decor!=null?decor.getWindowInsetsController():null;}
  public AttachedSurfaceControl getRootSurfaceControl(){return decor!=null?decor.getRootSurfaceControl():null;}
+ public boolean shirazDispatchBackInvoked() {
+  return backInvokedDispatcher != null && backInvokedDispatcher.dispatchOnBackInvoked();
+ }
  public OnBackInvokedDispatcher getOnBackInvokedDispatcher(){
   if(backInvokedDispatcher==null){
-   backInvokedDispatcher=new OnBackInvokedDispatcher(){
-    @Override public void registerOnBackInvokedCallback(int priority,android.window.OnBackInvokedCallback callback){}
-    @Override public void unregisterOnBackInvokedCallback(android.window.OnBackInvokedCallback callback){}
-   };
+   backInvokedDispatcher=new android.window.WindowOnBackInvokedDispatcher();
   }
   return backInvokedDispatcher;
  }

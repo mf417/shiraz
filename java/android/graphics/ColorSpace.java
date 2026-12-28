@@ -47,7 +47,8 @@ public abstract class ColorSpace {
         CIE_XYZ,
         CIE_LAB,
         BT2020_HLG,
-        BT2020_PQ
+        BT2020_PQ,
+        OK_LAB
     }
 
     public enum Model {
@@ -133,6 +134,7 @@ public abstract class ColorSpace {
         if (name == null) {
             throw new NullPointerException("name");
         }
+        if (name == Named.OK_LAB) return Oklab.INSTANCE;
         if (name != Named.SRGB) {
             throw new UnsupportedOperationException(
                     "Software raster supports only sRGB: " + name);
@@ -504,6 +506,47 @@ public abstract class ColorSpace {
             double f,
             double g) {
         return x >= d ? Math.pow(a * x + b, g) + e : c * x + f;
+    }
+
+    /** Oklab uses D65. Connectors exchange XYZ relative to D50. */
+    private static final class Oklab extends ColorSpace {
+        static final Oklab INSTANCE = new Oklab();
+        // Björn Ottosson's Oklab matrices, stored column-major like the other transforms.
+        private static final float[] XYZ_TO_LMS = mul3x3(new float[]{
+            0.81902244f, 0.03298367f, 0.04817719f,
+            0.36190626f, 0.92928684f, 0.26423953f,
+            -0.12887378f, 0.03614467f, 0.63354783f
+        }, chromaticAdaptation(Adaptation.BRADFORD, ILLUMINANT_D50, ILLUMINANT_D65));
+        private static final float[] LMS_TO_XYZ = inverse3x3(XYZ_TO_LMS);
+        private static final float[] ROOT_TO_LAB = {
+            0.21045426f, 1.97799850f, 0.02590404f,
+            0.79361779f, -2.42859221f, 0.78277177f,
+            -0.00407205f, 0.45059371f, -0.80867577f
+        };
+        private static final float[] LAB_TO_ROOT = inverse3x3(ROOT_TO_LAB);
+
+        private Oklab() { super("Oklab", Model.LAB, Named.OK_LAB.ordinal()); }
+
+        @Override public boolean isWideGamut() { return true; }
+        @Override public float getMinValue(int component) {
+            if (component < 0 || component > 2) throw new IllegalArgumentException("Oklab component");
+            return component == 0 ? 0f : -0.5f;
+        }
+        @Override public float getMaxValue(int component) {
+            if (component < 0 || component > 2) throw new IllegalArgumentException("Oklab component");
+            return component == 0 ? 1f : 0.5f;
+        }
+        @Override public float[] fromXyz(float[] v) {
+            mul3x3Float3(XYZ_TO_LMS, v);
+            for (int i = 0; i < 3; i++) v[i] = (float) Math.cbrt(v[i]);
+            return mul3x3Float3(ROOT_TO_LAB, v);
+        }
+        @Override public float[] toXyz(float[] v) {
+            for (int i = 0; i < 3; i++) v[i] = Math.max(getMinValue(i), Math.min(getMaxValue(i), v[i]));
+            mul3x3Float3(LAB_TO_ROOT, v);
+            for (int i = 0; i < 3; i++) v[i] = v[i] * v[i] * v[i];
+            return mul3x3Float3(LMS_TO_XYZ, v);
+        }
     }
 
     private static final class Xyz extends ColorSpace {

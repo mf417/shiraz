@@ -10,6 +10,22 @@ import java.util.ArrayList;
 public class Html {
     private Html() {}
 
+    public static String escapeHtml(CharSequence text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length();) {
+            int cp = Character.codePointAt(text, i);
+            i += Character.charCount(cp);
+            if (cp == '<') out.append("&lt;");
+            else if (cp == '>') out.append("&gt;");
+            else if (cp == '&') out.append("&amp;");
+            else if (cp == ' ' && i < text.length() && text.charAt(i) == ' ') out.append("&nbsp;");
+            else if (cp >= 0xd800 && cp <= 0xdfff) continue;
+            else if (cp < 32 || cp > 126) out.append("&#").append(cp).append(';');
+            else out.append((char) cp);
+        }
+        return out.toString();
+    }
+
     private static final class Open {
         final String tag;
         final String href;

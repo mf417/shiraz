@@ -237,6 +237,9 @@ public class Intent implements Parcelable, Cloneable {
     public <T extends Parcelable> T getParcelableExtra(String key) { return extras == null ? null : extras.<T>getParcelable(key); }
     public <T> T getParcelableExtra(String key, Class<T> type) { return extras == null ? null : extras.getParcelable(key, type); }
     public Intent putExtra(String key, Parcelable[] value) { values().putParcelableArray(key, value); return this; }
+    public <T> T[] getParcelableArrayExtra(String key, Class<T> type) {
+        return extras == null ? null : extras.getParcelableArray(key, type);
+    }
     public Parcelable[] getParcelableArrayExtra(String key) { return extras == null ? null : extras.getParcelableArray(key); }
     public Intent putStringArrayListExtra(String key, ArrayList<String> value) { values().putStringArrayList(key, value); return this; }
     public ArrayList<String> getStringArrayListExtra(String key) { return extras == null ? null : extras.getStringArrayList(key); }

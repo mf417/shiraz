@@ -222,6 +222,27 @@ public final class Bitmap implements android.os.Parcelable {
         result.mutable=false;
         return result;
     }
+    public static Bitmap createBitmap(android.util.DisplayMetrics metrics, int width, int height, Config config) {
+        Bitmap result = createBitmap(width, height, config);
+        if (metrics != null) result.setDensity(metrics.densityDpi);
+        return result;
+    }
+
+    /** Replay the recording into Shiraz's software pixel storage. */
+    public static Bitmap createBitmap(Picture picture) {
+        picture.endRecording();
+        Bitmap result = createBitmap(picture.getWidth(), picture.getHeight(), Config.ARGB_8888);
+        picture.draw(new Canvas(result));
+        result.freeze();
+        return result;
+    }
+
+    /** Parcel transfers use a pixel copy on this host, so snapshot mutable input. */
+    public Bitmap asShared() {
+        requireLive();
+        return mutable ? copy(config, false) : this;
+    }
+
     public static Bitmap createBitmap(int width, int height, Config config) {
         Config storage=storageConfig(config);
         if(storage==Config.HARDWARE)throw new IllegalArgumentException("can't create mutable bitmap with Config.HARDWARE");

@@ -14,18 +14,6 @@ public final class ListFormatter {
     private ListFormatter() {
     }
 
-    public enum Type {
-        AND,
-        OR,
-        UNITS
-    }
-
-    public enum Width {
-        WIDE,
-        SHORT,
-        NARROW
-    }
-
     public static final class FormattedList implements FormattedValue {
         private final String mText;
         private final AttributedString mAttributed;

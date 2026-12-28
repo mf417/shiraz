@@ -295,6 +295,15 @@ public class BiometricPrompt {
             mOpHandle = 0L;
         }
 
+        public CryptoObject(javax.crypto.KeyAgreement agreement) {
+            mCrypto = Objects.requireNonNull(agreement, "agreement");
+            mOpHandle = 0L;
+        }
+
+        public javax.crypto.KeyAgreement getKeyAgreement() {
+            return mCrypto instanceof javax.crypto.KeyAgreement ? (javax.crypto.KeyAgreement) mCrypto : null;
+        }
+
         public CryptoObject(Mac mac) {
             mCrypto = Objects.requireNonNull(mac, "mac");
             mOpHandle = 0L;

@@ -30,6 +30,17 @@ public final class Patterns {
             + "[0-9]{2}|[1-9][0-9]|[1-9]|0)\\.(25[0-5]|2[0-4][0-9]|[0-1][0-9]{2}"
             + "|[1-9][0-9]|[0-9]))";
     public static final Pattern IP_ADDRESS = Pattern.compile(IP_ADDRESS_STRING);
+    // Link detection heuristics. Keep DNS labels bounded even on untrusted message text.
+    private static final String LABEL = "[" + GOOD_IRI_CHAR + "](?:[" + GOOD_IRI_CHAR
+            + "_-]{0,61}[" + GOOD_IRI_CHAR + "])?";
+    private static final String HOST = "(?:" + IP_ADDRESS_STRING + "|(?:" + LABEL
+            + "\\.)++(?:[a-zA-Z\\p{L}]{2,63}|xn--[a-zA-Z0-9-]{1,59}))";
+    public static final Pattern DOMAIN_NAME = Pattern.compile(HOST);
+    public static final Pattern WEB_URL = Pattern.compile(
+            "(?:(?i:https?|rtsp)://(?:[\\w.%+~-]{1,64}(?::[\\w.%+~-]{0,64})?@)?)?"
+            + HOST + "(?::[0-9]{1,5})?(?:[/?#][^\\s<>]*)?(?:\\b|$)");
+    public static final Pattern PHONE = Pattern.compile(
+            "(?:\\+[0-9]+[ .-]?)?(?:\\([0-9]+\\)[ .-]?)?[0-9][0-9 .-]+[0-9]");
     public static final Pattern EMAIL_ADDRESS
         = Pattern.compile(
             "[a-zA-Z0-9\\+\\.\\_\\%\\-\\+]{1,256}" +

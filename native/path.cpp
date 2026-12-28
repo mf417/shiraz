@@ -164,8 +164,8 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePath_drawNative(
         if (texture) {
             if (tw <= 0 || th <= 0 || tw > 8192 || th > 8192 ||
                 static_cast<long long>(tw) * th > 32 * 1024 * 1024 ||
-                env->GetArrayLength(texture) != tw * th || tileX < 0 || tileX > 2 || tileY < 0 ||
-                tileY > 2 || !inverse || env->GetArrayLength(inverse) != 6)
+                env->GetArrayLength(texture) != tw * th || tileX < 0 || tileX > 3 || tileY < 0 ||
+                tileY > 3 || !inverse || env->GetArrayLength(inverse) != 6)
                 throw std::invalid_argument("Bitmap shader bounds");
             env->GetFloatArrayRegion(inverse, 0, 6, inv);
             if (env->ExceptionCheck())
@@ -189,7 +189,7 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePath_drawNative(
                 env->GetArrayLength(gradientColors) < 2 ||
                 env->GetArrayLength(gradientColors) > 256 ||
                 env->GetArrayLength(gradientColors) != env->GetArrayLength(gradientPositions) ||
-                !inverse || env->GetArrayLength(inverse) != 6 || tileX < 0 || tileX > 2)
+                !inverse || env->GetArrayLength(inverse) != 6 || tileX < 0 || tileX > 3)
                 throw std::invalid_argument("Gradient bounds");
             env->GetFloatArrayRegion(gradientPoints, 0, radial ? 3 : 4, points);
             env->GetFloatArrayRegion(inverse, 0, 6, inv);
@@ -227,7 +227,9 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePath_drawNative(
                                                  : (u * axisX + v * axisY) /
                                                        axisLength); // Android 8.1 Skia maps a zero
                                                                     // axis to the gradient origin.
-            if (tileX == 0)
+            if (tileX == 3 && (t < 0 || t > 1))
+                return uint32_t{0};
+            if (tileX == 0 || tileX == 3)
                 t = std::clamp(t, 0.0, 1.0);
             else {
                 t = std::fmod(t, tileX == 1 ? 1.0 : 2.0);
@@ -265,6 +267,9 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativePath_drawNative(
             return index < size ? index : 2 * size - 1 - index;
         };
         auto texel = [&](double x, double y) {
+            // DECAL is transparent outside the source, including individual bilinear taps.
+            if ((tileX == 3 && (x < 0 || x >= tw)) || (tileY == 3 && (y < 0 || y >= th)))
+                return uint32_t{0};
             return static_cast<uint32_t>(
                 texels[static_cast<size_t>(tile(y, th, tileY)) * tw + tile(x, tw, tileX)]);
         };

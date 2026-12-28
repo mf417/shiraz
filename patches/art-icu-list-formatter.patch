@@ -1,0 +1,37 @@
+diff --git a/external/icu/android_icu4j/src/main/java/android/icu/text/ListFormatter.java b/external/icu/android_icu4j/src/main/java/android/icu/text/ListFormatter.java
+index c8d5d26a..c2756755 100644
+--- a/external/icu/android_icu4j/src/main/java/android/icu/text/ListFormatter.java
++++ b/external/icu/android_icu4j/src/main/java/android/icu/text/ListFormatter.java
+@@ -327,2 +327,32 @@ final public class ListFormatter {
+     static Cache cache = new Cache();
++
++    // Android API 33. Keep the enums in the same boot class loader as the formatter.
++    public enum Type { AND, OR, UNITS }
++    public enum Width { WIDE, SHORT, NARROW }
++
++    public static ListFormatter getInstance(Locale locale, Type type, Width width) {
++        return getInstance(ULocale.forLocale(locale), type, width);
++    }
++
++    public static ListFormatter getInstance(ULocale locale, Type type, Width width) {
++        if (locale == null || type == null || width == null) throw new NullPointerException();
++        String style = type == Type.AND ? "standard" : type == Type.OR ? "or" : "unit";
++        if (width != Width.WIDE) {
++            String suffix = width == Width.NARROW ? "-narrow" : "-short";
++            try {
++                return cache.get(locale, style + suffix);
++            } catch (java.util.MissingResourceException unavailable) {
++                // Older CLDR data may contain only the full-width pattern.
++            }
++        }
++        try {
++            return cache.get(locale, style);
++        } catch (java.util.MissingResourceException unavailable) {
++            if (type != Type.OR) throw unavailable;
++            // ICU 58 predates disjunction patterns. Never change "or" into "and".
++            return "en".equals(locale.getLanguage())
++                    ? new ListFormatter("{0} or {1}", "{0}, {1}", "{0}, {1}", "{0}, or {1}")
++                    : new ListFormatter("{0} / {1}", "{0} / {1}", "{0} / {1}", "{0} / {1}");
++        }
++    }
+ }

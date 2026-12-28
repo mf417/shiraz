@@ -745,7 +745,7 @@ if (dash) {
 }
 if (image || colors) {
     auto m = matrix(fixedFloats<9>(e, sm));
-    if (i[8] < 0 || i[8] > 2 || i[9] < 0 || i[9] > 2)
+    if (i[8] < 0 || i[8] > 3 || i[9] < 0 || i[9] > 3)
         throw std::invalid_argument("GPU tile mode");
     if (image)
         p.setShader(sourceImage(image)->makeShader(

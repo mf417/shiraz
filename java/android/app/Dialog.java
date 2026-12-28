@@ -25,6 +25,19 @@ public class Dialog implements DialogInterface,KeyEvent.Callback,Window.Callback
  };window.setCallback(this);window.setLayout(-2,-2);window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(0.6f);}
  protected Dialog(Context context,boolean cancelable,OnCancelListener listener){this(context);this.cancelable=cancelable;cancelListener=listener;}
  public final Context getContext(){return context;}public final Activity getOwnerActivity(){return owner;}public final void setOwnerActivity(Activity owner){this.owner=owner;}
+ public android.window.OnBackInvokedDispatcher getOnBackInvokedDispatcher() {
+  return window.getOnBackInvokedDispatcher();
+ }
+ public void addContentView(View view, ViewGroup.LayoutParams layout) {
+  DialogOverlay.requireMain();
+  if (content == null) window.setContentView(view, layout);
+  else window.addContentView(view, layout);
+ }
+ public final <T extends View> T requireViewById(int id) {
+  T view = findViewById(id);
+  if (view == null) throw new IllegalArgumentException("No dialog view with ID " + id);
+  return view;
+ }
  public Window getWindow(){return window;}
  public final boolean requestWindowFeature(int feature){return window.requestFeature(feature);}
  public View getCurrentFocus(){return window.getCurrentFocus();}
@@ -81,6 +94,6 @@ public class Dialog implements DialogInterface,KeyEvent.Callback,Window.Callback
  public boolean onTouchEvent(MotionEvent event){if(cancelable&&outside&&isShowing()&&(event.getActionMasked()==MotionEvent.ACTION_OUTSIDE||event.getActionMasked()==MotionEvent.ACTION_UP&&content!=null&&(event.getX()<0||event.getY()<0||event.getX()>=content.getWidth()||event.getY()>=content.getHeight()))){cancel();return true;}return false;}
  public boolean dispatchKeyEvent(KeyEvent event){if(event==null)throw new NullPointerException("event");if(keyListener!=null&&keyListener.onKey(this,event.getKeyCode(),event))return true;if(content!=null&&content.hasFocus()&&content.dispatchKeyEvent(event))return true;return event.dispatch(this,keyState,this);}
  public boolean onKeyDown(int code,KeyEvent event){if(code==KeyEvent.KEYCODE_BACK){event.startTracking();return true;}return false;}public boolean onKeyLongPress(int code,KeyEvent event){return false;}
- public boolean onKeyUp(int code,KeyEvent event){if(code==KeyEvent.KEYCODE_BACK&&event.isTracking()&&!event.isCanceled()){onBackPressed();return true;}return false;}public boolean onKeyMultiple(int code,int count,KeyEvent event){return false;}
+ public boolean onKeyUp(int code,KeyEvent event){if(code==KeyEvent.KEYCODE_BACK&&event.isTracking()&&!event.isCanceled()){if(!window.shirazDispatchBackInvoked())onBackPressed();return true;}return false;}public boolean onKeyMultiple(int code,int count,KeyEvent event){return false;}
  public void onBackPressed(){if(cancelable)cancel();}
 }

@@ -49,6 +49,11 @@ public class Linkify {
   SpannableString copy=SpannableString.valueOf(value);
   if(addLinks(copy,pattern,scheme)){view.setText(copy);attach(view);}
  }
+ public static final MatchFilter sUrlMatchFilter = new MatchFilter() {
+  public boolean acceptMatch(CharSequence text, int start, int end) {
+   return start == 0 || text.charAt(start - 1) != '@';
+  }
+ };
  public interface MatchFilter{boolean acceptMatch(CharSequence s,int start,int end);}
  public interface TransformFilter{String transformUrl(Matcher match,String url);}
  public static final boolean addLinks(Spannable text,Pattern pattern,String scheme){
@@ -64,13 +69,17 @@ public class Linkify {
   return core(text,pattern,ordered,matchFilter,transformFilter,false);
  }
  public static final void addLinks(TextView view,Pattern pattern,String scheme,MatchFilter matchFilter,TransformFilter transformFilter){
+  addLinks(view,pattern,scheme,null,matchFilter,transformFilter);
+ }
+ public static final void addLinks(TextView view, Pattern pattern, String scheme, String[] schemes,
+                                   MatchFilter matchFilter, TransformFilter transformFilter) {
   CharSequence value=view.getText();
   if(value instanceof Spannable){
-   if(addLinks((Spannable)value,pattern,scheme,matchFilter,transformFilter))attach(view);
+   if(addLinks((Spannable)value,pattern,scheme,schemes,matchFilter,transformFilter))attach(view);
    return;
   }
   SpannableString copy=SpannableString.valueOf(value);
-  if(addLinks(copy,pattern,scheme,matchFilter,transformFilter)){view.setText(copy);attach(view);}
+  if(addLinks(copy,pattern,scheme,schemes,matchFilter,transformFilter)){view.setText(copy);attach(view);}
  }
  private static boolean core(Spannable text,Pattern pattern,String[] schemes,MatchFilter matchFilter,TransformFilter transformFilter,boolean web){
   boolean found=false;

@@ -15,6 +15,14 @@ public class SurfaceView extends View {
  public SurfaceView(Context context,AttributeSet attrs){super(context,attrs);}
  public SurfaceView(Context context,AttributeSet attrs,int style){super(context,attrs,style);}
  public SurfaceView(Context context,AttributeSet attrs,int style,int resource){super(context,attrs,style,resource);}
+ private SurfaceControl control;
+ public SurfaceControl getSurfaceControl() {
+  if (!active) return null;
+  if (control == null || !control.isValid()) {
+   control = SurfaceControl.forView(holder.surface, currentWidth, currentHeight, currentFormat);
+  }
+  return control;
+ }
  public SurfaceHolder getHolder(){return holder;}
  private void owner(){if(Thread.currentThread()!=ui)throw new IllegalStateException("Surface lifecycle must run on the view thread");}
  private boolean polling;private long frame=-1;
@@ -28,6 +36,11 @@ public class SurfaceView extends View {
   int w=fixedWidth>0?fixedWidth:getWidth(),h=fixedHeight>0?fixedHeight:getHeight();
   if(active&&w==currentWidth&&h==currentHeight&&format==currentFormat){schedule();return;}
   boolean created=!active;holder.surface.shirazConfigure(w,h,format);currentWidth=w;currentHeight=h;currentFormat=format;active=true;
+  if (control != null && control.isValid()) {
+   try (SurfaceControl.Transaction resize = new SurfaceControl.Transaction()) {
+    resize.setBufferSize(control, w, h).apply();
+   }
+  }
   ArrayList<SurfaceHolder.Callback> callbacks=holder.snapshot();creating=created;
   try{
    if(created)for(SurfaceHolder.Callback callback:callbacks){if(!wanted())break;callback.surfaceCreated(holder);}
@@ -36,7 +49,13 @@ public class SurfaceView extends View {
   }finally{creating=false;if(!wanted())destroy();}
   schedule();invalidate();
  }
- private void destroy(){removeCallbacks(poll);polling=false;frame=-1;if(!active)return;active=false;creating=false;holder.surface.shirazStopProducer();try{for(SurfaceHolder.Callback callback:holder.snapshot())callback.surfaceDestroyed(holder);}finally{holder.surface.release();}}
+ private void destroy(){removeCallbacks(poll);polling=false;frame=-1;if(!active)return;active=false;creating=false;holder.surface.shirazStopProducer();try{for(SurfaceHolder.Callback callback:holder.snapshot())callback.surfaceDestroyed(holder);}finally{
+  if (control != null) control.release();
+  control = null;
+  holder.surface.release();
+  // Handles from the old lifecycle must stay invalid after reattachment.
+  holder.surface = new Surface();
+ }}
  @Override protected void onAttachedToWindow(){super.onAttachedToWindow();update();}
  @Override protected void onDetachedFromWindow(){try{destroy();}finally{super.onDetachedFromWindow();}}
  @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);update();}
@@ -47,7 +66,7 @@ public class SurfaceView extends View {
  public void setZOrderOnTop(boolean onTop){if(onTop)throw new UnsupportedOperationException("Surface Z ordering outside the view hierarchy");}
  public void setZOrderMediaOverlay(boolean overlay){if(overlay)throw new UnsupportedOperationException("Media surface overlay ordering");}
  private final class Holder implements SurfaceHolder {
-  final Surface surface=new Surface();private final ArrayList<Callback> callbacks=new ArrayList<Callback>();
+  volatile Surface surface=new Surface();private final ArrayList<Callback> callbacks=new ArrayList<Callback>();
   synchronized ArrayList<Callback> snapshot(){return new ArrayList<Callback>(callbacks);}
   public synchronized void addCallback(Callback callback){if(callback==null)throw new NullPointerException("callback");if(callbacks.contains(callback))return;if(callbacks.size()>=1024)throw new IllegalStateException("Surface callback limit");callbacks.add(callback);}
   public synchronized void removeCallback(Callback callback){callbacks.remove(callback);}
