@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-06",
-  "runtimeVersion": "0.372.0",
-  "sourceCommit": "7565cacc9e4b13dec3e93211a4140a5dc66406d9",
+  "updated": "2026-12-28",
+  "runtimeVersion": "0.385.0",
+  "sourceCommit": "d98d15a42236a0fc426d60ccc9fb32f0e230858c",
   "scope": "Development snapshot; includes local framework changes. Android 8.1 / API 27 is the runtime's advertised level, not a certification.",
   "inventory": {
     "apiLevel": 35,

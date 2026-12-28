@@ -30,6 +30,7 @@ from build_appimage import (  # noqa: E402
     notices,
     package_bionic_libc,
     remove_staging_tree,
+    require_rust_launcher,
     resolve_digitalis_dir,
     sha256,
     validate_bundle_architectures,
@@ -187,7 +188,9 @@ def build(args):
     app_bin = files_dir / 'bin'
     app_bin.mkdir(parents=True)
 
-    copy_file(ROOT / 'build/shiraz-app', binaries / 'shiraz-app')
+    launcher = ROOT / 'build/shiraz-appimage-run'
+    require_rust_launcher(launcher, architecture, version)
+    copy_file(launcher, binaries / 'shiraz-app')
     copy_file(ROOT / 'packaging/shiraz-flatpak-run', app_bin / 'shiraz-flatpak-run')
     (app_bin / 'shiraz-flatpak-run').chmod(0o755)
 

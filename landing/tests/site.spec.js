@@ -75,14 +75,17 @@ test('builder anchor stays on the page and missing APK fails before loading WASM
   expect(wasmRequests).toBe(0);
 });
 
-test('downloaded runtime with a bad checksum is rejected', async ({page}) => {
-  await page.route('**/release.json', route => route.fulfill({json:{version:'1.2.3',architectures:{x86_64:{base_file:'base/Shiraz-Browser-Base-1.2.3-x86_64.AppImage',base_size:4,base_sha256:'0'.repeat(64)}}}}));
+test('builder refreshes the runtime before download and rejects a bad checksum', async ({page}) => {
+  let version = '1.2.3';
+  await page.route('**/release.json', route => route.fulfill({json:{version,architectures:{x86_64:{base_file:`base/Shiraz-Browser-Base-${version}-x86_64.AppImage`,base_size:4,base_sha256:'0'.repeat(64)}}}}));
   await page.route('**/base/*.AppImage', route => route.fulfill({body:Buffer.from([1,2,3,4])}));
   await page.goto('/');
   await expect(page.locator('.builder-base strong')).toHaveText('v1.2.3');
+  version = '1.2.4'; // A new release appeared while the tab was open.
   await page.locator('#apk').setInputFiles({name:'fixture.apk',mimeType:'application/zip',buffer:Buffer.from('PKfixture')});
   await page.locator('#assemble').click();
   await expect(page.locator('#status')).toHaveText('Base checksum mismatch.', {timeout:30000});
+  await expect(page.locator('.builder-base strong')).toHaveText('v1.2.4');
   await expect(page.locator('#assemble')).toBeEnabled();
 });
 
@@ -218,6 +221,9 @@ test('poem translates only the hovered verse and supports keyboard focus', async
 
 test('compatibility directory filters recorded evidence and handles empty searches', async ({page}) => {
   await page.goto('/compatibility/');
+  const installs = page.getByRole('region', {name:'Game installation checks'});
+  await expect(installs.getByRole('link')).toHaveCount(7);
+  await expect(installs).toContainText('before the first frame');
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.length);
   await page.getByRole('button',{name:'Blocked',exact:true}).click();
   await expect(page.locator('.compat-table tbody tr')).toHaveCount(catalog.applications.filter(app => app.status === 'Blocked').length);

@@ -188,6 +188,9 @@ jobs:
             python3 scripts/make_browser_base.py \
               build/runtime-template.tar.gz \
               "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage"
+            flatpak_runner=build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage/files/bin/shiraz-flatpak-run
+            "$flatpak_runner" --launcher-version | grep -Fx "Shiraz Rust AppImage launcher $version"
+            "$flatpak_runner" --version | grep -Fx "Shiraz $version (org.shiraz.fixture)"
             python3 scripts/make_flatpak_base.py \
               build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage \
               "dist/Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base"

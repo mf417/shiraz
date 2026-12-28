@@ -1,6 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 appdir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd) || exit 1
+export SHIRAZ_APPDIR="$appdir"
 case "$(uname -m)" in
     x86_64) loader=ld-linux-x86-64.so.2; multiarch=x86_64-linux-gnu; sysloader=/lib64/ld-linux-x86-64.so.2 ;;
     aarch64) loader=ld-linux-aarch64.so.1; multiarch=aarch64-linux-gnu; sysloader=/lib/ld-linux-aarch64.so.1 ;;

@@ -21,8 +21,8 @@ fn sdk_behavior_on_standalone_art() {
         .canonicalize()
         .unwrap();
     let host = root.join("context/art_standalone/out/host/linux-x86");
-    let inputs = crate::art_command::runtime_inputs(HostOs::Linux, &root, &host, "interpreter")
-        .unwrap();
+    let inputs =
+        crate::art_command::runtime_inputs(HostOs::Linux, &root, &host, "interpreter").unwrap();
     let jar = inputs.framework;
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path();

@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from build_appimage import elf, require_architecture  # noqa: E402
+from build_appimage import elf, require_architecture, require_rust_launcher  # noqa: E402
 from ostree_bundle import (  # noqa: E402
     DEFAULT_RUNTIME_BRANCH,
     DEFAULT_RUNTIME_REPO,
@@ -45,6 +45,7 @@ def main():
         parser.error('Flatpak base source must be built with AOT=0')
 
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
+    require_rust_launcher(files_src / 'usr/bin/shiraz-app', architecture, version)
     output.parent.mkdir(parents=True, exist_ok=True)
     work_root = args.work_dir.resolve() if args.work_dir else ROOT / 'build'
     work_root.mkdir(parents=True, exist_ok=True)

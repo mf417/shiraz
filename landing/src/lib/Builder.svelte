@@ -69,7 +69,7 @@
       if (current !== request) return;
       manifest = {...entry, version: data.version, format: selectedFormat, architecture: selectedArch};
       releaseVersion = `v${data.version}`;
-      releaseDetail = `${selectedArch} · ${formatLabel(selectedFormat)} · ${(entry.base_size / 1048576).toFixed(0)} MiB · checksum verified before packaging`;
+      releaseDetail = `${selectedFormat === 'appimage' ? 'Shiraz Rust' : 'Shiraz'} · ${selectedArch} · ${formatLabel(selectedFormat)} · ${(entry.base_size / 1048576).toFixed(0)} MiB · SHA-256 checked before packaging`;
     } catch {
       if (current !== request) return;
       releaseVersion = 'Local base available';
@@ -144,6 +144,10 @@
         status = 'Reading local base…';
         bytes = await local.arrayBuffer();
       } else {
+        // A tab can outlive a deployment. Refresh the published base before
+        // downloading it, while leaving explicitly selected local files alone.
+        status = 'Checking the latest published runtime…';
+        await loadRelease();
         if (!manifest || manifest.format !== selectedFormat || manifest.architecture !== selectedArch) {
           if (selectedFormat === 'flatpak') {
             throw new Error('Select a local Flatpak base (.flatpak-base). The published Flatpak base is unavailable.');

@@ -1065,7 +1065,7 @@ appimage-launcher:
 appimage: build framework appimage-launcher build/libEGL_shim.so
 	@test -n "$(APK)" || { echo 'Usage: make appimage APK=/absolute/path/app.apk [NAME=Title] [AOT=0]'; exit 1; }
 	python3 scripts/build_appimage.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(filter 0,$(AOT)),--no-aot,)
-flatpak: build framework build/shiraz-app build/libEGL_shim.so
+flatpak: build framework appimage-launcher build/libEGL_shim.so
 	@test -n "$(APK)" || { echo 'Usage: make flatpak APK=/absolute/path/app.apk [NAME=Title] [APP_ID=id] [AOT=0] [NO_INTERNET=1]'; exit 1; }
 	python3 scripts/build_flatpak.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(APP_ID),--app-id "$(APP_ID)",) $(if $(filter 0,$(AOT)),--no-aot,) $(if $(filter 1,$(NO_INTERNET)),--no-internet,)
 osmand-appimage: build framework appimage-launcher build/libEGL_shim.so

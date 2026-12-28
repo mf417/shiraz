@@ -458,6 +458,11 @@ pre { margin: 0; font: 14px/1.9 var(--mono); white-space: pre-wrap; overflow-wra
 .compat-section-nav { display: flex; flex-wrap: wrap; gap: 8px 28px; }
 .compat-section-nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .compat-results { padding-top: 40px; }
+.game-checks p:not(.eyebrow) { max-width: 72ch; color: var(--ink-soft); }
+.game-checks ul { list-style: none; padding: 0; margin: 24px 0 0; }
+.game-checks li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; padding-block: 14px; border-top: 1px solid var(--line); }
+.game-checks a { color: var(--saffron); text-underline-offset: 4px; }
+.game-checks span { color: var(--ink-soft); }
 .compat-results h2, .compat-contribute h2, .android-coverage h2 { font-size: clamp(2rem, 4.4vw, 3.6rem); }
 .compat-results h2 { margin-bottom: 24px; }
 .compat-filters { display: grid; grid-template-columns: 2fr 1fr; gap: 20px; }

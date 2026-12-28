@@ -11,6 +11,15 @@
   import hostPlatforms from '#lib/host-platforms.json';
   import { ROBOTS_INDEX, compatibilityFaqs, compatibilityJsonLd, serializeJsonLd } from '#lib/seo.js';
   import '../../styles.css';
+  const gameChecks = [
+    ['2048 Open Fun Game', 'org.andstatus.game2048', '1.16.4', 'AndroidX Graphics'],
+    ['Luanti', 'net.minetest.minetest', '5.18.1', 'libluanti'],
+    ['Mindustry', 'io.anuke.mindustry', '8-fdroid-160.8', 'Arc'],
+    ['OpenTTD', 'org.openttd.fdroid', '14.1.rev128', 'SDL 1.2'],
+    ['Shattered Pixel Dungeon', 'com.shatteredpixel.shatteredpixeldungeon', '4.0.4', 'libGDX'],
+    ['SuperTuxKart', 'org.supertuxkart.stk', '1.4', 'SDL 2'],
+    ['Unciv', 'com.unciv.app', '5.0.8', 'libGDX']
+  ];
   let dialog;
   let opener;
   let selectedApp = $state(null);
@@ -220,6 +229,7 @@
     </aside>
     <nav class="compat-section-nav" aria-label="Compatibility sections">
       <a href="#app-results-title">App results</a>
+      <a href="#game-checks">Game installs</a>
       <a href="#android-tracker">Android coverage tracker</a>
       <a href="#host-platforms">Host OS matrix</a>
       <a href="#subsystem-support">Subsystems</a>
@@ -368,6 +378,24 @@
         </button>
       </div>
     {/if}
+  </section>
+  <section class="compat-results game-checks" aria-labelledby="game-checks">
+    <p class="eyebrow">Linux x86_64 · Shiraz Rust v0.385.0 · 28 December 2026</p>
+    <h2 id="game-checks">Game installation checks</h2>
+    <p>All seven F-Droid games installed with x86_64 libraries. The published browser packager produced an AppImage and a Flatpak for each game.
+      The test kernel lacked Landlock, so the sandbox stopped every launch before the first frame.
+      Gameplay, controls and startup speed remain untested on this host.</p>
+    <ul>
+      {#each gameChecks as [name, pkg, version, library]}
+        <li>
+          <a href={`https://f-droid.org/packages/${pkg}/`}>{name}</a>
+          <span>{version} · {library}</span>
+        </li>
+      {/each}
+    </ul>
+    <p>Static checks found references to Android notification progress styles and package flags in Unciv.
+      Luanti and Unciv also reference a debugging annotation. Shiraz lacks these classes.
+      Whether either game needs them during play remains unverified.</p>
   </section>
   <AndroidCoverage />
   <section class="faq-block faq-subpage" aria-labelledby="compat-faq-title">

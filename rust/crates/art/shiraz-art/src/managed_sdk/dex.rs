@@ -21,9 +21,11 @@ pub(super) trait FrameworkFallback {
 
 impl FrameworkFallback for SmaliClass {
     fn add_if_missing(&mut self, fallback: SmaliMethod) {
-        if !self.methods.iter().any(|m| {
-            m.name == fallback.name && m.signature.to_jni() == fallback.signature.to_jni()
-        }) {
+        if !self
+            .methods
+            .iter()
+            .any(|m| m.name == fallback.name && m.signature.to_jni() == fallback.signature.to_jni())
+        {
             self.methods.push(fallback);
         }
     }
