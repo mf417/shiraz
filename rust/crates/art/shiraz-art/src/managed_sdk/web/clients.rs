@@ -67,7 +67,7 @@ pub(super) fn client(class: &mut SmaliClass) {
             Op(Return { src: v(0) }),
         ],
     ));
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         "onReceivedSslError",
         "(Landroid/webkit/WebView;Landroid/webkit/SslErrorHandler;Landroid/net/http/SslError;)V",
         0,

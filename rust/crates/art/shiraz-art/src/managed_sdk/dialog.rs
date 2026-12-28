@@ -25,7 +25,7 @@ fn window() -> SmaliOp {
 
 pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
     resume_dialog(class);
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         "addContentView",
         CONTENT,
         1,
@@ -66,7 +66,7 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
         ops.extend([Label(label("found")), Op(ReturnObject { src: v(0) })]);
         let mut require = implementation("requireViewById", LOOKUP, 2, ops);
         require.modifiers.push(Modifier::Final);
-        class.methods.push(require);
+        class.add_if_missing(require);
     }
     class.methods.push(implementation(
         "getVolumeControlStream",

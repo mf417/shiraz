@@ -120,7 +120,7 @@ fn accessors(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
             .methods
             .push(implementation(getter, &format!("(){ty}"), 1, ops));
     }
-    class.methods.push(static_method(
+    class.add_if_missing(static_method(
         "getCurrentWebViewPackage",
         "()Landroid/content/pm/PackageInfo;",
         1,
@@ -133,7 +133,7 @@ fn accessors(class: &mut SmaliClass, sdk: SdkLevel) -> Result<()> {
         ],
     ));
     if sdk.level() >= 28 {
-        class.methods.push(static_method(
+        class.add_if_missing(static_method(
             "getWebViewClassLoader",
             "()Ljava/lang/ClassLoader;",
             1,

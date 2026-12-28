@@ -67,7 +67,7 @@ fn layer() -> SmaliOp {
 
 fn edge(class: &mut SmaliClass, side: &str) {
     let inset = || member(LAYER, &side.to_ascii_lowercase(), "I");
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         &format!("getLayerInset{side}"),
         "(I)I",
         1,
@@ -112,7 +112,7 @@ fn edge(class: &mut SmaliClass, side: &str) {
         update(),
         Op(ReturnVoid),
     ]);
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         &format!("setLayerInset{side}"),
         "(II)V",
         1,
@@ -126,7 +126,7 @@ fn dimension(class: &mut SmaliClass, axis: &str, other: &str) {
     } else {
         (v(0), p(2))
     };
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         &format!("setLayer{axis}"),
         "(II)V",
         1,

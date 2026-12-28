@@ -10,7 +10,7 @@ const SCALED: &str =
     "(Landroid/graphics/Picture;IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;";
 
 pub(super) fn extend(class: &mut SmaliClass) {
-    class.methods.push(static_method(
+    class.add_if_missing(static_method(
         "createBitmap",
         "(Landroid/graphics/Picture;)Landroid/graphics/Bitmap;",
         3,

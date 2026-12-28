@@ -18,6 +18,9 @@ pub(in super::super) fn linkify(class: &mut SmaliClass) -> Result<()> {
         ("sPhoneNumberMatchFilter", MATCH, PHONE),
         ("sPhoneNumberTransformFilter", TRANSFORM, DIGITS),
     ] {
+        if class.fields.iter().any(|f| f.name == name) {
+            continue;
+        }
         compiled_field(class, name, ty);
         ops.extend(construct(v(0), owner, "()V", &[]));
         ops.push(Op(SPutObject {

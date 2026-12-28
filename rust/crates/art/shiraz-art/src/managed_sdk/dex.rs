@@ -12,6 +12,23 @@ use smali::types::{
     MethodSignature, Modifier, SmaliClass, SmaliField, SmaliMethod, SmaliOp, TypeSignature,
 };
 
+/// Keep the framework implementation when a newer JAR already supplies
+/// this API. Match the full descriptor so other overloads are still added.
+/// Intentional rewrites use replace() instead.
+pub(super) trait FrameworkFallback {
+    fn add_if_missing(&mut self, fallback: SmaliMethod);
+}
+
+impl FrameworkFallback for SmaliClass {
+    fn add_if_missing(&mut self, fallback: SmaliMethod) {
+        if !self.methods.iter().any(|m| {
+            m.name == fallback.name && m.signature.to_jni() == fallback.signature.to_jni()
+        }) {
+            self.methods.push(fallback);
+        }
+    }
+}
+
 pub(super) fn method<'a>(
     class: &'a mut SmaliClass,
     name: &str,

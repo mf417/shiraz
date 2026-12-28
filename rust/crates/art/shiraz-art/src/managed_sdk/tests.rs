@@ -582,3 +582,50 @@ fn parcel_and_uri_overloads_follow_their_introduction_levels() {
 
 #[cfg(target_os = "linux")]
 mod execution;
+
+#[test]
+fn newer_framework_keeps_browser_methods_and_link_initializers() {
+    let (_dir, jar) = mock_framework();
+    let mut classes = select_classes(
+        &read_jar(&jar).unwrap(),
+        &[back::DIALOG, patterns::PATTERNS, patterns::LINKIFY],
+    )
+    .unwrap();
+    for class in &mut classes {
+        match class.name.as_jni_type().as_str() {
+            back::DIALOG => {
+                let signature = "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V";
+                class.methods.push(dex::implementation(
+                    "addContentView",
+                    signature,
+                    0,
+                    vec![Op(DexOp::ReturnVoid)],
+                ));
+                dialog::extend(class, SdkLevel::default()).unwrap();
+                let method = dex::method(class, "addContentView", signature).unwrap();
+                assert_eq!(method.ops.len(), 1);
+            }
+            name => {
+                let (field, ty) = if name == patterns::PATTERNS {
+                    ("WEB_URL", "Ljava/util/regex/Pattern;")
+                } else {
+                    ("sUrlMatchFilter", "Landroid/text/util/Linkify$MatchFilter;")
+                };
+                let mut existing = dex::field(field, ty, Modifier::Public);
+                existing.modifiers.push(Modifier::Static);
+                class.fields.push(existing);
+                if name == patterns::PATTERNS {
+                    patterns::extend(class).unwrap();
+                } else {
+                    patterns::linkify(class).unwrap();
+                }
+                let init = dex::method(class, "<clinit>", "()V").unwrap();
+                assert!(!init.ops.iter().any(|op| matches!(
+                    op, Op(DexOp::SPutObject { field: target, .. }) if target.name == field
+                )));
+            }
+        }
+    }
+    assert_eq!(classes.len(), 3);
+    build_dex_file_bytes(&classes).unwrap();
+}

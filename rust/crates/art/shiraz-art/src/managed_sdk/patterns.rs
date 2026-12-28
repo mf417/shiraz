@@ -40,6 +40,9 @@ pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
         ("WEB_URL", &url),
         ("PHONE", phone),
     ] {
+        if class.fields.iter().any(|f| f.name == name) {
+            continue;
+        }
         compiled_field(class, name, PATTERN);
         ops.extend([
             literal(v(0), pattern),

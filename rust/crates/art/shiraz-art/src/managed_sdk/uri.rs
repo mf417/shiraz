@@ -81,7 +81,7 @@ pub(super) fn content(class: &mut SmaliClass, sdk: shiraz_types::android::SdkLev
         ],
     );
     append.modifiers.push(Modifier::Static);
-    class.methods.push(append);
+    class.add_if_missing(append);
     replace(
         class,
         implementation(

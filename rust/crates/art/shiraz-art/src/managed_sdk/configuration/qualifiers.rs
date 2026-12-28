@@ -80,7 +80,7 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) {
             }),
         ];
         ops.extend(result());
-        class.methods.push(implementation(name, "()Z", 2, ops));
+        class.add_if_missing(implementation(name, "()Z", 2, ops));
     }
     let mut ops = vec![
         Op(IGet {
@@ -104,9 +104,7 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) {
         }),
     ];
     ops.extend(result());
-    class
-        .methods
-        .push(implementation("isLayoutSizeAtLeast", "(I)Z", 1, ops));
+    class.add_if_missing(implementation("isLayoutSizeAtLeast", "(I)Z", 1, ops));
     let mut reset = Vec::from(construct(v(0), CONFIG, "()V", &[]));
     reset.extend([
         Op(Const {

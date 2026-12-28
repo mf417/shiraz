@@ -43,7 +43,7 @@ pub(super) fn surface(class: &mut SmaliClass, sdk: SdkLevel) {
     if sdk.level() >= 28 {
         int_constants(class, &[("STATE_ON_SUSPEND", 6)]);
     }
-    class.methods.push(implementation(
+    class.add_if_missing(implementation(
         "getState",
         "()I",
         1,

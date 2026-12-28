@@ -21,7 +21,9 @@ fn sdk_behavior_on_standalone_art() {
         .canonicalize()
         .unwrap();
     let host = root.join("context/art_standalone/out/host/linux-x86");
-    let jar = root.join("build/shiraz-framework.jar");
+    let inputs = crate::art_command::runtime_inputs(HostOs::Linux, &root, &host, "interpreter")
+        .unwrap();
+    let jar = inputs.framework;
     let tmp = tempfile::tempdir().unwrap();
     let work = tmp.path();
     let main = SmaliClass::from_smali(PROBE).unwrap();
@@ -75,14 +77,14 @@ fn sdk_behavior_on_standalone_art() {
         let classpath = std::env::join_paths([&probe, &dex, &jar]).unwrap();
         let output = Command::new("timeout")
             .arg("45")
-            .arg(host.join("bin/dalvikvm64"))
+            .arg(&inputs.vm)
             .arg(format!(
                 "-Djava.library.path={}",
                 root.join("build").display()
             ))
             .arg(format!(
                 "-Dshiraz.frameworkResources={}",
-                root.join("build/framework-res/framework-res.apk").display()
+                inputs.framework_resources.display()
             ))
             .arg(format!("-Xbootclasspath:{}", boot.to_string_lossy()))
             .args(["-Xnoimage-dex2oat", "-cp"])

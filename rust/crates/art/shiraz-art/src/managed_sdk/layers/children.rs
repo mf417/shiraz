@@ -25,9 +25,9 @@ fn array() -> SmaliOp {
 pub(super) fn extend(class: &mut SmaliClass) -> Result<()> {
     replace(class, lookup(false))?;
     replace(class, lookup(true))?;
-    class.methods.push(append());
-    class.methods.push(replace_child());
-    class.methods.push(implementation(
+    class.add_if_missing(append());
+    class.add_if_missing(replace_child());
+    class.add_if_missing(implementation(
         "setDrawableByLayerId",
         "(ILandroid/graphics/drawable/Drawable;)Z",
         1,

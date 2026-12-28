@@ -172,7 +172,7 @@ pub(super) fn resolver(class: &mut SmaliClass) {
             ],
         );
         alias.modifiers.push(Modifier::Final);
-        class.methods.push(alias);
+        class.add_if_missing(alias);
     }
 }
 

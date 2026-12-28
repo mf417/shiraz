@@ -285,21 +285,22 @@ pub(crate) fn publish_app(
     let mut aot_error = None;
     if compile_aot {
         match Sha256::parse(&enrolled.apk_sha256) {
-            Ok(_) if let Err(err) = shiraz_art::prepare_aot_sdk(aot_root, root) => {
-                aot_error = Some(err.to_string());
-            }
             Ok(sha) => {
-                match ensure_app_aot(
-                    &enrolled_apk,
-                    &sha,
-                    Some(aot_root),
-                    root,
-                    host,
-                    "speed",
-                    Duration::from_secs(300),
-                ) {
-                    Ok(_) => aot_compiled = true,
-                    Err(err) => aot_error = Some(err.to_string()),
+                if let Err(err) = shiraz_art::prepare_aot_sdk(aot_root, root) {
+                    aot_error = Some(err.to_string());
+                } else {
+                    match ensure_app_aot(
+                        &enrolled_apk,
+                        &sha,
+                        Some(aot_root),
+                        root,
+                        host,
+                        "speed",
+                        Duration::from_secs(300),
+                    ) {
+                        Ok(_) => aot_compiled = true,
+                        Err(err) => aot_error = Some(err.to_string()),
+                    }
                 }
             }
             Err(err) => aot_error = Some(err.to_string()),

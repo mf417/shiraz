@@ -15,7 +15,7 @@ pub(super) fn extend(class: &mut SmaliClass, sdk: SdkLevel) {
     if sdk.level() >= 31 {
         // Parcels already transfer bitmap pixels by value. Within this
         // process an immutable snapshot can safely be reused by its holders.
-        class.methods.push(implementation(
+        class.add_if_missing(implementation(
             "asShared",
             "()Landroid/graphics/Bitmap;",
             2,
@@ -61,7 +61,7 @@ fn metrics(class: &mut SmaliClass) {
         if !alpha.is_empty() {
             args.push(p(4));
         }
-        class.methods.push(static_method(
+        class.add_if_missing(static_method(
             "createBitmap",
             &format!("({METRICS}II{CONFIG}{alpha}){BITMAP}"),
             2,
