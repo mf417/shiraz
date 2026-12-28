@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use serde_json::{Map, Value, json};
 use shiraz_aot::{aot_cache_root, app_aot_ready, ensure_app_aot, framework_aot_ready};
-use shiraz_apk::{inspect_apk_path, resolve_label};
+use shiraz_apk::{inspect_apk_path_with_env, resolve_label};
 use shiraz_desktop::{
     ensure_mime_apk_handler, extract_launcher_icon_png, remove_desktop_entry, write_desktop_entry,
 };
@@ -114,8 +114,12 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
         strict_abi,
         args.sdk.use_sdk.unwrap_or_default(),
     )?;
-    let enrolled_apk = registry.launch_apk(&enrolled.package, &enrolled.apk_sha256)?;
-    let report = inspect_apk_path(&enrolled_apk, true)?;
+    #[cfg(target_os = "linux")]
+    env.entry("SHIRAZ_FAST_INSPECT".into())
+        .or_insert_with(|| "1".into());
+    let enrolled_apk =
+        registry.launch_apk_with_env(&enrolled.package, &enrolled.apk_sha256, &env)?;
+    let report = inspect_apk_path_with_env(&enrolled_apk, true, &env)?;
     if !report.host_native_candidate {
         eprintln!(
             "warning: {} native ABIs ({}) do not include the host native ABI; cross-arch execution requires the target device or a native bridge",
@@ -144,6 +148,18 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
         .join("apps")
         .join(format!("{}.Shiraz.png", enrolled.package));
     extract_launcher_icon_png(&enrolled_apk, &icon_dest, &label)?;
+
+    #[cfg(target_os = "linux")]
+    if let Err(err) = shiraz_art::launch_input::prepare_installed(
+        &root,
+        &enrolled_apk,
+        &enrolled.apk_sha256,
+        &report,
+        &env,
+        args.sdk.use_sdk.unwrap_or_default(),
+    ) {
+        eprintln!("warning: first launch will finish preparation: {err}");
+    }
 
     let mut aot_ok = false;
     let mut aot_error: Option<String> = None;

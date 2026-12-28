@@ -224,11 +224,13 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
                 .into(),
         ));
     }
-    if direct {
+    if cfg!(target_os = "linux") && !no_sandbox {
         env.entry("SHIRAZ_FAST_INSPECT".into())
             .or_insert_with(|| "1".into());
         env.entry("SHIRAZ_CACHE_NATIVE_LIBS".into())
             .or_insert_with(|| "1".into());
+    }
+    if direct {
         if cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
             && host.join("lib64/libart-compiler.so").is_file()
             && root.join("build/libshiraz_android_process.so").is_file()

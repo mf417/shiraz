@@ -193,6 +193,13 @@ pub fn prepare_aot_sdk(cache: &Path, root: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+pub(crate) fn prewarm(root: &Path, sdk: SdkLevel, env: &BTreeMap<String, String>) -> Result<()> {
+    let framework = root.join("build/shiraz-framework.jar");
+    let bytes = read_jar(&framework)?;
+    cache::prewarm(&bytes, sdk, host::is_charging(), env)
+}
+
 pub(crate) fn stage_for_launch(
     work: &Path,
     sdk: SdkLevel,

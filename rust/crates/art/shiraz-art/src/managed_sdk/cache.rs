@@ -22,6 +22,26 @@ fn location(env: &BTreeMap<String, String>, sdk: SdkLevel) -> Option<PathBuf> {
     Some(dir.join(format!("sdk-{sdk}.bin")))
 }
 
+/// A daemon can have the overlay in memory while the worker's disk cache
+/// is absent, e.g. after AOT compilation or a cache cleanup.
+#[cfg(target_os = "linux")]
+pub(super) fn prewarm(
+    framework: &[u8],
+    sdk: SdkLevel,
+    charging: bool,
+    env: &BTreeMap<String, String>,
+) -> Result<()> {
+    let Some(path) = location(env, sdk) else {
+        return Ok(());
+    };
+    let key = key(framework, sdk, charging);
+    if read(&path, &key).is_none() {
+        let bytes = overlay(framework, sdk, charging, None)?;
+        write(&path, &key, &bytes);
+    }
+    Ok(())
+}
+
 pub(super) fn overlay(
     framework: &[u8],
     sdk: SdkLevel,

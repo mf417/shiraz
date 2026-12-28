@@ -257,6 +257,14 @@ pub(crate) fn publish_app(
     compile_aot: bool,
     env: &BTreeMap<String, String>,
 ) -> Result<InstalledReceipt> {
+    #[cfg(target_os = "linux")]
+    let mut install_env = env.clone();
+    #[cfg(target_os = "linux")]
+    install_env
+        .entry("SHIRAZ_FAST_INSPECT".into())
+        .or_insert_with(|| "1".into());
+    #[cfg(target_os = "linux")]
+    let env = &install_env;
     let enrolled_apk = reg.launch_apk_with_env(&enrolled.package, &enrolled.apk_sha256, env)?;
     let report = inspect_apk_path_with_env(&enrolled_apk, true, env)?;
     let manifest = &report.manifest;
@@ -280,6 +288,18 @@ pub(crate) fn publish_app(
         .join("apps")
         .join(format!("{}.Shiraz.png", enrolled.package));
     extract_launcher_icon_png(&enrolled_apk, &icon_dest, &label)?;
+
+    #[cfg(target_os = "linux")]
+    if let Err(err) = shiraz_art::launch_input::prepare_installed(
+        root,
+        &enrolled_apk,
+        &enrolled.apk_sha256,
+        &report,
+        env,
+        Default::default(),
+    ) {
+        eprintln!("warning: first launch will finish preparation: {err}");
+    }
 
     let mut aot_compiled = false;
     let mut aot_error = None;

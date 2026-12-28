@@ -1012,11 +1012,12 @@ pub(crate) fn run_inner(
     } else {
         format!("{}:{target_arch}", opts.report.apk_sha256)
     };
-    let reuse_native = opts
+    let cache_native = opts
         .environ
         .get("SHIRAZ_CACHE_NATIVE_LIBS")
         .map(String::as_str)
-        == Some("1")
+        == Some("1");
+    let reuse_native = cache_native
         && !effective_native_abis.is_empty()
         && app_lib.is_dir()
         && cache_marker.is_file()
@@ -1033,15 +1034,24 @@ pub(crate) fn run_inner(
         }
         let _ = std::fs::remove_file(&cache_marker);
         if !effective_native_abis.is_empty() {
-            extract_native(native_source, &app_lib, target_arch, None).map_err(|err| {
-                ArtError::Format(format!("Cannot prepare APK native libraries: {err}"))
-            })?;
-            if opts
-                .environ
-                .get("SHIRAZ_CACHE_NATIVE_LIBS")
-                .map(String::as_str)
-                == Some("1")
-            {
+            #[cfg(target_os = "linux")]
+            let prepared = private.is_some()
+                && cache_native
+                && native_split.is_none()
+                && crate::launch_input::take_native(
+                    &opts.environ,
+                    &opts.report.apk_sha256,
+                    target_arch,
+                    &app_lib,
+                );
+            #[cfg(not(target_os = "linux"))]
+            let prepared = false;
+            if !prepared {
+                extract_native(native_source, &app_lib, target_arch, None).map_err(|err| {
+                    ArtError::Format(format!("Cannot prepare APK native libraries: {err}"))
+                })?;
+            }
+            if cache_native {
                 atomic_write_file(
                     &cache_marker,
                     format!("{expected_stamp}\n").as_bytes(),

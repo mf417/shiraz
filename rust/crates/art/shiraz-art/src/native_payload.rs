@@ -16,7 +16,7 @@ use crate::error::{ArtError, Result};
 const MAX_APK_ENTRIES: usize = 100_000;
 // Split-heavy apps can contain hundreds of small libraries and data sidecars.
 // Keep the per-entry and aggregate uncompressed byte limits independent.
-const MAX_SELECTED_LIBS: usize = 512;
+pub(crate) const MAX_SELECTED_LIBS: usize = 512;
 const MAX_TOTAL_NATIVE_BYTES: u64 = 512 * 1024 * 1024;
 const ZIP_S_IFMT: u32 = 0o170000;
 const ZIP_S_IFLNK: u32 = 0o120000;

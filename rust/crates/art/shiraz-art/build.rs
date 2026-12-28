@@ -53,6 +53,7 @@ fn main() -> io::Result<()> {
         &[
             "../../apk/shiraz-apk/src",
             "src/launch_input.rs",
+            "src/native_payload.rs",
             "src/split_apks.rs",
         ],
     )

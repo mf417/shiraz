@@ -168,3 +168,54 @@ fn same_action_needs_a_new_ack_and_a_dead_owner_cannot_be_reused() {
     assert!(dispatch(&opts, Some(Operation::Stop)).is_err());
     assert!(matches!(dispatch(&opts, None).unwrap(), Outcome::Launch(_)));
 }
+
+#[test]
+fn installation_primes_worker_caches_only_for_verified_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let opts = launch(root);
+    super::framework::write(root);
+    let apk = root.join("installed.apk");
+    let Some(abi) = shiraz_platform::abi::native_abi(None) else {
+        return;
+    };
+    let entry = format!("lib/{}/libfixture.so", abi.as_str());
+    let elf = super::minimal_elf64_et_dyn(abi.elf_machine());
+    build_test_apk(&apk, "test.app", &[(&entry, &elf, None)]);
+    let report = shiraz_apk::inspect_apk_path(&apk, true).unwrap();
+    let prepare = || {
+        launch_input::prepare_installed(
+            root,
+            &apk,
+            &report.apk_sha256,
+            &report,
+            &opts.environ,
+            SdkLevel::default(),
+        )
+    };
+    prepare().unwrap();
+    let (cached, staged) = launch_input::inspect(&apk, &opts.environ).unwrap();
+    assert!(staged.is_none());
+    assert_eq!(cached.apk_sha256, report.apk_sha256);
+    assert_eq!(cached.manifest, report.manifest);
+    assert_eq!(cached.native_abis, report.native_abis);
+    assert!(cached.native_libraries.is_empty());
+    let cache = root.join("cache/shiraz");
+    let sdk = cache.join(format!("sdk/sdk-{}.bin", SdkLevel::default()));
+    assert!(sdk.is_file());
+    fs::remove_file(&sdk).unwrap();
+    prepare().unwrap();
+    assert!(sdk.is_file());
+    let slot = fs::read_dir(cache.join("installed-native"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert_eq!(fs::read(slot.join("libs/libfixture.so")).unwrap(), elf);
+    build_test_apk(&apk, "test.other", &[]);
+    assert!(prepare().is_err());
+    let (changed, staged) = launch_input::inspect(&apk, &opts.environ).unwrap();
+    assert!(staged.is_some());
+    assert_eq!(changed.manifest.package, "test.other");
+}
