@@ -79,6 +79,7 @@ shiraz play-services license
 
 # F-Droid
 shiraz fdroid sync --cache <dir> [--max-age <seconds>]
+shiraz fdroid install <package> --cache <dir> [--use-sdk <level>] [--registry <dir>] [--no-aot] [--strict-abi]
 shiraz fdroid fetch <package> --cache <dir> --output <file>
 
 # Linux Packaging

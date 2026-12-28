@@ -2303,3 +2303,10 @@ rust-android-fonts:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-fonts
 rust-android-process:
 	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-process
+
+ifeq ($(shell uname -s),Linux)
+.PHONY: installed-launcher-smoke
+installed-launcher-smoke: framework build/libshiraz-host.so
+	python3 scripts/java_framework_smoke.py shiraz.runtime.InstalledLauncherSmoke --runtime art --marker INSTALLED_LAUNCHER_OK
+check: installed-launcher-smoke
+endif

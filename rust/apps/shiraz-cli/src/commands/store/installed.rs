@@ -9,6 +9,17 @@ use super::{
     report_verified, resolve, run,
 };
 
+fn prepare(installation: &shiraz_store::Installation, sdk: shiraz_types::android::SdkLevel) {
+    if installation.status != Admission::Historical {
+        crate::commands::app::prepare_install(
+            &installation.apk.path,
+            installation.receipt.sha256.as_ref(),
+            None,
+            sdk,
+        );
+    }
+}
+
 fn selected_local(receipt: &Receipt, release: &ReleaseArgs) -> bool {
     release
         .version
@@ -54,12 +65,14 @@ pub(super) fn launch(
             return Err(CliError::Message("Installed APK differs from the requested SHA-256. Use store update with an explicit release.".into()));
         }
         let selected = resolve(client, &repo, &release)?;
-        library.install(
+        let installed = library.install(
             client,
             &selected,
             InstallMode::RunVersion,
             release.sha256.as_ref(),
-        )?
+        )?;
+        prepare(&installed, options.sdk.use_sdk.unwrap_or_default());
+        installed
     };
     let record = &installation.receipt;
     eprintln!(
@@ -106,6 +119,7 @@ pub(super) fn install(client: &Client, target: Target, json: bool) -> CliResult<
         InstallMode::Install,
         target.release.sha256.as_ref(),
     )?;
+    prepare(&installation, Default::default());
     report_verified(&installation.apk);
     if json {
         return print_pretty_sorted_json(
@@ -173,6 +187,7 @@ impl ResultRow {
             .as_ref()
             .or_else(|| same.then_some(&app.sha256));
         let result = library.install(client, &candidate, InstallMode::Update, pin)?;
+        prepare(&result, Default::default());
         self.target_code = Some(result.receipt.version_code);
         self.sha256 = Some(result.receipt.sha256.clone());
         if result.status == Admission::Updated {

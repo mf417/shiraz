@@ -58,11 +58,41 @@ impl Drop for TempGuard {
     }
 }
 
-fn build_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
+fn build_agent() -> Result<ureq::Agent> {
+    use ureq::rustls::{
+        ClientConfig, RootCertStore,
+        pki_types::{CertificateDer, pem::PemObject},
+    };
+
+    let mut builder = ureq::AgentBuilder::new()
+        .try_proxy_from_env(true)
         .user_agent(USER_AGENT)
-        .timeout(HTTP_TIMEOUT)
-        .build()
+        .timeout(HTTP_TIMEOUT);
+    // Honor an explicitly configured CA bundle on managed networks. Keep
+    // normal hostname verification and the independent signed index pin.
+    if let Some(path) = std::env::var_os("SSL_CERT_FILE").filter(|p| !p.is_empty()) {
+        let certs = CertificateDer::pem_file_iter(path)
+            .map_err(|e| FDroidError::Format(format!("Cannot open SSL_CERT_FILE: {e}")))?;
+        let mut roots = RootCertStore::empty();
+        let (loaded, _) =
+            roots.add_parsable_certificates(certs.filter_map(std::result::Result::ok));
+        if loaded == 0 {
+            return Err(FDroidError::Format(
+                "No trusted certificates in SSL_CERT_FILE".into(),
+            ));
+        }
+        // Use the same TLS provider enabled by ureq 2.
+        #[allow(deprecated)]
+        let config = ClientConfig::builder_with_provider(
+            ureq::rustls::crypto::ring::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|e| FDroidError::Format(format!("Cannot configure TLS: {e}")))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        builder = builder.tls_config(std::sync::Arc::new(config));
+    }
+    Ok(builder.build())
 }
 
 fn create_temp_file(dir: &Path, prefix: &str) -> Result<(PathBuf, File)> {
@@ -98,7 +128,7 @@ fn open_https_response(url: &str, limit: u64) -> Result<ureq::Response> {
             "F-Droid downloads must use HTTPS".to_owned(),
         ));
     }
-    let response = build_agent()
+    let response = build_agent()?
         .get(url)
         .call()
         .map_err(|err| FDroidError::Format(format!("Cannot download {url}: {err}")))?;

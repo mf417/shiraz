@@ -51,7 +51,12 @@ pub const MAX_APK: u64 = 512 * 1024 * 1024;
 /// Shiraz's current Android API profile.
 pub const API_LEVEL: i64 = 27;
 /// Target host ABI for native compatibility selection.
+#[cfg(target_arch = "aarch64")]
 pub const HOST_ABI: &str = "arm64-v8a";
+#[cfg(target_arch = "arm")]
+pub const HOST_ABI: &str = "armeabi-v7a";
+#[cfg(not(any(target_arch = "arm", target_arch = "aarch64")))]
+pub const HOST_ABI: &str = std::env::consts::ARCH;
 /// HTTP User-Agent sent for F-Droid downloads.
 pub const USER_AGENT: &str = "Shiraz-FDroid/1";
 

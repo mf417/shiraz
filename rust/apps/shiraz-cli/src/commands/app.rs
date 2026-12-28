@@ -86,7 +86,43 @@ pub struct ListAppsArgs {
     pub registry: Option<PathBuf>,
 }
 
+/// Prepare the exact object that the launcher opens. Cache failures leave
+/// the installation usable through normal cold startup.
+pub(super) fn prepare_install(
+    apk: &Path,
+    expected: &str,
+    report: Option<&shiraz_apk::ApkReport>,
+    sdk: shiraz_types::android::SdkLevel,
+) {
+    #[cfg(target_os = "linux")]
+    if let Err(err) = (|| -> CliResult<()> {
+        let (root, _) = resolve_shiraz_paths();
+        let mut env = current_env_map();
+        ensure_nix_runtime_env(&mut env, Some(&root));
+        env.entry("SHIRAZ_FAST_INSPECT".into())
+            .or_insert_with(|| "1".into());
+        let inspected;
+        let report = match report {
+            Some(report) => report,
+            None => {
+                inspected = inspect_apk_path_with_env(apk, true, &env)?;
+                &inspected
+            }
+        };
+        shiraz_art::launch_input::prepare_installed(&root, apk, expected, report, &env, sdk)?;
+        Ok(())
+    })() {
+        eprintln!("warning: first launch will finish preparation: {err}");
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (apk, expected, report, sdk);
+}
+
 pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
+    install_checked(args, EnrollOptions::default())
+}
+
+pub(super) fn install_checked(args: InstallAppArgs, expected: EnrollOptions<'_>) -> CliResult<i32> {
     let (root, host) = resolve_shiraz_paths();
     let mut env = current_env_map();
     ensure_nix_runtime_env(&mut env, Some(&root));
@@ -110,7 +146,7 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
     let enrolled = registry.enroll_for_profile(
         &apk,
         &ApkSignerVerifier,
-        EnrollOptions::default(),
+        expected,
         strict_abi,
         args.sdk.use_sdk.unwrap_or_default(),
     )?;
@@ -149,17 +185,12 @@ pub fn cmd_install_app(args: InstallAppArgs) -> CliResult<i32> {
         .join(format!("{}.Shiraz.png", enrolled.package));
     extract_launcher_icon_png(&enrolled_apk, &icon_dest, &label)?;
 
-    #[cfg(target_os = "linux")]
-    if let Err(err) = shiraz_art::launch_input::prepare_installed(
-        &root,
+    prepare_install(
         &enrolled_apk,
         &enrolled.apk_sha256,
-        &report,
-        &env,
+        Some(&report),
         args.sdk.use_sdk.unwrap_or_default(),
-    ) {
-        eprintln!("warning: first launch will finish preparation: {err}");
-    }
+    );
 
     let mut aot_ok = false;
     let mut aot_error: Option<String> = None;

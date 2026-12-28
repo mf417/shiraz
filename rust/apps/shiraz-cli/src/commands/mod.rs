@@ -208,7 +208,7 @@ pub enum Commands {
     JobWorker(run::AppWorkerArgs),
     #[command(
         name = "fdroid",
-        about = "F-Droid repository: signed index and verified APK downloads"
+        about = "F-Droid repository: signed index, verified downloads and installation"
     )]
     Fdroid(fdroid::FdroidArgs),
     #[command(

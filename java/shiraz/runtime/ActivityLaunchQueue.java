@@ -23,7 +23,10 @@ public final class ActivityLaunchQueue implements AutoCloseable {
    }
   }
   if(android.content.pm.PackageInstaller.shirazLaunchConfirmation(intent,resolver.packageName()))return;
-  if(HostAppInstaller.open(intent,resolver.packageName()))return;
+  ServiceBrokerClient supervisor=RuntimeBroker.client();
+  if(supervisor!=null){
+   if(openInstalledLauncher(intent,expectsResult,supervisor))return;
+  }else if(HostAppInstaller.open(intent,resolver.packageName()))return;
   if(ExternalLauncher.open(intent))return;
   if(HostContentPicker.handles(intent)){System.err.println("SHIRAZ_CONTENT_PICK_REQUIRES_FOR_RESULT");return;}
   String action=intent.getAction();
@@ -51,6 +54,41 @@ public final class ActivityLaunchQueue implements AutoCloseable {
    return;
   }
   synchronized(this){live();if(windowless)throw new UnsupportedOperationException("Activity relaunch from a windowless service session is not implemented");if(pending.size()>=128||bytes+request.bytes()>16*1024*1024L)throw new IllegalStateException("Activity launch queue limit");pending.addLast(request);bytes+=request.bytes();}
+ }
+ // Android stores open an installed package with its MAIN/LAUNCHER intent.
+ // Keep this separate from same-APK resolution and from host AppImage launches.
+ private boolean openInstalledLauncher(Intent intent,boolean expectsResult,ServiceBrokerClient broker){
+  if(!Intent.ACTION_MAIN.equals(intent.getAction())||!intent.hasCategory(Intent.CATEGORY_LAUNCHER))return false;
+  android.content.ComponentName requested=intent.getComponent();
+  String pkg=requested==null?intent.getPackage():requested.getPackageName();
+  if(pkg==null||pkg.equals(resolver.packageName()))return false;
+  synchronized(this){live();if(windowless)throw new UnsupportedOperationException("Activity launch from windowless session");}
+  if(expectsResult)throw new UnsupportedOperationException("Cross-package activity results are not implemented");
+  if(intent.getPackage()!=null&&!pkg.equals(intent.getPackage()))throw new SecurityException("Launcher package mismatch");
+  int grants=Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+          |Intent.FLAG_GRANT_PREFIX_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+  if(intent.getSelector()!=null||intent.getClipData()!=null||intent.getData()!=null||intent.getType()!=null
+          ||(intent.getFlags()&grants)!=0)
+   throw new UnsupportedOperationException("Launcher data and grants are not supported");
+  try{
+   java.util.Properties facts=broker.packageMetadata(pkg);
+   if(facts==null)throw new android.content.ActivityNotFoundException("Package is not installed: "+pkg);
+   // Reconstruct the launcher from current registry facts. Do not forward
+   // caller extras, descriptors or task flags to the other application.
+   Intent launch=new HostPackageManager(facts,null).getLaunchIntentForPackage(pkg);
+   if(launch==null||requested!=null&&!requested.equals(launch.getComponent()))
+    throw new android.content.ActivityNotFoundException("Installed launcher unavailable: "+pkg);
+   ServiceBrokerClient.ActivityResolution target=broker.resolveActivity(pkg,launch.getComponent().getClassName());
+   if(!target.apkSha256.equals(facts.getProperty("sha256"))||target.uid!=Integer.parseInt(facts.getProperty("uid")))
+    throw new SecurityException("Installed launcher changed");
+   // The admitted worker expects the requested component, including aliases.
+   try(ServiceBrokerClient.ActivityConnection connection=broker.openActivity(target)){
+    connection.send(launch);
+   }
+   return true;
+  }catch(java.io.IOException|android.os.RemoteException error){
+   throw new IllegalStateException("Cannot open installed package "+pkg,error);
+  }
  }
  public synchronized void enterWindowless(){
   live();if(Thread.currentThread()!=owner)throw new IllegalStateException("Activity launch owner thread");

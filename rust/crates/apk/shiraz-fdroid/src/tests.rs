@@ -441,8 +441,8 @@ fn sample_index() -> Vec<u8> {
                 }
             },
             {
-                "packageName": "org.example.x86",
-                "name": "X86",
+                "packageName": "org.example.foreign",
+                "name": "Foreign ABI",
                 "icon": "x.png"
             },
             {
@@ -456,12 +456,12 @@ fn sample_index() -> Vec<u8> {
         ],
         "packages": {
             "org.example.app": [
-                sample_package(30, json!({})),
+                sample_package(30, json!({"nativecode": [crate::HOST_ABI]})),
                 sample_package(20, json!({})),
                 sample_package(10, json!({}))
             ],
-            "org.example.x86": [
-                sample_package(5, json!({"nativecode": ["x86_64"]}))
+            "org.example.foreign": [
+                sample_package(5, json!({"nativecode": ["unsupported-abi"]}))
             ],
             "org.example.new": [
                 sample_package(9, json!({"minSdkVersion": 33}))
@@ -658,9 +658,15 @@ fn catalog_selection_reasons_releases_and_details() {
         Some("https://f-droid.org/repo/org.example.app/en-US/i.png")
     );
 
-    let x86 = apps["org.example.x86"];
-    assert!(!x86.compatible);
-    assert!(x86.reason.as_deref().unwrap_or("").contains("x86_64"));
+    let foreign = apps["org.example.foreign"];
+    assert!(!foreign.compatible);
+    assert!(
+        foreign
+            .reason
+            .as_deref()
+            .unwrap_or("")
+            .contains("unsupported-abi")
+    );
 
     let too_new = apps["org.example.new"];
     assert!(!too_new.compatible);
@@ -699,7 +705,7 @@ fn catalog_selection_reasons_releases_and_details() {
             .collect::<Vec<_>>(),
         vec![30, 20, 10]
     );
-    assert!(detailed_map["org.example.x86"].releases.is_empty());
+    assert!(detailed_map["org.example.foreign"].releases.is_empty());
     assert_eq!(d_app.description, "One & two\n\n• A");
     assert_eq!(d_app.author_name.as_deref(), Some("Ada"));
     assert_eq!(
@@ -711,7 +717,7 @@ fn catalog_selection_reasons_releases_and_details() {
         d_app.screenshots,
         vec!["https://f-droid.org/repo/org.example.app/en-US/phoneScreenshots/1.png"]
     );
-    assert!(detailed_map["org.example.x86"].source_code.is_none());
+    assert!(detailed_map["org.example.foreign"].source_code.is_none());
     assert!(plain_text(&"x".repeat(5000), 4000).ends_with('…'));
 }
 
@@ -757,7 +763,7 @@ fn fetch_guards_https_compatibility_and_sha256_cleanup() {
         .to_string();
     assert!(err.contains("Invalid package"), "unexpected error: {err}");
 
-    let err = crate::fetch_apk(cache, "org.example.x86", &out)
+    let err = crate::fetch_apk(cache, "org.example.foreign", &out)
         .unwrap_err()
         .to_string();
     assert!(

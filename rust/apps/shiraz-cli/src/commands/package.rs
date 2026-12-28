@@ -517,6 +517,16 @@ pub fn cmd_register_package(args: RegisterPackageArgs) -> CliResult<i32> {
         },
         args.sdk.use_sdk.unwrap_or_default(),
     )?;
+    #[cfg(target_os = "linux")]
+    match reg.launch_apk(&enrolled.package, &enrolled.apk_sha256) {
+        Ok(apk) => super::app::prepare_install(
+            &apk,
+            &enrolled.apk_sha256,
+            None,
+            args.sdk.use_sdk.unwrap_or_default(),
+        ),
+        Err(err) => eprintln!("warning: cannot prepare enrolled APK: {err}"),
+    }
     println!("{}", serde_json::to_string(&enrolled)?);
     Ok(0)
 }

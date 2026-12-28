@@ -906,6 +906,41 @@ fn build_v2_digested_apk_with_sig(
     std::fs::write(path, out).unwrap();
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn desktop_and_registry_installs_prepare_launch_inputs() {
+    let tmp = TempDir::new().unwrap();
+    let (cert, spki) = test_rsa_cert_and_spki();
+    let signed = tmp.path().join("signed.apk");
+    build_v2_digested_apk_with_sig(&signed, "org.signed.prepare", "Prepare", &cert, &spki, None);
+    for command in ["register-package", "install-desktop"] {
+        let cache = tmp.path().join(command);
+        let mut install = Command::new(cli_bin());
+        install
+            .arg(command)
+            .arg(&signed)
+            .env("XDG_DATA_HOME", tmp.path().join("data"))
+            .env("XDG_CONFIG_HOME", tmp.path().join("config"))
+            .env("XDG_CACHE_HOME", &cache);
+        if command == "register-package" {
+            install.arg("--registry").arg(tmp.path().join("registry"));
+        }
+        let output = install.output().unwrap();
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{command}: {log}");
+        assert!(
+            cache
+                .join("shiraz/launch")
+                .read_dir()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("base-")),
+            "{command}: {log}"
+        );
+    }
+}
+
 #[test]
 fn cli_install_app_validates_cryptographic_signature_and_rejects_forged_or_tampered() {
     let tmp = TempDir::new().unwrap();

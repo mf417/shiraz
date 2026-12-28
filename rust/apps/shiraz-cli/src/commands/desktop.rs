@@ -66,6 +66,12 @@ pub fn cmd_install_desktop(args: InstallDesktopArgs) -> CliResult<i32> {
     opts.shiraz_version = Some(read_shiraz_version(&root));
 
     let installed = install_desktop_app(&opts)?;
+    super::app::prepare_install(
+        &args.apk,
+        &report.apk_sha256,
+        Some(&report),
+        Default::default(),
+    );
     print_pretty_sorted_json(serde_json::to_value(installed)?)?;
     Ok(0)
 }

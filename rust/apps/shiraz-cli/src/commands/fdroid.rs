@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! F-Droid repository CLI subcommand (`sync` and `fetch`).
+//! F-Droid catalog sync, download and verified installation.
 
 use std::path::PathBuf;
 
@@ -28,6 +28,20 @@ pub enum FdroidAction {
         )]
         max_age: i64,
     },
+    /// Install a catalog APK through the verified Shiraz app installer
+    Install {
+        package: String,
+        #[arg(long)]
+        cache: PathBuf,
+        #[command(flatten)]
+        sdk: super::SdkOptions,
+        #[arg(long)]
+        registry: Option<PathBuf>,
+        #[arg(long)]
+        no_aot: bool,
+        #[arg(long)]
+        strict_abi: bool,
+    },
     #[command(about = "Download one catalog APK, SHA-256 checked against the signed index")]
     Fetch {
         package: String,
@@ -51,6 +65,32 @@ pub fn cmd_fdroid(args: FdroidArgs) -> CliResult<i32> {
                 "timestamp": catalog.repo.timestamp,
             });
             println!("{}", serde_json::to_string(&payload)?);
+        }
+        FdroidAction::Install {
+            package,
+            cache,
+            sdk,
+            registry,
+            no_aot,
+            strict_abi,
+        } => {
+            let stage = tempfile::tempdir()?;
+            let result = fetch_apk(&cache, &package, stage.path())
+                .map_err(|err| CliError::Message(err.to_string()))?;
+            return super::app::install_checked(
+                super::app::InstallAppArgs {
+                    apk: result.path.into(),
+                    sdk,
+                    registry,
+                    no_aot,
+                    strict_abi,
+                },
+                shiraz_registry::EnrollOptions {
+                    expected_package: Some(&package),
+                    expected_sha256: Some(&result.sha256),
+                    ..Default::default()
+                },
+            );
         }
         FdroidAction::Fetch {
             package,
