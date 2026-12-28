@@ -230,22 +230,21 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
         env.entry("SHIRAZ_CACHE_NATIVE_LIBS".into())
             .or_insert_with(|| "1".into());
     }
-    if direct {
-        if cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
-            && host.join("lib64/libart-compiler.so").is_file()
-            && root.join("build/libshiraz_android_process.so").is_file()
-        {
-            let mode = env
-                .entry("SHIRAZ_ART_MODE".into())
-                .or_insert_with(|| "jit".into());
-            if mode == "jit" {
-                // Use the daemon's normal JIT launch defaults, including
-                // in the standalone CLI. Preserve every explicit override.
-                env.entry("SHIRAZ_FAST_GC".into())
-                    .or_insert_with(|| "1".into());
-                env.entry("SHIRAZ_CHECK_JNI".into())
-                    .or_insert_with(|| "0".into());
-            }
+    if direct
+        && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
+        && host.join("lib64/libart-compiler.so").is_file()
+        && root.join("build/libshiraz_android_process.so").is_file()
+    {
+        let mode = env
+            .entry("SHIRAZ_ART_MODE".into())
+            .or_insert_with(|| "jit".into());
+        if mode == "jit" {
+            // Use the daemon's normal JIT launch defaults, including
+            // in the standalone CLI. Preserve every explicit override.
+            env.entry("SHIRAZ_FAST_GC".into())
+                .or_insert_with(|| "1".into());
+            env.entry("SHIRAZ_CHECK_JNI".into())
+                .or_insert_with(|| "0".into());
         }
     }
 
