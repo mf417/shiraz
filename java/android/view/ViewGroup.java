@@ -339,9 +339,9 @@ java.util.Collections.sort(order,new java.util.Comparator<View>(){public int com
     }
     private static int animationOrder(View view){android.view.animation.Animation animation=view.getAnimation();return animation==null?0:animation.getZAdjustment();}
     protected boolean drawChild(Canvas canvas,View child,long time) {
-        // Only Shiraz's initialized GPU Canvas can execute this traversal on hardware.
+        // A surface producer can record the traversal for the GPU thread.
         // A caller advertising acceleration on a placeholder remains unsupported.
-        if(canvas.isHardwareAccelerated()&&!canvas.shirazIsGpuCanvas())throw new ClassCastException("Unsupported hardware Canvas implementation");
+        if(canvas.isHardwareAccelerated()&&!canvas.shirazIsGpuCanvas()&&!(canvas instanceof android.graphics.RecordingCanvas))throw new ClassCastException("Unsupported hardware Canvas implementation");
         if(child.shirazCollapsed())return false;
         int saved=canvas.save();
         try {

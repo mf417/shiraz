@@ -4,6 +4,46 @@ import android.graphics.*;
 import shiraz.runtime.*;
 public final class GpuCanvasSmoke {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void hardwareSurface(){
+  final android.view.Surface surface=new android.view.Surface();
+  surface.shirazConfigure(16,12,PixelFormat.RGBA_8888);
+  Bitmap screen=Bitmap.createBitmap(32,24,Bitmap.Config.ARGB_8888);
+  try{
+   final Throwable[] error={null};
+   Thread producer=new Thread(new Runnable(){public void run(){
+    try{
+     Canvas recording=surface.lockHardwareCanvas();
+     check(recording.isHardwareAccelerated(),"hardware recording");
+     recording.drawColor(Color.BLUE);
+     Paint paint=new Paint();paint.setColor(Color.RED);
+     recording.drawRect(0,0,8,12,paint);
+     surface.unlockCanvasAndPost(recording);
+    }catch(Throwable failure){error[0]=failure;}
+   }});
+   producer.start();
+   try{producer.join(5000);}catch(InterruptedException e){throw new AssertionError(e);}
+   check(!producer.isAlive(),"hardware producer blocked");
+   if(error[0]!=null)throw new AssertionError(error[0]);
+   for(int i=0;i<3;i++){
+    if(i==2){
+     Canvas next=surface.lockHardwareCanvas();
+     next.drawColor(Color.GREEN);
+     surface.unlockCanvasAndPost(next);
+    }
+    screen.shirazClearScreen(Color.WHITE);
+    Canvas target=Canvas.shirazScreen(screen);
+    target.translate(4,4);
+    surface.shirazDraw(target,24,16);
+    check(screen.getPixel(0,0)==Color.WHITE,"surface escaped destination");
+    check(screen.getPixel(6,6)==(i==2?Color.GREEN:Color.RED),"hardware surface left");
+    check(screen.getPixel(24,6)==(i==2?Color.GREEN:Color.BLUE),"hardware surface right");
+   }
+   Canvas cpu=surface.lockCanvas(null);
+   surface.unlockCanvasAndPost(cpu);
+   surface.shirazDraw(new Canvas(screen),16,12);
+   check(screen.getPixel(0,0)==Color.GREEN,"hardware to CPU handoff");
+  }finally{surface.release();screen.recycle();}
+ }
  static void colorModes() {
   Bitmap surface=Bitmap.createBitmap(24,18,Bitmap.Config.ARGB_8888);
   RenderNode root=new RenderNode("Blend");
@@ -270,13 +310,14 @@ public final class GpuCanvasSmoke {
   }finally{screen.recycle();reference.recycle();}
  }
  public static void main(String[] args){
+  android.os.Looper.prepareMainLooper();
   final Bitmap[] retained=new Bitmap[2];
   try(final NativeSurface surface=new NativeSurface(160,120)){
    surface.presentDispatched(4,new NativeSurface.ResizeCallback(){
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
-     if(frame==0){retainedChildren();interleavedLayers();retainedArguments();sharedImages();cachedText();colorModes();}
+     if(frame==0){hardwareSurface();retainedChildren();interleavedLayers();retainedArguments();sharedImages();cachedText();colorModes();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      if(frame==0){
@@ -419,6 +460,29 @@ public final class GpuCanvasSmoke {
 
        android.content.Context ctx=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}public android.content.res.Resources.Theme getTheme(){return getResources().newTheme();}};
        android.view.View card=new android.view.View(ctx);
+       check(!card.isHardwareAccelerated(),"detached view");
+       android.view.ViewTreeObserver observer=android.view.ViewTreeObserver.shirazCreateWindowObserver();
+       observer.shirazUpdateRenderer();
+       card.shirazAttachTree(observer);
+       check(card.isHardwareAccelerated()==canvas.isHardwareAccelerated(),"window acceleration");
+       card.shirazDetachTree();
+       check(!card.isHardwareAccelerated(),"detached renderer");
+       android.view.SurfaceView browser=new android.view.SurfaceView(ctx);
+       browser.shirazAttachTree(observer);
+       browser.layout(0,0,16,12);
+       android.view.SurfaceHolder holder=browser.getHolder();
+       Canvas layer=holder.lockHardwareCanvas();
+       android.widget.FrameLayout panel=new android.widget.FrameLayout(ctx);
+       android.view.View child=new android.view.View(ctx);
+       child.setBackgroundColor(Color.GREEN);
+       panel.addView(child);
+       panel.layout(0,0,16,12);
+       child.layout(0,0,16,12);
+       panel.draw(layer);
+       holder.unlockCanvasAndPost(layer);
+       browser.draw(canvas);
+       check(bitmap.getPixel(6,6)==Color.GREEN,"surface holder view traversal");
+       browser.shirazDetachTree();
        android.graphics.drawable.GradientDrawable gd=new android.graphics.drawable.GradientDrawable();
        gd.setColor(Color.WHITE);gd.setCornerRadius(8);gd.setStroke(2,0x33000000);
        gd.setTintList(android.content.res.ColorStateList.valueOf(0xff2196f3));

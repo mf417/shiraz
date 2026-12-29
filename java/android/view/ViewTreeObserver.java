@@ -8,6 +8,8 @@ import java.util.function.Consumer;
 public final class ViewTreeObserver {
  private static final boolean TRACE_PREDRAW="1".equals(System.getenv("SHIRAZ_TRACE_PREDRAW"));
  private static final java.util.concurrent.atomic.AtomicInteger traceBudget=new java.util.concurrent.atomic.AtomicInteger(128);
+ boolean hardwareAccelerated;
+ public void shirazUpdateRenderer(){hardwareAccelerated=shiraz.runtime.NativeGpu.available();}
  int windowX,windowY;
  int windowVisibility=View.VISIBLE;
  long drawingTime;

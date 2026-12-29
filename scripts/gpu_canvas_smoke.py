@@ -94,7 +94,11 @@ replay = work / 'resize.txt'
 replay.write_text('1 resize 192 160\n2 resize 160 192\n')
 results = []
 for backend, settings in [
-    ('gpu', {'SDL_VIDEODRIVER': 'offscreen', 'EXPECT_CANVAS': 'gpu'}),
+    # Exercise the GL implementation on headless Mesa as well as physical GPUs.
+    (
+        'gpu',
+        {'SDL_VIDEODRIVER': 'offscreen', 'SHIRAZ_TEST_SOFTWARE_GL': '1', 'EXPECT_CANVAS': 'gpu'},
+    ),
     ('fallback', {'SDL_VIDEODRIVER': 'dummy', 'EXPECT_CANVAS': 'software'}),
     (
         'forced',

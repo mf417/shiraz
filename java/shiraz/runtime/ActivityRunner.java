@@ -578,7 +578,7 @@ public final class ActivityRunner {
                             private boolean showStorage = frames < 0 && System.getenv("SHIRAZ_APPDIR") != null
                                     && !"1".equals(System.getenv("SHIRAZ_BROWSER_RUNTIME"));
                             private View rendered;
-                            private void attach(View view){if(attachedRoot[0]!=view){if(attachedRoot[0]!=null)attachedRoot[0].shirazDetachTree();if(view!=null){view.shirazAttachTree(windowObserver[0]);view.shirazSetWindowVisibility(hostVisible?View.VISIBLE:View.GONE);}attachedRoot[0]=view;((HostWindowManager)context.getSystemService(android.content.Context.WINDOW_SERVICE)).shirazSetRoot(view);}}
+                            private void attach(View view){if(attachedRoot[0]!=view){if(attachedRoot[0]!=null)attachedRoot[0].shirazDetachTree();if(view!=null){windowObserver[0].shirazUpdateRenderer();view.shirazAttachTree(windowObserver[0]);view.shirazSetWindowVisibility(hostVisible?View.VISIBLE:View.GONE);}attachedRoot[0]=view;((HostWindowManager)context.getSystemService(android.content.Context.WINDOW_SERVICE)).shirazSetRoot(view);}}
                             private void finishNavigation(){if(navigation.isRunning()){if(traceNav&&navDonePending){System.err.println("SHIRAZ_NAV_TIMING phase=transition_done cancelled=1 total_ms="+(android.os.SystemClock.uptimeMillis()-navStartMs));navDonePending=false;}navigation.close();View root=activity.shirazContentView();if(root!=null)root.invalidate();}}
                             private long downTime, capturedDownTime;
                             private long lastDownUptimeMs=-1,lastUpUptimeMs=-1,navStartMs=-1,navLaunchMs=-1,navFirstFramePending=-1,navDownMs=-1,navUpMs=-1;

@@ -9,6 +9,7 @@
 
 #![cfg(target_os = "linux")]
 
+use glow::HasContext;
 use skia_rs_core::{Color4f, Matrix, Rect};
 use skia_rs_gpu::{
     GlColorFilter, GlPaintFill, OpenGL2DRenderer, TessQuality, tessellate_rounded_rect,
@@ -260,6 +261,24 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
     let h: c_int = 128;
     let mut target = unsafe { gl.create_target(w, h, true) }.expect("create FBO target");
     let fbo = target.fbo.expect("eager FBO");
+
+    // Mimic a shared presentation context left with a different texture pitch.
+    // Use shorter rows so a regression causes overlapping pixels, never an overrun.
+    if gl.gl().version().major >= 3 {
+        let pixels: Vec<u8> = (0..w * h)
+            .flat_map(|i| [(i % w) as u8, (i / w) as u8, 0, 255])
+            .collect();
+        unsafe {
+            gl.gl().pixel_store_i32(glow::UNPACK_ROW_LENGTH, w / 2);
+            gl.upload_target_rgba(&target, &pixels);
+            gl.gl().pixel_store_i32(glow::PACK_ROW_LENGTH, w / 2);
+            let result = gl.read_target_rgba(&mut target);
+            assert!(
+                result == pixels,
+                "GL pixel row stride leaked into the canvas"
+            );
+        }
+    }
 
     // 1. Clear to opaque dark blue-gray (ARGB 0xFF102030 -> RGBA [16, 32, 48, 255])
     unsafe { gl.clear(Some(fbo), w, h, 0xFF10_2030) };

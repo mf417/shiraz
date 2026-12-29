@@ -4,12 +4,12 @@ import android.content.Context;
 import android.util.AttributeSet;
 import android.graphics.*;
 import java.util.ArrayList;
-/** Software surface composed at this view's position; native compositor Z ordering is unsupported. */
+/** Surface composed at this view's position; native compositor Z ordering is unsupported. */
 public class SurfaceView extends View {
  private static final boolean TRACE="1".equals(System.getenv("SHIRAZ_TRACE_SURFACE"));
  private int tracedUpdates;
  private final Thread ui=Thread.currentThread();private final Holder holder=new Holder();
- private int fixedWidth=-1,fixedHeight=-1,format=PixelFormat.RGB_565,currentWidth,currentHeight,currentFormat;
+ private int fixedWidth=-1,fixedHeight=-1,format=PixelFormat.UNKNOWN,currentWidth,currentHeight,currentFormat;
  private volatile boolean active,creating;private boolean updating,pending;
  public SurfaceView(Context context){super(context);}
  public SurfaceView(Context context,AttributeSet attrs){super(context,attrs);}
@@ -34,8 +34,11 @@ public class SurfaceView extends View {
   if(TRACE&&tracedUpdates++<128)System.err.println("SHIRAZ_SURFACE_VIEW view="+getWidth()+"x"+getHeight()+" fixed="+fixedWidth+"x"+fixedHeight+" surface="+currentWidth+"x"+currentHeight+" active="+active+" wanted="+wanted());
   if(!wanted()){destroy();return;}
   int w=fixedWidth>0?fixedWidth:getWidth(),h=fixedHeight>0?fixedHeight:getHeight();
-  if(active&&w==currentWidth&&h==currentHeight&&format==currentFormat){schedule();return;}
-  boolean created=!active;holder.surface.shirazConfigure(w,h,format);currentWidth=w;currentHeight=h;currentFormat=format;active=true;
+  // The accelerated compositor can keep an opaque 32-bit target resident.
+  // Explicit RGB_565 requests still receive quantized pixels.
+  int selected=format==PixelFormat.UNKNOWN?(isHardwareAccelerated()?PixelFormat.RGBX_8888:PixelFormat.RGB_565):format;
+  if(active&&w==currentWidth&&h==currentHeight&&selected==currentFormat){schedule();return;}
+  boolean created=!active;holder.surface.shirazConfigure(w,h,selected);currentWidth=w;currentHeight=h;currentFormat=selected;active=true;
   if (control != null && control.isValid()) {
    try (SurfaceControl.Transaction resize = new SurfaceControl.Transaction()) {
     resize.setBufferSize(control, w, h).apply();

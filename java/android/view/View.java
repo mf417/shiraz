@@ -241,7 +241,7 @@ public class View implements KeyEvent.Callback, android.graphics.drawable.Drawab
     public void onWindowFocusChanged(boolean hasFocus){if(!hasFocus){cancelLongPress();setPressed(false);}refreshDrawableState();}
     public void dispatchWindowFocusChanged(boolean hasFocus){onWindowFocusChanged(hasFocus);}
     public final void shirazSetWindowFocus(boolean hasFocus){ViewTreeObserver observer=windowObserver;if(observer==null||observer.windowFocused==hasFocus)return;observer.windowFocused=hasFocus;if(!hasFocus&&observer.shirazCapturedPointerView!=null)observer.shirazCapturedPointerView.releasePointerCapture();dispatchWindowFocusChanged(hasFocus);if(observer.isAlive())observer.dispatchOnWindowFocusChange(hasFocus);}
-    public boolean isHardwareAccelerated(){return false;}
+    public boolean isHardwareAccelerated(){ViewTreeObserver observer=windowObserver;return observer!=null&&observer.hardwareAccelerated;}
     public boolean isAttachedToWindow(){return windowObserver!=null;}
     public android.os.Handler getHandler(){ViewTreeObserver observer=windowObserver;return observer==null?null:observer.windowHandler();}
     public ViewTreeObserver getViewTreeObserver(){if(windowObserver!=null)return windowObserver;if(treeObserver==null)treeObserver=new ViewTreeObserver();return treeObserver;}

@@ -12,6 +12,13 @@ public class PixelCopySmoke {
   try{
    PixelCopy.request(source,target,listener,handler);if(result[0]!=-1)throw new AssertionError("inline callback");Looper.myLooper().shirazDispatchDue(100);if(result[0]!=PixelCopy.ERROR_SOURCE_NO_DATA)throw new AssertionError("no frame");
    source.shirazNativeWindow();PixelCopy.request(source,target,listener,handler);Looper.myLooper().shirazDispatchDue(100);if(result[0]!=PixelCopy.ERROR_SOURCE_NO_DATA)throw new AssertionError("initial blank buffer is not producer data");
+   Canvas recorded=source.lockHardwareCanvas();
+   if(!recorded.isHardwareAccelerated())throw new AssertionError("hardware recording");
+   try{source.lockCanvas(null);throw new AssertionError("nested lock");}catch(IllegalStateException expected){}
+   recorded.drawColor(Color.YELLOW);
+   source.unlockCanvasAndPost(recorded);
+   PixelCopy.request(source,target,listener,handler);Looper.myLooper().shirazDispatchDue(100);
+   if(result[0]!=PixelCopy.SUCCESS||target.getPixel(1,1)!=Color.YELLOW)throw new AssertionError("hardware window post");
    Canvas canvas=source.lockCanvas(null);canvas.drawColor(Color.RED);Paint paint=new Paint();paint.setColor(Color.BLUE);canvas.drawRect(2,0,4,2,paint);source.unlockCanvasAndPost(canvas);
    PixelCopy.request(source,new Rect(2,0,4,2),target,listener,handler);Looper.myLooper().shirazDispatchDue(100);if(result[0]!=PixelCopy.SUCCESS||target.getPixel(0,0)!=Color.BLUE||target.getPixel(1,1)!=Color.BLUE)throw new AssertionError("cropped pixels");
    try{PixelCopy.request(source,new Rect(),target,listener,handler);throw new AssertionError("empty crop");}catch(IllegalArgumentException expected){}
@@ -22,6 +29,12 @@ public class PixelCopySmoke {
    GLES20.glClearColor(0,1,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);if(!egl.eglSwapBuffers(display,window))throw new AssertionError("native post");
    PixelCopy.request(source,target,listener,handler);Looper.myLooper().shirazDispatchDue(100);if(result[0]!=PixelCopy.SUCCESS||target.getPixel(0,0)!=Color.GREEN)throw new AssertionError("native frame copy");
    egl.eglMakeCurrent(display,EGL10.EGL_NO_SURFACE,EGL10.EGL_NO_SURFACE,EGL10.EGL_NO_CONTEXT);egl.eglDestroySurface(display,window);egl.eglDestroyContext(display,context);
+   Canvas stale=source.lockHardwareCanvas();
+   stale.drawColor(Color.MAGENTA);
+   source.shirazConfigure(2,2,PixelFormat.RGBA_8888);
+   long revision=source.shirazFrameNumber();
+   source.unlockCanvasAndPost(stale);
+   if(source.shirazFrameNumber()!=revision)throw new AssertionError("stale frame after resize");
    source.release();try{PixelCopy.request(source,target,listener,handler);throw new AssertionError("released source");}catch(IllegalArgumentException expected){}
    System.out.println("PIXEL_COPY_SURFACE_OK");
   }finally{source.release();target.recycle();}

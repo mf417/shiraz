@@ -22,9 +22,8 @@ use skia_rs_gpu::{
     GlColorFilter, GlPaintFill, GlRenderTarget, GlScissorRect, OpenGL2DRenderer, TessQuality,
 };
 use skia_rs_paint::{
-    BlendMode, ColorFilter, ColorFilterRef, ColorMatrixFilter, ImageShader, LinearGradient,
-    LocalMatrixShader, Paint, RadialGradient, SamplingOptions, ShaderRef, StrokeCap, StrokeJoin,
-    Style, TileMode,
+    BlendMode, ColorFilter, ColorFilterRef, ColorMatrixFilter, ImageShader, LinearGradient, Paint,
+    RadialGradient, SamplingOptions, ShaderRef, StrokeCap, StrokeJoin, Style, TileMode,
 };
 use skia_rs_path::{FillType, Path, PathBuilder, PathElement, PathOp, make_dash, op as path_op};
 use std::cell::RefCell;
@@ -569,6 +568,7 @@ fn make_tile_mode(mode: i32) -> Result<TileMode, String> {
         0 => Ok(TileMode::Clamp),
         1 => Ok(TileMode::Repeat),
         2 => Ok(TileMode::Mirror),
+        3 => Ok(TileMode::Decal),
         _ => Err("GPU tile mode".into()),
     }
 }
@@ -1047,11 +1047,43 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_create(
     h: jint,
     pixels: jintArray,
 ) -> jlong {
+    unsafe { create_surface(env, w, h, pixels, true) }
+}
+
+/// Allocate a full-overwrite target without uploading the stale CPU mirror.
+/// Keep its weak reference so teardown can still restore the rendered pixels.
+///
+/// # Safety
+/// JNI entry point invoked by the JVM with valid JNI references for this signature.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_createTarget(
+    env: *mut JNIEnv,
+    _cls: jclass,
+    w: jint,
+    h: jint,
+    backing: jintArray,
+) -> jlong {
+    unsafe { create_surface(env, w, h, backing, false) }
+}
+
+unsafe fn create_surface(
+    env: *mut JNIEnv,
+    w: jint,
+    h: jint,
+    pixels: jintArray,
+    upload: bool,
+) -> jlong {
     run_jni(env, 0, || {
         if w <= 0 || h <= 0 || w > 8192 || h > 8192 || (w as i64) * (h as i64) > 32 * 1024 * 1024 {
             return Err("GPU dimensions".into());
         }
-        let data = if !pixels.is_null() {
+        if !upload
+            && (pixels.is_null()
+                || unsafe { jni_helpers::array_len(env, pixels as _)? } != (w * h) as usize)
+        {
+            return Err("GPU target backing dimensions".into());
+        }
+        let data = if upload && !pixels.is_null() {
             Some(unsafe { jni_helpers::ints(env, pixels, Some((w as usize) * (h as usize)))? })
         } else {
             None
@@ -1623,15 +1655,18 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clipRect(
             let gl = eng.gl.take();
             let res = (|| -> Result<jboolean, String> {
                 let s = eng.surface_mut(h)?;
-                let mut rect = Rect::new(l, t, r, b);
-                if l.is_finite()
-                    && t.is_finite()
-                    && r.is_finite()
-                    && b.is_finite()
-                    && !(l < r && t < b)
-                {
-                    rect = Rect::EMPTY;
+                if ![l, t, r, b].iter().all(|v| v.is_finite()) {
+                    return Ok(if s.tracker.clip_bounds().is_empty() {
+                        JNI_FALSE
+                    } else {
+                        JNI_TRUE
+                    });
                 }
+                let rect = if l < r && t < b {
+                    Rect::new(l, t, r, b)
+                } else {
+                    Rect::EMPTY
+                };
                 let op = if difference != 0 {
                     ClipOp::Difference
                 } else {
@@ -2185,8 +2220,9 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
                     SamplingOptions::NEAREST
                 };
                 let shader = ImageShader::with_pixels(Arc::new(pixels), info, tx, ty, sampling);
-                let wrapped = LocalMatrixShader::new(Arc::new(shader) as ShaderRef, m);
-                p.set_shader(Some(Arc::new(wrapped) as ShaderRef));
+                // RasterCanvas maps samples through the inverse local matrix.
+                // A wrapper would apply that inverse a second time.
+                p.set_shader(Some(Arc::new(shader.with_local_matrix(m)) as ShaderRef));
                 gpu_capable = false;
                 fb_reason = "img-shader";
                 gpu_fill = None;
@@ -2219,8 +2255,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
                     }
                     let grad =
                         RadialGradient::new(Point::new(v[0], v[1]), v[2], color4s, Some(stops), tx);
-                    let wrapped = LocalMatrixShader::new(Arc::new(grad) as ShaderRef, m);
-                    p.set_shader(Some(Arc::new(wrapped) as ShaderRef));
+                    p.set_shader(Some(Arc::new(grad.with_local_matrix(m)) as ShaderRef));
                 } else if v.len() == 4 {
                     if color4s.len() <= skia_rs_gpu::MAX_GRADIENT_STOPS {
                         gpu_fill = Some(GlPaintFill::LinearGradient {
@@ -2243,8 +2278,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_paint(
                         Some(stops),
                         tx,
                     );
-                    let wrapped = LocalMatrixShader::new(Arc::new(grad) as ShaderRef, m);
-                    p.set_shader(Some(Arc::new(wrapped) as ShaderRef));
+                    p.set_shader(Some(Arc::new(grad.with_local_matrix(m)) as ShaderRef));
                 } else {
                     return Err("GPU gradient geometry".into());
                 }
@@ -2345,12 +2379,21 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_shadow(
                     let base_mat = *s.tracker.total_matrix();
                     let scissor = s.current_scissor();
                     let stencil = s.stencil_clip_active;
-                    // Fast 2-pass soft GPU shadow (ambient + offset key) — 0 CPU blur!
-                    for (offset_y, a) in [
-                        (0.0f32, 0.08 * clamped_opacity),
-                        (dy, 0.14 * clamped_opacity),
+                    // Expand the ambient and key silhouettes about their local
+                    // center. A translation alone leaves the ambient pass hidden
+                    // behind opaque controls, especially in scrolling toolbars.
+                    let bounds = path.bounds();
+                    let center = bounds.center();
+                    for (offset_y, spread, a) in [
+                        (0.0f32, 0.55 * clamped_z, 0.08 * clamped_opacity),
+                        (dy, 0.3 * clamped_z, 0.14 * clamped_opacity),
                     ] {
-                        let m = base_mat.concat(&Matrix::translate(0.0, offset_y));
+                        let sx = 1.0 + 2.0 * spread / bounds.width().max(1.0);
+                        let sy = 1.0 + 2.0 * spread / bounds.height().max(1.0);
+                        let m = base_mat
+                            .concat(&Matrix::translate(center.x, center.y + offset_y))
+                            .concat(&Matrix::scale(sx, sy))
+                            .concat(&Matrix::translate(-center.x, -center.y));
                         let fill = GlPaintFill::Solid(Color4f::new(0.0, 0.0, 0.0, a));
                         unsafe {
                             gl_ref.draw_path_stencil_cover(

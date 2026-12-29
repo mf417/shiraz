@@ -1028,6 +1028,7 @@ impl OpenGL2DRenderer {
                 glow::TEXTURE_WRAP_T,
                 glow::CLAMP_TO_EDGE as i32,
             );
+            self.prepare_unpack();
             self.gl.tex_image_2d(
                 glow::TEXTURE_2D,
                 0,
@@ -1332,13 +1333,36 @@ impl OpenGL2DRenderer {
         true
     }
 
+    // SDL and the canvas share a context. A previous texture update can leave
+    // a nonzero row stride, so even a correctly sized Rust slice would be too
+    // short for GL. These transfers always use tightly packed client memory.
+    unsafe fn prepare_unpack(&self) {
+        unsafe {
+            self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            if !self.is_es || self.gl.version().major >= 3 {
+                self.gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+            }
+            if !self.is_es
+                || self.gl.version().major >= 3
+                || self
+                    .gl
+                    .supported_extensions()
+                    .contains("GL_EXT_unpack_subimage")
+            {
+                self.gl.pixel_store_i32(glow::UNPACK_ROW_LENGTH, 0);
+                self.gl.pixel_store_i32(glow::UNPACK_SKIP_ROWS, 0);
+                self.gl.pixel_store_i32(glow::UNPACK_SKIP_PIXELS, 0);
+            }
+        }
+    }
+
     /// Upload premultiplied RGBA8888 pixels directly into a `GlRenderTarget`'s backing texture.
     pub unsafe fn upload_target_rgba(&self, target: &GlRenderTarget, pixels: &[u8]) {
         unsafe { self.flush_batch() };
         unsafe {
             self.gl.active_texture(glow::TEXTURE0);
             self.gl.bind_texture(glow::TEXTURE_2D, Some(target.tex));
-            self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            self.prepare_unpack();
             self.gl.tex_sub_image_2d(
                 glow::TEXTURE_2D,
                 0,
@@ -1378,7 +1402,7 @@ impl OpenGL2DRenderer {
             };
             self.gl.active_texture(glow::TEXTURE0);
             self.gl.bind_texture(glow::TEXTURE_2D, Some(tex));
-            self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            self.prepare_unpack();
             if self.scratch_w != width || self.scratch_h != height {
                 self.gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
@@ -1440,6 +1464,20 @@ impl OpenGL2DRenderer {
         unsafe {
             self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
             self.gl.pixel_store_i32(glow::PACK_ALIGNMENT, 4);
+            if !self.is_es || self.gl.version().major >= 3 {
+                self.gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+            }
+            if !self.is_es
+                || self.gl.version().major >= 3
+                || self
+                    .gl
+                    .supported_extensions()
+                    .contains("GL_NV_pack_subimage")
+            {
+                self.gl.pixel_store_i32(glow::PACK_ROW_LENGTH, 0);
+                self.gl.pixel_store_i32(glow::PACK_SKIP_ROWS, 0);
+                self.gl.pixel_store_i32(glow::PACK_SKIP_PIXELS, 0);
+            }
             self.gl.read_pixels(
                 0,
                 0,
@@ -2911,7 +2949,7 @@ impl OpenGL2DRenderer {
                     self.gl.active_texture(glow::TEXTURE0);
                     self.gl
                         .bind_texture(glow::TEXTURE_2D, Some(atlas.target.tex));
-                    self.gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+                    self.prepare_unpack();
                     self.gl.tex_sub_image_2d(
                         glow::TEXTURE_2D,
                         0,

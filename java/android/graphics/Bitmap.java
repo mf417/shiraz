@@ -137,6 +137,9 @@ public final class Bitmap implements android.os.Parcelable {
         else eraseColor(color);
     }
     public void shirazPrepareNativePixels(){requireLive();cpuWrite();}
+    public boolean shirazCurrentGpuTarget(){
+        return gpuDirty && gpuThread==Thread.currentThread() && shiraz.runtime.NativeGpu.valid(gpu);
+    }
     public boolean shirazHasGpu(){return gpu!=0&&gpuDirty;}
     private GpuLease gpuLease;
     private static final class GpuLease {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package android.view;
 import android.graphics.*;
-/** Software producer/presenter buffers. A native window can be taken from a configured surface. */
+/** Software buffers and recorded hardware frames. A native window can be taken from a configured surface. */
 public class Surface implements android.os.Parcelable {
  public static class OutOfResourcesException extends RuntimeException {public OutOfResourcesException(){}public OutOfResourcesException(String message){super(message);}}
  private static final boolean TRACE="1".equals(System.getenv("SHIRAZ_TRACE_SURFACE"));
@@ -9,6 +9,11 @@ public class Surface implements android.os.Parcelable {
  private void trace(String event){if(TRACE&&tracedFrames++<64)System.err.println("SHIRAZ_SURFACE event="+event+" size="+width+"x"+height+" native="+(nativeWindow!=0)+" generation="+generation+" revision="+lastNativeRevision+" valid="+valid);}
  private Bitmap front,back,spare;private Canvas locked;private Thread producer;private boolean valid,accepting;private int width,height,format,generation,lockedGeneration;private long nativeWindow;
  static { System.loadLibrary("android"); }
+ // Producers may run without a current GL context. Record there and let the
+ // presentation thread replay the latest complete frame into a reusable target.
+ private android.graphics.RenderNode recording, posted;
+ private Bitmap gpuFrame;
+ private boolean gpuFrameCurrent;
  private Surface delegate;private boolean proxy;private long posts,lastNativeRevision,initialNativeRevision;private boolean hasPostedFrame;
  public Surface(){}
  public Surface(SurfaceControl control) {
@@ -39,7 +44,7 @@ public class Surface implements android.os.Parcelable {
  private static native long nativeWindowRevision(long window);
  public synchronized long shirazFrameNumber(){return proxy?target().shirazFrameNumber():posts+(nativeWindow==0?0:nativeWindowRevision(nativeWindow));}
 
- public synchronized long shirazNativeWindow() { if(proxy)return delegate==null?0:delegate.shirazNativeWindow(); if (!valid || width < 1 || height < 1) return 0; if (nativeWindow == 0) {nativeWindow = nativeCreateWindow(width, height);if(nativeWindow!=0&&front!=null){int[] pixels=new int[width*height];front.getPixels(pixels,0,width,0,0,width,height);if(!nativePostArgb(nativeWindow,pixels)){nativeReleaseWindow(nativeWindow);nativeWindow=0;}else initialNativeRevision=nativeWindowRevision(nativeWindow);}} return nativeWindow; }
+ public synchronized long shirazNativeWindow() { if(proxy)return delegate==null?0:delegate.shirazNativeWindow(); if (!valid || width < 1 || height < 1) return 0; if (nativeWindow == 0) {materialize();nativeWindow = nativeCreateWindow(width, height);if(nativeWindow!=0&&front!=null){int[] pixels=new int[width*height];front.getPixels(pixels,0,width,0,0,width,height);if(!nativePostArgb(nativeWindow,pixels)){nativeReleaseWindow(nativeWindow);nativeWindow=0;}else initialNativeRevision=nativeWindowRevision(nativeWindow);}} return nativeWindow; }
  public synchronized int shirazWidth() { return proxy ? target().shirazWidth() : width; }
  public synchronized int shirazHeight() { return proxy ? target().shirazHeight() : height; }
  private static native long nativeCreateWindow(int width, int height);
@@ -101,34 +106,86 @@ public class Surface implements android.os.Parcelable {
  private static void dimensions(int w,int h){if(w<1||h<1||w>8192||h>8192||(long)w*h>16*1024*1024)throw new IllegalArgumentException("Surface dimensions");}
  // Geometry changes retain the EGL surface; the render thread resizes its backing buffers.
  // Destroying it here races that thread and invalidates a still-current surface.
- public synchronized void shirazConfigure(int w,int h,int pixelFormat){dimensions(w,h);if(nativeWindow!=0&&(width!=w||height!=h)){if(!nativeResizeWindow(nativeWindow,w,h))throw new OutOfResourcesException("Native surface resize failed");}Bitmap replacement=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);replacement.setDensity(Bitmap.DENSITY_NONE);if(pixelFormat!=PixelFormat.RGBA_8888&&pixelFormat!=PixelFormat.TRANSLUCENT&&pixelFormat!=PixelFormat.TRANSPARENT)replacement.eraseColor(0xff000000);if(front!=null)front.recycle();if(spare!=null){spare.recycle();spare=null;}front=replacement;width=w;height=h;format=pixelFormat;hasPostedFrame=false;initialNativeRevision=nativeWindow==0?0:nativeWindowRevision(nativeWindow);generation++;valid=accepting=true;trace("configure");notifyAll();}
+ public synchronized void shirazConfigure(int w,int h,int pixelFormat){dimensions(w,h);if(nativeWindow!=0&&(width!=w||height!=h)){if(!nativeResizeWindow(nativeWindow,w,h))throw new OutOfResourcesException("Native surface resize failed");}Bitmap replacement=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);replacement.setDensity(Bitmap.DENSITY_NONE);if(pixelFormat!=PixelFormat.RGBA_8888&&pixelFormat!=PixelFormat.TRANSLUCENT&&pixelFormat!=PixelFormat.TRANSPARENT)replacement.eraseColor(0xff000000);if(front!=null)front.recycle();if(spare!=null){spare.recycle();spare=null;}discardFrame();front=replacement;width=w;height=h;format=pixelFormat;hasPostedFrame=false;initialNativeRevision=nativeWindow==0?0:nativeWindowRevision(nativeWindow);generation++;valid=accepting=true;trace("configure");notifyAll();}
  public synchronized boolean isValid(){return proxy?delegate!=null&&delegate.isValid():valid;}
  synchronized void shirazStopProducer(){accepting=false;generation++;notifyAll();}
- public synchronized void release(){if(proxy){delegate=null;return;}lastNativeRevision=0;valid=accepting=false;generation++;if(nativeWindow!=0){nativeEglForgetWindow(nativeWindow);nativeReleaseWindow(nativeWindow);nativeWindow=0;}if(front!=null){front.recycle();front=null;}if(spare!=null){spare.recycle();spare=null;}published=null;notifyAll();}
+ public synchronized void release(){if(proxy){delegate=null;return;}lastNativeRevision=0;valid=accepting=false;generation++;if(nativeWindow!=0){nativeEglForgetWindow(nativeWindow);nativeReleaseWindow(nativeWindow);nativeWindow=0;}if(front!=null){front.recycle();front=null;}if(spare!=null){spare.recycle();spare=null;}discardFrame();published=null;notifyAll();}
  public Canvas lockCanvas(Rect dirty){return shirazLock(dirty,false);}
  synchronized Canvas shirazLock(Rect dirty,boolean nullable){if(proxy)return target().shirazLock(dirty,nullable);
-  while(valid&&accepting&&locked!=null){if(producer==Thread.currentThread())throw new IllegalStateException("Surface already locked by this thread");try{wait();}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IllegalStateException("Surface lock interrupted",error);}}
-  if(!valid||!accepting){if(nullable)return null;throw new IllegalStateException("Surface is invalid");}
+  if(!awaitProducer(nullable))return null;
+  materialize();
   publishWindow();
-  if(spare==null){back=front.copy(Bitmap.Config.ARGB_8888,true);}else{back=spare;spare=null;front.shirazCopyPixelsInto(back);}locked=new Canvas(back);producer=Thread.currentThread();lockedGeneration=generation;
-  // The software buffer may require a full redraw, as permitted by lockCanvas(Rect).
-  if(dirty!=null)dirty.set(0,0,width,height);return locked;
+  if(spare==null){back=front.copy(Bitmap.Config.ARGB_8888,true);}else{back=spare;spare=null;front.shirazCopyPixelsInto(back);}
+  if(dirty!=null)dirty.set(0,0,width,height);
+  return startLock(new Canvas(back));
+ }
+ private Canvas startLock(Canvas canvas){
+  locked=canvas;producer=Thread.currentThread();lockedGeneration=generation;return canvas;
+ }
+ private boolean awaitProducer(boolean nullable){
+  while(valid&&accepting&&locked!=null){if(producer==Thread.currentThread())throw new IllegalStateException("Surface already locked by this thread");try{wait();}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IllegalStateException("Surface lock interrupted",error);}}
+  if(!valid||!accepting){if(nullable)return false;throw new IllegalStateException("Surface is invalid");}
+  return true;
+ }
+ public synchronized Canvas lockHardwareCanvas(){
+  if(proxy)return target().lockHardwareCanvas();
+  awaitProducer(false);
+  if(width>4096||height>4096)throw new OutOfResourcesException("Surface exceeds recording dimensions");
+  android.graphics.RenderNode node=new android.graphics.RenderNode("Surface");
+  node.setPosition(0,0,width,height);
+  Canvas canvas=node.beginRecording();
+  recording=node;
+  return startLock(canvas);
+ }
+ private void discardFrame(){
+  if(posted!=null){posted.discardDisplayList();posted=null;}
+  if(gpuFrame!=null){gpuFrame.recycle();gpuFrame=null;}
+  gpuFrameCurrent=false;
+ }
+ // Only CPU consumers (including exported ARGB windows) require pixels.
+ private void materialize(){
+  if(posted==null)return;
+  front.eraseColor(opaque()?Color.BLACK:Color.TRANSPARENT);
+  new Canvas(front).drawRenderNode(posted);
+  if(opaque())front.shirazOpaque(format==PixelFormat.RGB_565);
+  discardFrame();
+ }
+ private void publishFront(){
+  if(nativeWindow==0)return;
+  int count=width*height;
+  if(published==null||published.length!=count)published=new int[count];
+  front.getPixels(published,0,width,0,0,width,height);
+  if(!nativePostArgb(nativeWindow,published))throw new IllegalStateException("Native surface post failed");
+  lastNativeRevision=nativeWindowRevision(nativeWindow);
  }
  public void unlockCanvasAndPost(Canvas canvas){if(proxy){target().unlockCanvasAndPost(canvas);return;}
   synchronized(this){if(canvas==null||canvas!=locked||producer!=Thread.currentThread())throw new IllegalArgumentException("Canvas lock ownership");
-   canvas.setBitmap(null);
-   try{if(valid&&lockedGeneration==generation){
-     // Opaque formats keep no alpha. One native pass: the per-pixel Java loop
-     // this replaces cost ~55 ms per 720x1280 frame under the interpreter.
-     if(format==PixelFormat.RGB_565||format==PixelFormat.RGBX_8888||format==PixelFormat.OPAQUE)back.shirazOpaque(format==PixelFormat.RGB_565);
-     spare=front;front=back;back=null;posts++;hasPostedFrame=true;if(nativeWindow!=0){int count=width*height;if(published==null||published.length!=count)published=new int[count];front.getPixels(published,0,width,0,0,width,height);if(!nativePostArgb(nativeWindow,published))throw new IllegalStateException("Native surface post failed");lastNativeRevision=nativeWindowRevision(nativeWindow);}
-   }}finally{if(back!=null)back.recycle();back=null;locked=null;producer=null;notifyAll();}
+   try{
+    if(recording==null)canvas.setBitmap(null);
+    if(!valid||lockedGeneration!=generation)return;
+    if(recording!=null){
+     recording.endRecording();
+     if(posted!=null)posted.discardDisplayList();
+     posted=recording;recording=null;gpuFrameCurrent=false;
+     if(nativeWindow!=0)materialize();
+    }else{
+     if(opaque())back.shirazOpaque(format==PixelFormat.RGB_565);
+     spare=front;front=back;back=null;
+    }
+    publishFront();
+    posts++;hasPostedFrame=true;
+   }finally{
+    if(recording!=null){recording.discardDisplayList();recording=null;}
+    if(back!=null)back.recycle();
+    back=null;locked=null;producer=null;notifyAll();
+   }
   }
  }
  synchronized int shirazCopyPixels(Rect source,Bitmap destination){
   if(proxy)return delegate==null?PixelCopy.ERROR_SOURCE_INVALID:delegate.shirazCopyPixels(source,destination);
   if(!valid||front==null)return PixelCopy.ERROR_SOURCE_INVALID;
   if(!hasPostedFrame&&(nativeWindow==0||nativeWindowRevision(nativeWindow)<=initialNativeRevision))return PixelCopy.ERROR_SOURCE_NO_DATA;
+  materialize();
   long requestedAtEntry=ShirazWindowDraw.ZERO_COPY_HOST&&nativeWindow!=0?nativeWindowRevision(nativeWindow):0;
   publishWindow();
   if(ShirazWindowDraw.ZERO_COPY_HOST){if(nativeWindow!=0&&lastNativeRevision<requestedAtEntry)return PixelCopy.ERROR_TIMEOUT;}
@@ -140,9 +197,25 @@ public class Surface implements android.os.Parcelable {
   finally{canvas.setBitmap(null);}
   return PixelCopy.SUCCESS;
  }
- public Canvas lockHardwareCanvas(){throw new UnsupportedOperationException("Hardware surface canvas requires EGL/native window support");}
  public synchronized void shirazDraw(Canvas canvas,int width,int height){if(proxy){target().shirazDraw(canvas,width,height);return;}
   if(!valid||front==null||width<=0||height<=0)return;
+  if(posted!=null&&canvas.shirazIsGpuCanvas()&&format!=PixelFormat.RGB_565){
+   if(gpuFrame!=null&&!gpuFrame.shirazCurrentGpuTarget()){
+    gpuFrame.recycle();gpuFrame=null;gpuFrameCurrent=false;
+   }
+   if(gpuFrame==null){
+    gpuFrame=Bitmap.createBitmap(this.width,this.height,Bitmap.Config.ARGB_8888);
+    gpuFrame.setDensity(Bitmap.DENSITY_NONE);
+   }
+   if(!gpuFrameCurrent){
+    gpuFrame.shirazClearScreen(opaque()?Color.BLACK:Color.TRANSPARENT);
+    Canvas.shirazScreen(gpuFrame).drawRenderNode(posted);
+    gpuFrameCurrent=true;
+   }
+   canvas.drawBitmap(gpuFrame,null,new Rect(0,0,width,height),null);
+   return;
+  }
+  materialize();
   if(ShirazWindowDraw.ZERO_COPY_HOST&&nativeWindow!=0&&canvas.shirazIsGpuCanvas()&&ShirazWindowDraw.available()&&ShirazWindowDraw.draw(canvas,nativeWindow,width,height,opaque()))return;
   publishWindow();
   if(opaque()&&canvas.shirazCopyOpaqueSurface(front,width,height))return;

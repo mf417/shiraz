@@ -1257,7 +1257,7 @@ fn configure_runtime_env(
         if std::env::var_os("__EGL_VENDOR_LIBRARY_FILENAMES").is_none() {
             set_env(
                 "__EGL_VENDOR_LIBRARY_FILENAMES",
-                &host.vendor.to_string_lossy(),
+                &host.manifest(work)?.to_string_lossy(),
             );
         }
         if std::env::var_os("LIBGL_DRIVERS_PATH").is_none() {
@@ -1524,9 +1524,8 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
     let host_mesa = if !in_flatpak
         && std::env::var_os("SHIRAZ_FORCE_SOFTWARE_GL").as_deref() != Some(OsStr::new("1"))
         && std::env::var_os("LIBGL_ALWAYS_SOFTWARE").as_deref() != Some(OsStr::new("1"))
-        && !shiraz_sandbox::linux_landlock::render_nodes().is_empty()
     {
-        host_mesa::HostMesa::detect()
+        host_mesa::HostMesa::detect(&shiraz_sandbox::linux_landlock::render_nodes())
     } else {
         None
     };
