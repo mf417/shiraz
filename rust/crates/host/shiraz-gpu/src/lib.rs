@@ -92,6 +92,10 @@ struct SurfaceState {
     stencil_clips: Vec<StencilClipEntry>,
     stencil_clip_active: bool,
     layer_depth: usize,
+    // During a GPU group fade, target is the transparent scratch buffer and
+    // layer_target holds the parent. Ordinary saves must not end the group.
+    layer_target: Option<GlRenderTarget>,
+    active_layer: Option<(usize, f32)>,
     // Saved `(stencil_clips.len(), layer_depth)` per `save()`/`layer()`.
     save_stack_markers: Vec<(usize, usize)>,
     backing: jweak,
@@ -141,6 +145,8 @@ impl SurfaceState {
             stencil_clips: Vec::new(),
             stencil_clip_active: false,
             layer_depth: 0,
+            layer_target: None,
+            active_layer: None,
             save_stack_markers: Vec::new(),
             backing,
             written: false,
@@ -169,6 +175,100 @@ impl SurfaceState {
         } else {
             Some([l, t, r, b])
         }
+    }
+
+    fn try_alpha_layer(&mut self, gl: &mut OpenGL2DRenderer, available: usize) -> bool {
+        if self.active_layer.is_some()
+            || self.layer_depth != 0
+            || self.stencil_clip_active
+            || !self.stencil_clips.is_empty()
+            || !self.simple_paint_valid
+            || !self.paint_gpu_capable
+            || self.gpu_color_filter != GlColorFilter::None
+            || self.gpu_shadow.is_some()
+            || self.paint.blend_mode() != BlendMode::SrcOver
+        {
+            return false;
+        }
+        let (w, h) = (self.width, self.height);
+        if self.layer_target.is_none() {
+            if self.bytes > available.min(16 * 1024 * 1024) {
+                return false;
+            }
+            let Ok(mut next) = (unsafe { gl.create_target(w, h, false) }) else {
+                return false;
+            };
+            if unsafe { gl.ensure_fbo(&mut next, false) }.is_err() {
+                unsafe { gl.destroy_target(next) };
+                return false;
+            }
+            self.layer_target = Some(next);
+            self.bytes *= 2;
+        }
+        unsafe { self.flush_raster_overlay(gl) };
+        let spare = self.layer_target.as_mut().unwrap();
+        let Ok(fbo) = (unsafe { gl.ensure_fbo(spare, false) }) else {
+            return false;
+        };
+        unsafe { gl.clear(Some(fbo), w, h, 0) };
+        spare.opaque.set(false);
+        std::mem::swap(&mut self.target, spare);
+        self.active_layer = Some((self.save_stack_markers.len(), self.paint.color().a));
+        true
+    }
+
+    fn restore_parent(&mut self) {
+        if self.active_layer.take().is_some() {
+            std::mem::swap(&mut self.target, self.layer_target.as_mut().unwrap());
+            self.stencil_clip_active = false;
+        }
+    }
+
+    fn finish_alpha_layer(&mut self, gl: &mut OpenGL2DRenderer, alpha: f32) -> Result<(), String> {
+        unsafe { self.flush_raster_overlay(gl) };
+        self.restore_parent();
+        let fbo = unsafe { gl.ensure_fbo(&mut self.target, false)? };
+        // The group already contains device-space pixels. Apply opacity once,
+        // including where several opaque children overlap.
+        unsafe {
+            gl.draw_texture_rect(
+                Some(fbo),
+                self.width,
+                self.height,
+                true,
+                self.layer_target.as_ref().unwrap().tex,
+                [0., 0., self.width as f32, self.height as f32],
+                [0., 0., 1., 1.],
+                &Matrix::IDENTITY,
+                false,
+                false,
+                alpha,
+                GlColorFilter::None,
+                BlendMode::SrcOver,
+                true,
+                self.current_scissor(),
+                false,
+            )
+        };
+        self.written = true;
+        Ok(())
+    }
+
+    fn release_spare(&mut self, gl: &OpenGL2DRenderer) -> usize {
+        if self.active_layer.is_none()
+            && let Some(spare) = self.layer_target.take()
+        {
+            unsafe { gl.destroy_target(spare) };
+            self.bytes /= 2;
+            return self.bytes;
+        }
+        0
+    }
+
+    unsafe fn destroy_targets(&mut self, gl: &OpenGL2DRenderer) {
+        self.restore_parent();
+        self.release_spare(gl);
+        unsafe { gl.destroy_target(std::ptr::read(&self.target)) };
     }
 
     fn begin_raster_overlay(&mut self) -> &mut Canvas<'static> {
@@ -325,6 +425,8 @@ impl Default for PerfStats {
     }
 }
 
+const TARGET_BUDGET: usize = 256 * 1024 * 1024;
+
 struct Engine {
     gl: Option<OpenGL2DRenderer>,
     surfaces: HashMap<jlong, SurfaceState>,
@@ -391,8 +493,7 @@ impl Engine {
                     s.backing = std::ptr::null_mut();
                 }
                 if let Some(gl) = self.gl.as_ref() {
-                    let target = unsafe { std::ptr::read(&s.target) };
-                    unsafe { gl.destroy_target(target) };
+                    unsafe { s.destroy_targets(gl) };
                 }
                 if self.displayed == h {
                     self.displayed = 0;
@@ -430,11 +531,21 @@ impl Engine {
             return Err("GPU surface dimensions/context".into());
         }
         let bytes = (w as usize) * (h as usize) * 4;
-        while self.bytes + bytes > 256 * 1024 * 1024 || self.surfaces.len() >= 4096 {
+        if self.bytes + bytes > TARGET_BUDGET
+            && let Some(gl) = self.gl.as_ref()
+        {
+            for surface in self.surfaces.values_mut() {
+                self.bytes -= surface.release_spare(gl);
+                if self.bytes + bytes <= TARGET_BUDGET {
+                    break;
+                }
+            }
+        }
+        while self.bytes + bytes > TARGET_BUDGET || self.surfaces.len() >= 4096 {
             let oldest_id = self
                 .surfaces
                 .iter()
-                .filter(|&(&id, s)| !s.written && id != self.displayed)
+                .filter(|&(&id, s)| !s.written && s.active_layer.is_none() && id != self.displayed)
                 .min_by_key(|(_, s)| s.used)
                 .map(|(&id, _)| id);
             let Some(id) = oldest_id else {
@@ -447,8 +558,7 @@ impl Engine {
                     old.backing = std::ptr::null_mut();
                 }
                 if let Some(gl) = self.gl.as_ref() {
-                    let target = unsafe { std::ptr::read(&old.target) };
-                    unsafe { gl.destroy_target(target) };
+                    unsafe { old.destroy_targets(gl) };
                 }
             }
         }
@@ -769,6 +879,7 @@ pub unsafe extern "C" fn gpu_shutdown() {
         let mut gl = eng.gl.take();
         let mut surfaces = std::mem::take(&mut eng.surfaces);
         for (_, mut s) in surfaces.drain() {
+            s.restore_parent();
             if !s.backing.is_null() && !env.is_null() {
                 let arr = unsafe { jni_helpers::new_local_ref(env, s.backing) } as jintArray;
                 if !arr.is_null() && s.written {
@@ -791,8 +902,7 @@ pub unsafe extern "C" fn gpu_shutdown() {
                 s.backing = std::ptr::null_mut();
             }
             if let Some(gl_ref) = gl.as_ref() {
-                let target = unsafe { std::ptr::read(&s.target) };
-                unsafe { gl_ref.destroy_target(target) };
+                unsafe { s.destroy_targets(gl_ref) };
             }
         }
         eng.bytes = 0;
@@ -1136,6 +1246,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_begin(
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
                 s.written = true;
+                s.restore_parent();
                 s.tracker.restore_to_count(1);
                 s.tracker.reset_matrix();
                 s.tracker.save();
@@ -1210,6 +1321,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clear(
             let res = (|| -> Result<(), String> {
                 let s = eng.surface_mut(h)?;
                 s.written = true;
+                s.restore_parent();
                 s.tracker.restore_to_count(1);
                 s.tracker.reset_matrix();
                 s.stencil_clips.clear();
@@ -1362,6 +1474,11 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_restore(
                 {
                     unsafe { s.flush_raster_overlay(gl_ref) };
                 }
+                if let Some((depth, alpha)) = s.active_layer
+                    && s.save_stack_markers.len() + 1 == depth
+                {
+                    return s.finish_alpha_layer(gl.as_mut().ok_or("No GL context")?, alpha);
+                }
                 if s.stencil_clips.len() != prev_clip_len
                     && let Some(gl_ref) = gl.as_ref()
                 {
@@ -1421,10 +1538,33 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_layer(
         };
         ENGINE.with(|cell| {
             let mut eng = cell.borrow_mut();
-            let s = eng.surface_mut(h)?;
+            let Engine {
+                gl,
+                surfaces,
+                bytes,
+                serial,
+                perf,
+                ..
+            } = &mut *eng;
+            let s = surfaces
+                .get_mut(&h)
+                .ok_or("GPU surface is stale or used from another thread")?;
+            *serial += 1;
+            s.used = *serial;
+            perf.layers += 1;
             s.save_stack_markers
                 .push((s.stencil_clips.len(), s.layer_depth));
             s.tracker.save();
+            if bounds.is_none()
+                && let Some(gl) = gl.as_mut()
+            {
+                let before = s.bytes;
+                let accelerated = s.try_alpha_layer(gl, TARGET_BUDGET.saturating_sub(*bytes));
+                *bytes += s.bytes - before;
+                if accelerated {
+                    return Ok(());
+                }
+            }
             s.layer_depth += 1;
             let paint = s.paint.clone();
             let c = s.begin_raster_overlay();

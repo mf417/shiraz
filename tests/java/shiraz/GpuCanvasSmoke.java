@@ -227,6 +227,33 @@ public final class GpuCanvasSmoke {
    check(gray>=126&&gray<=128&&gray==(surface.getPixel(5,15)&255),"layer alpha applied per item");
   } finally {root.discardDisplayList();if(!source.isRecycled())source.recycle();surface.recycle();}
  }
+ static void alphaLayerReuse(){
+  Bitmap surface=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888);
+  Bitmap child=Bitmap.createBitmap(12,12,Bitmap.Config.ARGB_8888);
+  try{
+   child.eraseColor(Color.BLUE);
+   Paint paint=new Paint();
+   paint.setColor(Color.RED);
+   for(int alpha:new int[]{128,64,255}){
+    surface.eraseColor(Color.BLACK);
+    Canvas c=Canvas.shirazScreen(surface);
+    int outer=c.save();
+    c.clipRect(4,4,28,28);
+    c.translate(2,2);
+    int group=c.saveLayerAlpha((RectF)null,alpha);
+    int inner=c.save();
+    c.drawRect(0,0,alpha==128?30:14,30,paint);
+    c.restoreToCount(inner);
+    c.drawBitmap(child,8,8,null);
+    c.restoreToCount(group);
+    c.restoreToCount(outer);
+    check(surface.getPixel(2,6)==Color.BLACK,"group clip");
+    check(surface.getPixel(6,6)==Color.rgb(alpha,0,0),"group opacity");
+    check(surface.getPixel(12,12)==Color.rgb(0,0,alpha),"overlapping group children");
+    if(alpha!=128)check(surface.getPixel(26,26)==Color.BLACK,"stale layer pixels");
+   }
+  }finally{child.recycle();surface.recycle();}
+ }
  static void interleavedLayers() {
   RenderNode root=new RenderNode("Catalog"), child=new RenderNode("Badge");
   root.setPosition(0,0,512,512);
@@ -348,7 +375,7 @@ public final class GpuCanvasSmoke {
     int frame;Bitmap bitmap;
     public void onResize(int w,int h){surface.resize(w,h);if(bitmap!=null){bitmap.recycle();bitmap=null;}}
     public boolean onFrame(){
-     if(frame==0){hardwareSurface();retainedChildren();interleavedLayers();retainedArguments();sharedImages();cachedText();colorModes();}
+     if(frame==0){hardwareSurface();alphaLayerReuse();retainedChildren();interleavedLayers();retainedArguments();sharedImages();cachedText();colorModes();}
      if(bitmap==null)bitmap=Bitmap.createBitmap(surface.getWidth(),surface.getHeight(),Bitmap.Config.ARGB_8888);
      bitmap.shirazClearScreen(Color.WHITE);Canvas canvas=Canvas.shirazScreen(bitmap);
      if(frame==0){
