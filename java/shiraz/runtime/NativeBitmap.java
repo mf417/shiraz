@@ -28,6 +28,12 @@ public final class NativeBitmap {
     public static native void outlineShadow(int[] pixels,int width,int height,int l,int t,int r,int b,
         float sx,float sy,float tx,float ty,int left,int top,int right,int bottom,float radius,boolean oval,
         float sigma,float offset,float opacity);
+    public static native void boxBlur(int[] source, int[] destination, int width, int height,
+        int radiusX, int radiusY, int tileMode);
+    public static native void blurRect(int[] pixels, int width, int height,
+        double left, double top, double right, double bottom, int color, double sigmaX, double sigmaY,
+        int clipLeft, int clipTop, int clipRight, int clipBottom,
+        byte[] coverage, int maskLeft, int maskTop, int maskWidth, int maskHeight);
     public static native void fillRect(int[] pixels,int width,int height,double left,double top,double right,double bottom,int color,boolean antialias,int clipLeft,int clipTop,int clipRight,int clipBottom);
     public static native void applyClip(int[] destination,int width,int height,int[] rendered,int rw,int rh,int left,int top,byte[] mask,int mw,int mh,int ml,int mt);
     public static native int filterColorMatrix(int color,float[] matrix);

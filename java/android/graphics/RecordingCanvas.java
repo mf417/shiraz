@@ -52,6 +52,7 @@ public final class RecordingCanvas extends Canvas {
         }
 
         long bytes() { return bytes; }
+        boolean isEmpty() { return steps.isEmpty(); }
 
         Bitmap singleImage() {
             if (steps.size() != 1 || !(steps.get(0) instanceof Raster)) return null;

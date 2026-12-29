@@ -1315,6 +1315,11 @@ canvas-color-mode-smoke: framework build/libshiraz-bitmap.so build/libshiraz-pat
 	python3 scripts/java_framework_smoke.py CanvasColorModeSmoke --marker CANVAS_COLOR_MODE_OK
 check: canvas-color-mode-smoke
 
+.PHONY: blur-rendering-smoke
+blur-rendering-smoke: framework build/libshiraz-bitmap.so build/libshiraz-path.so
+	python3 scripts/java_framework_smoke.py BlurRenderingSmoke --marker BLUR_RENDERING_OK
+check: blur-rendering-smoke
+
 .PHONY: gpu-canvas-smoke
 gpu-canvas-smoke: build framework
 	python3 scripts/gpu_canvas_smoke.py

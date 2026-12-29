@@ -713,3 +713,158 @@ extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_outlineShadow
         error(env, "java/lang/OutOfMemoryError", "Outline shadow row");
     }
 }
+
+namespace {
+// Extend the input line according to Shader.TileMode before applying a moving
+// average. A negative index is a transparent sample (DECAL).
+int tileIndex(int x, int length, int mode) {
+    if (x >= 0 && x < length)
+        return x;
+    if (mode == 0)
+        return std::clamp(x, 0, length - 1);
+    if (mode == 3)
+        return -1;
+    const int period = mode == 1 ? length : 2 * length;
+    x %= period;
+    if (x < 0)
+        x += period;
+    return x < length ? x : period - x - 1;
+}
+
+// Straight ARGB storage, alpha-weighted RGB sums. Even the widest window
+// fits signed 32-bit accumulators (1025 * 255 * 255).
+struct BlurSum {
+    int a = 0, r = 0, g = 0, b = 0;
+    void add(uint32_t color, int sign) {
+        const int weight = static_cast<int>(color >> 24) * sign;
+        a += weight;
+        r += weight * int((color >> 16) & 255);
+        g += weight * int((color >> 8) & 255);
+        b += weight * int(color & 255);
+    }
+    uint32_t average(int count) const {
+        const unsigned alpha = (a + count / 2) / count;
+        if (!alpha)
+            return 0;
+        return (alpha << 24) | (((r + a / 2) / a) << 16) | (((g + a / 2) / a) << 8) |
+               ((b + a / 2) / a);
+    }
+};
+
+void blurLines(jint* pixels, int lines, int length, int step, int stride, int radius, int mode) {
+    if (!radius)
+        return;
+    const int span = 2 * radius + 1;
+    std::vector<int> index(length + 2 * radius);
+    for (int i = 0; i < length + 2 * radius; ++i)
+        index[i] = tileIndex(i - radius, length, mode);
+    std::vector<jint> line(length + 2 * radius);
+    for (int y = 0; y < lines; ++y) {
+        jint* base = pixels + y * step;
+        for (int i = 0; i < length + 2 * radius; ++i)
+            line[i] = index[i] < 0 ? 0 : base[index[i] * stride];
+        BlurSum sum;
+        for (int i = 0; i < span; ++i)
+            sum.add(line[i], 1);
+        jint value = static_cast<jint>(sum.average(span));
+        for (int x = 0; x < length; ++x) {
+            if (x && line[x - 1] != line[x + span - 1]) {
+                sum.add(line[x - 1], -1);
+                sum.add(line[x + span - 1], 1);
+                value = static_cast<jint>(sum.average(span));
+            }
+            base[x * stride] = value;
+        }
+    }
+}
+
+// Integral of a normalized Gaussian over one axis of the source rectangle.
+double blurCoverage(double x, double lo, double hi, double sigma) {
+    const double scale = 0.7071067811865475 / sigma;
+    return 0.5 * (std::erf((x - lo) * scale) - std::erf((x - hi) * scale));
+}
+} // namespace
+
+extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_boxBlur(JNIEnv* env, jclass,
+                                                                           jintArray src,
+                                                                           jintArray dst, jint w,
+                                                                           jint h, jint rx, jint ry,
+                                                                           jint mode) {
+    if (!src || !dst || w < 1 || h < 1 || w > 8192 || h > 8192 ||
+        int64_t(w) * h > 32 * 1024 * 1024 || env->GetArrayLength(src) != w * h ||
+        env->GetArrayLength(dst) != w * h || rx < 0 || rx > 512 || ry < 0 || ry > 512 || mode < 0 ||
+        mode > 3) {
+        error(env, "java/lang/IllegalArgumentException", "Invalid blur geometry");
+        return;
+    }
+    try {
+        std::vector<jint> pixels(w * h);
+        env->GetIntArrayRegion(src, 0, w * h, pixels.data());
+        if (env->ExceptionCheck())
+            return;
+        // Uniform (often transparent) layers are invariant under all extending tile modes.
+        if (mode == 3 || !std::all_of(pixels.begin(), pixels.end(),
+                                      [&](jint c) { return c == pixels.front(); })) {
+            blurLines(pixels.data(), h, w, w, 1, rx, mode);
+            blurLines(pixels.data(), w, h, 1, w, ry, mode);
+        } else if (!(static_cast<uint32_t>(pixels.front()) >> 24)) {
+            std::fill(pixels.begin(), pixels.end(), 0);
+        }
+        env->SetIntArrayRegion(dst, 0, w * h, pixels.data());
+    } catch (const std::bad_alloc&) {
+        error(env, "java/lang/OutOfMemoryError", "Blur workspace");
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL Java_shiraz_runtime_NativeBitmap_blurRect(
+    JNIEnv* env, jclass, jintArray pixels, jint w, jint h, jdouble left, jdouble top, jdouble right,
+    jdouble bottom, jint color, jdouble sx, jdouble sy, jint l, jint t, jint r, jint b,
+    jbyteArray mask, jint ml, jint mt, jint mw, jint mh) {
+    if (!pixels || w < 1 || h < 1 || w > 8192 || h > 8192 || int64_t(w) * h > 32 * 1024 * 1024 ||
+        env->GetArrayLength(pixels) != w * h || l < 0 || t < 0 || l > r || t > b || r > w ||
+        b > h || !std::isfinite(left) || !std::isfinite(top) || !std::isfinite(right) ||
+        !std::isfinite(bottom) || !std::isfinite(sx) || !std::isfinite(sy) || sx <= 0 || sy <= 0 ||
+        (mask &&
+         (ml < 0 || mt < 0 || mw < 0 || mh < 0 || ml > l || mt > t || int64_t(ml) + mw < r ||
+          int64_t(mt) + mh < b || env->GetArrayLength(mask) != int64_t(mw) * mh))) {
+        error(env, "java/lang/IllegalArgumentException", "Invalid blurred rectangle");
+        return;
+    }
+    if (left >= right || top >= bottom || !(color & 0xff000000u))
+        return;
+    // Beyond four standard deviations the coverage rounds to zero at 8 bits.
+    l = std::max(l, int(std::clamp(std::floor(left - 4 * sx), 0., double(w))));
+    r = std::min(r, int(std::clamp(std::ceil(right + 4 * sx), 0., double(w))));
+    t = std::max(t, int(std::clamp(std::floor(top - 4 * sy), 0., double(h))));
+    b = std::min(b, int(std::clamp(std::ceil(bottom + 4 * sy), 0., double(h))));
+    if (l >= r || t >= b)
+        return;
+    try {
+        std::vector<double> horizontal(r - l);
+        std::vector<jint> row(r - l);
+        std::vector<jbyte> coverage(r - l, -1);
+        for (int x = l; x < r; ++x)
+            horizontal[x - l] = blurCoverage(x + .5, left, right, sx);
+        for (int y = t; y < b; ++y) {
+            const double vertical = blurCoverage(y + .5, top, bottom, sy);
+            if (mask) {
+                env->GetByteArrayRegion(mask, (y - mt) * mw + (l - ml), r - l, coverage.data());
+                if (env->ExceptionCheck())
+                    return;
+            }
+            env->GetIntArrayRegion(pixels, y * w + l, r - l, row.data());
+            if (env->ExceptionCheck())
+                return;
+            for (int i = 0; i < r - l; ++i) {
+                const int opacity = int(horizontal[i] * vertical * uint8_t(coverage[i]) + .5);
+                if (opacity)
+                    row[i] = static_cast<jint>(over(color, row[i], opacity));
+            }
+            env->SetIntArrayRegion(pixels, y * w + l, r - l, row.data());
+            if (env->ExceptionCheck())
+                return;
+        }
+    } catch (const std::bad_alloc&) {
+        error(env, "java/lang/OutOfMemoryError", "Blurred rectangle workspace");
+    }
+}

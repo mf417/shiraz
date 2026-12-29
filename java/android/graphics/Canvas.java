@@ -628,6 +628,25 @@ public class Canvas {
     public void drawRect(Rect rect,Paint paint){if(rect==null)throw new NullPointerException("rect");drawRect(rect.left,rect.top,rect.right,rect.bottom,paint);}
     public void drawRect(final float left, final float top, final float right, final float bottom, final Paint paint) {
         if(paint!=null&&paint.getShader()!=null&&(paint.getColorFilter()!=null&&!(paint.getShader() instanceof BitmapShader)&&!(paint.getShader() instanceof ComposeShader)||paint.hasShadowLayer()||paint.getXfermode()!=null))return;
+        // A blurred fill extends beyond its source rectangle. Apply the clip after
+        // filtering, including the antialiased cutout used by Compose shadows.
+        if (paint != null && paint.getMaskFilter() instanceof BlurMaskFilter
+                && ((BlurMaskFilter) paint.getMaskFilter()).mStyle == BlurMaskFilter.Blur.NORMAL
+                && paint.getStyle() == Paint.Style.FILL && paint.getShader() == null
+                && paint.getPathEffect() == null && paint.getXfermode() == null
+                && !paint.hasShadowLayer() && !affine() && state.clip == null) {
+            if (state.left >= state.right || state.top >= state.bottom) return;
+            double sigma = ((BlurMaskFilter) paint.getMaskFilter()).mRadius * 0.577350269 + 0.5;
+            Bitmap dst = targetPreserveOpacity();
+            ClipCoverage clip = state.coverage;
+            shiraz.runtime.NativeBitmap.blurRect(dst.pixels, dst.width, dst.height,
+                    x(left), y(top), x(right), y(bottom), paint.shirazFilteredColor(),
+                    sigma * state.sx, sigma * state.sy, state.left, state.top, state.right, state.bottom,
+                    clip == null ? null : clip.pixels, clip == null ? 0 : clip.left,
+                    clip == null ? 0 : clip.top, clip == null ? 0 : clip.width,
+                    clip == null ? 0 : clip.height);
+            return;
+        }
         if(clipped(new ClipDraw(){public void draw(){drawRect(left,top,right,bottom,paint);}}))return;
         if(paint!=null && paint.getXfermode()!=null && replaceRect(left,top,right,bottom,paint))return;
         if(paint!=null&&(paint.getXfermode()!=null||paint.hasShadowLayer())&&transfer(paint,new TransferDraw(){public void draw(Canvas c,Paint p,boolean mask){c.drawRect(left,top,right,bottom,p);}}))return;
@@ -1030,6 +1049,11 @@ public class Canvas {
     private void replayRenderNode(RenderNode renderNode) {
         float nodeAlpha = renderNode.getAlpha();
         RecordingCanvas.DisplayList list = renderNode.shirazDisplayList();
+        RenderEffect effect = renderNode.shirazRenderEffect();
+        // Blurring transparent pixels produces another transparent layer. An
+        // input effect or layer paint can still supply colors or change blending.
+        if (list.isEmpty() && renderNode.shirazLayerPaint() == null && effect != null
+                && effect.kind == RenderEffect.KIND_BLUR && effect.inputA == null) return;
         int saved = save();
         try {
             translate(renderNode.getLeft(), renderNode.getTop());
@@ -1066,7 +1090,6 @@ public class Canvas {
                     ? new Paint(renderNode.shirazLayerPaint())
                     : new Paint(Paint.FILTER_BITMAP_FLAG);
             paint.setAlpha(Math.max(0, Math.min(255, Math.round(paint.getAlpha() * Math.min(1f, nodeAlpha)))));
-            RenderEffect effect = renderNode.shirazRenderEffect();
             Bitmap image = list.singleImage();
             if (image != null) {
                 drawRecordedImage(image, paint, effect);

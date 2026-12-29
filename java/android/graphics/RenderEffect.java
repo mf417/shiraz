@@ -200,59 +200,18 @@ public final class RenderEffect {
             }
             case KIND_BLUR: {
                 Bitmap in = inputA != null ? inputA.shirazApply(sourceContent) : sourceContent;
-                int rx = Math.min(32, Math.max(0, Math.round(f0 * 0.5f)));
-                int ry = Math.min(32, Math.max(0, Math.round(f1 * 0.5f)));
+                int rx = Math.min(512, Math.max(0, Math.round(f0)));
+                int ry = Math.min(512, Math.max(0, Math.round(f1)));
                 if (rx == 0 && ry == 0) {
                     return in.copy(Bitmap.Config.ARGB_8888, true);
                 }
-                return boxBlur(in, rx, ry);
+                Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                shiraz.runtime.NativeBitmap.boxBlur(in.colorPixels(Color.BLACK), out.pixels,
+                        w, h, rx, ry, tileMode.ordinal());
+                return out;
             }
             default:
                 return sourceContent.copy(Bitmap.Config.ARGB_8888, true);
         }
-    }
-
-    private static Bitmap boxBlur(Bitmap src, int rx, int ry) {
-        int w = src.getWidth();
-        int h = src.getHeight();
-        int[] in = new int[w * h];
-        src.getPixels(in, 0, w, 0, 0, w, h);
-        int[] tmp = new int[w * h];
-        int[] out = new int[w * h];
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            for (int x = 0; x < w; x++) {
-                int a = 0, r = 0, g = 0, b = 0, cnt = 0;
-                for (int dx = -rx; dx <= rx; dx++) {
-                    int sx = Math.max(0, Math.min(w - 1, x + dx));
-                    int px = in[row + sx];
-                    a += (px >>> 24) & 255;
-                    r += (px >>> 16) & 255;
-                    g += (px >>> 8) & 255;
-                    b += px & 255;
-                    cnt++;
-                }
-                tmp[row + x] = ((a / cnt) << 24) | ((r / cnt) << 16) | ((g / cnt) << 8) | (b / cnt);
-            }
-        }
-        for (int y = 0; y < h; y++) {
-            int row = y * w;
-            for (int x = 0; x < w; x++) {
-                int a = 0, r = 0, g = 0, b = 0, cnt = 0;
-                for (int dy = -ry; dy <= ry; dy++) {
-                    int sy = Math.max(0, Math.min(h - 1, y + dy));
-                    int px = tmp[sy * w + x];
-                    a += (px >>> 24) & 255;
-                    r += (px >>> 16) & 255;
-                    g += (px >>> 8) & 255;
-                    b += px & 255;
-                    cnt++;
-                }
-                out[row + x] = ((a / cnt) << 24) | ((r / cnt) << 16) | ((g / cnt) << 8) | (b / cnt);
-            }
-        }
-        Bitmap blurred = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        blurred.setPixels(out, 0, w, 0, 0, w, h);
-        return blurred;
     }
 }
