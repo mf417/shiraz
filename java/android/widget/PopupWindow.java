@@ -2,7 +2,9 @@
 package android.widget;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
@@ -26,6 +28,11 @@ public class PopupWindow {
  private View content,anchor;private FrameLayout decor;private ViewTreeObserver observer;
  private int width=-2,height=-2,xOffset,yOffset,gravity=Gravity.START,inputMode,softInputMode,windowType=1000,animation=-1;
  private boolean focusable,touchable=true,outsideTouchable,clipping=true,overlap,showing,dropdown,above,touchModal=true;
+ // Only PopupMenu owns static rows. Arbitrary popups can contain live surfaces.
+ boolean menuRows;
+ Runnable backAction;
+ private Bitmap menuImage;
+ private Paint menuPaint;
  private Drawable background;private OnDismissListener dismiss;private View.OnTouchListener interceptor;
  private final Rect bounds=new Rect();private float elevation;
  private android.transition.Transition enterTransition,exitTransition;
@@ -85,6 +92,7 @@ public class PopupWindow {
   return true;
  }
  private void stopEntrance(){
+  releaseMenuImage();
   android.animation.ValueAnimator animator=entranceAnimator;
   entranceAnimator=null;entrancePending=false;
   entranceAlpha=1f;entranceScaleX=1f;entranceScaleY=1f;entranceTransY=0f;
@@ -194,13 +202,59 @@ public class PopupWindow {
  }
  public static long shirazRevision(int w,int h){DialogOverlay.requireMain();if(w<=0||h<=0||w>8192||h>8192||(long)w*h>16*1024*1024)throw new IllegalArgumentException("Popup viewport");for(PopupWindow p:snapshot())if(p.showing){p.layout(w,h);if(p.showing&&p.decor.shirazIsInvalidated())revision++;}viewportWidth=w;viewportHeight=h;return revision;}
  public static boolean shirazPrepare(){long before=revision;boolean proceed=true;for(PopupWindow p:snapshot())if(p.showing&&p.observer.dispatchOnPreDraw()){p.decor.invalidate();proceed=false;}if(before!=revision)proceed=false;return proceed;}
- public static void shirazDraw(Canvas canvas){for(PopupWindow p:snapshot())if(p.showing){p.observer.dispatchOnDraw();if(!p.showing)continue;int save=canvas.save();try{canvas.translate(p.bounds.left,p.bounds.top+p.entranceTransY);if(p.entranceScaleX!=1f||p.entranceScaleY!=1f){canvas.translate(p.entrancePivotX,p.entrancePivotY);canvas.scale(p.entranceScaleX,p.entranceScaleY);canvas.translate(-p.entrancePivotX,-p.entrancePivotY);}if(p.entranceAlpha<1f){int layerAlpha=Math.max(0,Math.min(255,Math.round(p.entranceAlpha*255f)));float pad=p.decor.getZ()>0?Math.max(32f,p.decor.getZ()*3f):0f;canvas.saveLayerAlpha(new android.graphics.RectF(-pad,-pad,p.bounds.width()+pad,p.bounds.height()+pad),layerAlpha);}p.decor.shirazDrawShadow(canvas);canvas.clipRect(0,0,p.bounds.width(),p.bounds.height());p.decor.shirazDrawWithAlpha(canvas);}finally{canvas.restoreToCount(save);}}}
+ private void releaseMenuImage(){
+  if(menuImage!=null){menuImage.recycle();menuImage=null;}
+ }
+ private boolean drawMenuImage(Canvas canvas){
+  int w=bounds.width(),h=bounds.height();
+  if(!menuRows||!canvas.shirazIsGpuCanvas()||decor.getZ()!=0||w<=0||h<=0||(long)w*h>1024*1024)return false;
+  if(menuImage!=null&&(menuImage.getWidth()!=w||menuImage.getHeight()!=h||!menuImage.shirazCurrentGpuTarget()))releaseMenuImage();
+  // Composite the entire list as one texture. saveLayerAlpha would otherwise
+  // read each text image back to the CPU for every step of the fade.
+  if(menuImage==null||decor.shirazIsInvalidated()){
+   if(menuImage==null){
+    menuImage=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+    menuImage.setDensity(Bitmap.DENSITY_NONE);
+   }
+   menuImage.shirazClearScreen(0);
+   decor.shirazDrawWithAlpha(Canvas.shirazScreen(menuImage));
+  }
+  if(menuPaint==null)menuPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
+  menuPaint.setAlpha(Math.round(entranceAlpha*255f));
+  canvas.drawBitmap(menuImage,0,0,menuPaint);
+  return true;
+ }
+ public static void shirazDraw(Canvas canvas){
+  for(PopupWindow p:snapshot())if(p.showing){
+   p.observer.dispatchOnDraw();
+   if(!p.showing)continue;
+   int save=canvas.save();
+   try{
+    canvas.translate(p.bounds.left,p.bounds.top+p.entranceTransY);
+    if(p.entranceScaleX!=1f||p.entranceScaleY!=1f){
+     canvas.translate(p.entrancePivotX,p.entrancePivotY);
+     canvas.scale(p.entranceScaleX,p.entranceScaleY);
+     canvas.translate(-p.entrancePivotX,-p.entrancePivotY);
+    }
+    if(p.drawMenuImage(canvas))continue;
+    p.releaseMenuImage();
+    if(p.entranceAlpha<1f){
+     int layerAlpha=Math.max(0,Math.min(255,Math.round(p.entranceAlpha*255f)));
+     float pad=p.decor.getZ()>0?Math.max(32f,p.decor.getZ()*3f):0f;
+     canvas.saveLayerAlpha(new android.graphics.RectF(-pad,-pad,p.bounds.width()+pad,p.bounds.height()+pad),layerAlpha);
+    }
+    p.decor.shirazDrawShadow(canvas);
+    canvas.clipRect(0,0,p.bounds.width(),p.bounds.height());
+    p.decor.shirazDrawWithAlpha(canvas);
+   }finally{canvas.restoreToCount(save);}
+  }
+ }
  public static boolean shirazPointer(int action,float x,float y,int source,long time,int w,int h){MotionEvent event=MotionEvent.shirazObtain(action==MotionEvent.ACTION_DOWN?time:down,time,action,x,y,source);try{return shirazPointer(event,w,h);}finally{event.recycle();}}
  public static boolean shirazPointer(MotionEvent incoming,int w,int h){int action=incoming.getActionMasked();float x=incoming.getX(),y=incoming.getY();long time=incoming.getEventTime();
   if(action==MotionEvent.ACTION_DOWN){capture=null;pointer=false;down=time;PopupWindow[] candidates=snapshot();for(int i=candidates.length-1;i>=0;i--){PopupWindow p=candidates[i];if(!p.showing)continue;p.layout(w,h);if(!p.showing||!p.touchable)continue;boolean inside=p.bounds.contains((int)x,(int)y);if(inside){capture=p;pointer=true;if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT"))){System.err.println("SHIRAZ_POPUP_HIT inside focusable="+p.focusable+" touchModal="+p.touchModal+" bounds="+p.bounds.flattenToString());if("1".equals(System.getenv("SHIRAZ_DUMP_VIEWS"))){System.err.println("SHIRAZ_POPUP_TREE_BEGIN");shiraz.runtime.ViewDiagnostics.dump(p.decor,System.err);System.err.println("SHIRAZ_POPUP_TREE_END");}}break;}if("1".equals(System.getenv("SHIRAZ_TRACE_INPUT")))System.err.println("SHIRAZ_POPUP_OUTSIDE focusable="+p.focusable+" touchModal="+p.touchModal+" outsideTouchable="+p.outsideTouchable+" bounds="+p.bounds.flattenToString());if(p.outsideTouchable||(p.touchModal&&p.focusable))p.dismiss();if(p.touchModal&&p.focusable&&!(p.bounds.top>h/2&&y<p.bounds.top)){pointer=true;break;}}}
   boolean consumed=pointer;try{if(capture!=null&&capture.showing)capture.send(incoming);}finally{if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){capture=null;pointer=false;}}return consumed;
  }
- public static boolean shirazKey(KeyEvent event){int code=event.getKeyCode();boolean owned=keys.containsKey(code);if(!owned&&(event.getAction()==KeyEvent.ACTION_UP||event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()>0))return false;PopupWindow p=owned?keys.get(code):focusWindow();if(event.getAction()==KeyEvent.ACTION_DOWN&&!owned&&p!=null){if(keys.size()>=256)throw new IllegalStateException("Popup key limit");keys.put(code,p);}if(event.getAction()==KeyEvent.ACTION_UP)keys.remove(code);if(p==null)return owned;if(!p.showing||p!=focusWindow())return true;if(code==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())p.dismiss();return true;}p.decor.dispatchKeyEvent(event);return true;}
+ public static boolean shirazKey(KeyEvent event){int code=event.getKeyCode();boolean owned=keys.containsKey(code);if(!owned&&(event.getAction()==KeyEvent.ACTION_UP||event.getAction()==KeyEvent.ACTION_DOWN&&event.getRepeatCount()>0))return false;PopupWindow p=owned?keys.get(code):focusWindow();if(event.getAction()==KeyEvent.ACTION_DOWN&&!owned&&p!=null){if(keys.size()>=256)throw new IllegalStateException("Popup key limit");keys.put(code,p);}if(event.getAction()==KeyEvent.ACTION_UP)keys.remove(code);if(p==null)return owned;if(!p.showing||p!=focusWindow())return true;if(code==KeyEvent.KEYCODE_BACK){if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()){if(p.backAction!=null)p.backAction.run();else p.dismiss();}return true;}p.decor.dispatchKeyEvent(event);return true;}
  public static void shirazWindowState(boolean focused,boolean visible,boolean touch){touchMode=touch;PopupWindow selected=focusWindow();for(PopupWindow p:snapshot())if(p.showing){p.decor.shirazSetTouchMode(touch);p.decor.shirazSetWindowVisibility(visible?View.VISIBLE:View.GONE);p.decor.shirazSetWindowFocus(focused&&p==selected);}}
  public static void shirazConfigurationChanged(android.content.res.Configuration configuration){DialogOverlay.requireMain();for(PopupWindow p:snapshot())if(p.showing){p.decor.dispatchConfigurationChanged(configuration);p.decor.requestLayout();}}
  public static void shirazClear(){DialogOverlay.requireMain();if(clearing)return;clearing=true;Throwable failure=null;try{for(PopupWindow p:snapshot())try{p.dismiss();}catch(RuntimeException|Error error){if(failure==null)failure=error;}}finally{capture=null;pointer=false;keys.clear();clearing=false;}if(failure instanceof Error)throw (Error)failure;if(failure!=null)throw (RuntimeException)failure;}

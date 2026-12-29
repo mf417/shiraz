@@ -14,6 +14,9 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.Choreographer;
 import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.SubMenu;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -152,6 +155,64 @@ public final class M2cMenuModalAnimationSmoke {
             menu.dismiss();
             root.shirazDetachTree();
             frame.recycle();
+        }
+    }
+
+    private static void tapFirstRow() {
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            check(PopupWindow.shirazPointer(action, 245, 60, 0x1002,
+                    SystemClock.uptimeMillis(), 300, 300), "Menu owns touch");
+        }
+        Looper.myLooper().shirazDispatchDue(100);
+    }
+
+    private static void testSubMenuNavigation(Context context) {
+        View anchor = new View(context);
+        anchor.shirazAttachTree(ViewTreeObserver.shirazCreateWindowObserver());
+        anchor.layout(250, 10, 290, 40);
+        PopupMenu popup = new PopupMenu(context, anchor, Gravity.END);
+        SubMenu tools = popup.getMenu().addSubMenu("Tools");
+        popup.getMenu().add("Settings");
+        final int[] selections = {0};
+        final int[] dismissals = {0};
+        // Default IDs are all zero, including the parent.
+        tools.add("Find in page").setOnMenuItemClickListener(new android.view.MenuItem.OnMenuItemClickListener() {
+            public boolean onMenuItemClick(android.view.MenuItem item) {
+                selections[0]++;
+                return true;
+            }
+        });
+        popup.setOnDismissListener(new PopupMenu.OnDismissListener() {
+            public void onDismiss(PopupMenu menu) { dismissals[0]++; }
+        });
+        Bitmap b = Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888);
+        try {
+            popup.show();
+            for (int i = 0; i < 4; i++) {
+                renderPopups(b, 300, 300);
+                Choreographer ch = Choreographer.getInstance();
+                long start = SystemClock.uptimeMillis() * 1_000_000L;
+                ch.shirazDoFrame(start, null);
+                ch.shirazDoFrame(start + 210_000_000L, null);
+                renderPopups(b, 300, 300);
+                check(dismissals[0] == 0 && selections[0] == 0, "Level change dismissed menu");
+                check(b.getPixel(285, 45) == Color.WHITE, "Visible menu");
+                check((b.getPixel(285, 100) == Color.BLACK) == (i % 2 == 1), "Wrong menu level");
+                if (i == 1) {
+                    for (int action : new int[]{KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+                        check(PopupWindow.shirazKey(new KeyEvent(action, KeyEvent.KEYCODE_BACK)),
+                                "Back returns to parent");
+                    }
+                } else {
+                    tapFirstRow();
+                }
+            }
+            check(selections[0] == 1 && dismissals[0] == 1, "Leaf selects and dismisses once");
+            check(!PopupWindow.shirazFocusable(), "No lingering popup after selection");
+        } finally {
+            popup.dismiss();
+            anchor.shirazDetachTree();
+            b.recycle();
         }
     }
 
@@ -572,6 +633,7 @@ public final class M2cMenuModalAnimationSmoke {
             Context c = hostContext();
             Resources.shirazSetSystemDisplay(300, 300);
             testPopupMenuTopRightEntrance(c);
+            testSubMenuNavigation(c);
             testPopupAboveAnchorUpdateDismissAndOptOut(c);
             testMaterialThemeListPopupAndPopupMenuStyle("Theme.Material.Light");
             testMaterialThemeListPopupAndPopupMenuStyle("Theme.Material");

@@ -11,8 +11,8 @@ import android.view.View;
 import shiraz.runtime.HostContextMenu;
 
 /**
- * PopupMenu shown as a PopupWindow list under its anchor. Top-level items
- * only: selecting an item with a submenu, icons and checkmarks are not drawn.
+ * PopupMenu shown as a PopupWindow list under its anchor. Nested menus replace the
+ * current list at the same anchor. Back returns one level at a time.
  */
 public class PopupMenu {
     public interface OnMenuItemClickListener {boolean onMenuItemClick(MenuItem item);}
@@ -42,23 +42,44 @@ public class PopupMenu {
     public void setGravity(int value){gravity=value;}
     public void show(){
         dismiss();
+        showLevel(menu,null);
+    }
+    private void showLevel(final Menu level,final Runnable back){
+        if(popup!=null){
+            // Navigating the stack is not a dismissal of the whole menu.
+            popup.setOnDismissListener(null);
+            popup.dismiss();
+        }
         LinearLayout list=new LinearLayout(context);list.setOrientation(LinearLayout.VERTICAL);
         float density=context.getResources().getDisplayMetrics().density;int pad=(int)(16*density),height=(int)(48*density);
-        for(int i=0;i<menu.size();i++){
-            final MenuItem item=menu.getItem(i);if(!item.isVisible())continue;
+        for(int i=0;i<level.size();i++){
+            final MenuItem item=level.getItem(i);if(!item.isVisible())continue;
             TextView row=new TextView(context);row.setText(item.getTitle());row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(pad,0,pad,0);
             row.setTextSize(16);row.setTextColor(item.isEnabled()?0xde000000:0x61000000);row.setMinimumHeight(height);row.setEnabled(item.isEnabled());
-            row.setOnClickListener(new View.OnClickListener(){public void onClick(View v){dismiss();select(item);}});
+            if(item.hasSubMenu())row.setText(item.getTitle()+"  ›");
+            row.setOnClickListener(new View.OnClickListener(){
+                public void onClick(View v){
+                    if(!item.isEnabled()||!item.isVisible())return;
+                    if(item.hasSubMenu()){
+                        if(item.getSubMenu().hasVisibleItems()){
+                            showLevel(item.getSubMenu(),new Runnable(){
+                                public void run(){showLevel(level,back);}
+                            });
+                        }
+                        return;
+                    }
+                    dismiss();
+                    menu.shirazPerformItem(item);
+                }
+            });
             list.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
         popup=new PopupWindow(list,(int)(200*density),-2,true);
+        popup.menuRows=true;
+        popup.backAction=back;
         popup.setBackgroundDrawable(new ColorDrawable(0xffffffff));popup.setOutsideTouchable(true);
         popup.setOnDismissListener(new PopupWindow.OnDismissListener(){public void onDismiss(){popup=null;if(dismissListener!=null)dismissListener.onDismiss(PopupMenu.this);}});
         popup.showAsDropDown(anchor,0,0,gravity==Gravity.NO_GRAVITY?Gravity.START:gravity);
-    }
-    private void select(MenuItem item){
-        if(item.getItemId()!=0&&menu.findItem(item.getItemId())==item){menu.performIdentifierAction(item.getItemId(),0);return;}
-        if(listener!=null)listener.onMenuItemClick(item);
     }
     public void dismiss(){if(popup!=null)popup.dismiss();}
 }

@@ -19,6 +19,12 @@ public final class HostContextMenu extends MenuModel implements ContextMenu {
  public void clearHeader(){clearHeaderData();}
  public CharSequence shirazHeaderTitle(){return headerTitle;}public Drawable shirazHeaderIcon(){return headerIcon;}public View shirazHeaderView(){return headerView;}
  public boolean shirazIsClosed(){return closed;}
+ // Popup rows may share the default ID of zero. Dispatch the exact item.
+ public boolean shirazPerformItem(MenuItem value){
+  if(!(value instanceof Item))return false;
+  Item item=(Item)value;
+  return item.owner.budget==budget&&item.owner.items.contains(item)&&performItem(item,0);
+ }
  public void shirazSetSelectionListener(MenuItem.OnMenuItemClickListener listener){selection=listener;}
  public void shirazSetCurrentInfo(ContextMenu.ContextMenuInfo info){currentInfo=info;}
 }
@@ -48,7 +54,8 @@ class MenuModel implements Menu {
  public boolean isShortcutKey(int key,KeyEvent event){throw new UnsupportedOperationException("Menu keyboard shortcuts are not implemented");}
  public void setQwertyMode(boolean value){throw new UnsupportedOperationException("Menu keyboard shortcuts are not implemented");}
  private boolean dispatch(Item item){if(selection!=null&&selection.onMenuItemClick(item))return true;return parent!=null&&parent.dispatch(item);}
- public boolean performIdentifierAction(int id,int flags){if((flags&~3)!=0)throw new IllegalArgumentException("Menu action flags");Item item=(Item)findItem(id);if(item==null||!item.enabled)return false;
+ public boolean performIdentifierAction(int id,int flags){if((flags&~3)!=0)throw new IllegalArgumentException("Menu action flags");return performItem((Item)findItem(id),flags);}
+ boolean performItem(Item item,int flags){if(item==null||!item.enabled)return false;
   boolean handled=item.listener!=null&&item.listener.onMenuItemClick(item);if(!handled)handled=item.owner.dispatch(item);
   if(!handled&&item.intent!=null)throw new UnsupportedOperationException("Menu activity intent dispatch is not implemented");
   if(item.submenu!=null)throw new UnsupportedOperationException("Submenu presentation is not implemented");

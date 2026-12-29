@@ -4,6 +4,34 @@ import android.graphics.*;
 import shiraz.runtime.*;
 public final class GpuCanvasSmoke {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void menuFade(android.content.Context ctx){
+  android.view.View anchor=new android.view.View(ctx);
+  android.view.ViewTreeObserver observer=android.view.ViewTreeObserver.shirazCreateWindowObserver();
+  observer.shirazUpdateRenderer();
+  anchor.shirazAttachTree(observer);
+  anchor.layout(250,10,290,40);
+  android.widget.PopupMenu popup=new android.widget.PopupMenu(ctx,anchor,android.view.Gravity.END);
+  popup.getMenu().add("New tab");
+  popup.getMenu().add("Settings");
+  Bitmap b=Bitmap.createBitmap(300,300,Bitmap.Config.ARGB_8888);
+  try{
+   popup.show();
+   android.view.Choreographer ch=android.view.Choreographer.getInstance();
+   android.widget.PopupWindow.shirazRevision(300,300);
+   long start=android.os.SystemClock.uptimeMillis()*1000000L;
+   int previous=-1;
+   for(int ms:new int[]{0,32,80,210}){
+    ch.shirazDoFrame(start+ms*1000000L,null);
+    android.widget.PopupWindow.shirazRevision(300,300);
+    check(android.widget.PopupWindow.shirazPrepare(),"popup traversal");
+    b.shirazClearScreen(Color.BLACK);
+    android.widget.PopupWindow.shirazDraw(Canvas.shirazScreen(b));
+    int value=Color.red(b.getPixel(285,45));
+    check(value>previous&&(ms!=0||value==0)&&(ms!=210||value==255),"menu fade at "+ms+" ms: "+value);
+    previous=value;
+   }
+  }finally{popup.dismiss();anchor.shirazDetachTree();b.recycle();}
+ }
  static void hardwareSurface(){
   final android.view.Surface surface=new android.view.Surface();
   surface.shirazConfigure(16,12,PixelFormat.RGBA_8888);
@@ -311,6 +339,9 @@ public final class GpuCanvasSmoke {
  }
  public static void main(String[] args){
   android.os.Looper.prepareMainLooper();
+  java.io.File framework=new java.io.File("build/framework-res/framework-res.apk");
+  if(System.getProperty("shiraz.frameworkResources")==null&&framework.isFile())
+   System.setProperty("shiraz.frameworkResources",framework.getAbsolutePath());
   final Bitmap[] retained=new Bitmap[2];
   try(final NativeSurface surface=new NativeSurface(160,120)){
    surface.presentDispatched(4,new NativeSurface.ResizeCallback(){
@@ -459,6 +490,7 @@ public final class GpuCanvasSmoke {
        check(shadowBmp.getPixel(100,124)==Color.WHITE,"Empty and zero-alpha outlines draw nothing");
 
        android.content.Context ctx=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}public android.content.res.Resources.Theme getTheme(){return getResources().newTheme();}};
+       if(frame==0&&System.getProperty("shiraz.frameworkResources")!=null)menuFade(ctx);
        android.view.View card=new android.view.View(ctx);
        check(!card.isHardwareAccelerated(),"detached view");
        android.view.ViewTreeObserver observer=android.view.ViewTreeObserver.shirazCreateWindowObserver();
