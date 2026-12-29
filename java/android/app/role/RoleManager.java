@@ -38,7 +38,19 @@ public final class RoleManager {
 
     private final Set<String> mHeldRoles = new HashSet<String>();
 
+    private final boolean rolesAvailable;
+
     public RoleManager() {
+        this(true);
+    }
+
+    private RoleManager(boolean rolesAvailable) {
+        this.rolesAvailable = rolesAvailable;
+    }
+
+    /** The host runtime does not assign Android system roles. */
+    public static RoleManager shirazForHost() {
+        return new RoleManager(false);
     }
 
     public Intent createRequestRoleIntent(String roleName) {
@@ -54,7 +66,7 @@ public final class RoleManager {
         if (roleName == null || roleName.isEmpty()) {
             throw new IllegalArgumentException("roleName cannot be null or empty");
         }
-        return KNOWN_ROLES.contains(roleName);
+        return rolesAvailable && KNOWN_ROLES.contains(roleName);
     }
 
     public synchronized boolean isRoleHeld(String roleName) {

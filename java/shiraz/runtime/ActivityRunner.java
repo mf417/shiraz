@@ -55,7 +55,7 @@ public final class ActivityRunner {
         private android.app.NotificationManager notifications;
         private android.content.pm.ShortcutManager shortcuts;
         private android.hardware.camera2.CameraManager cameraManager;
-        private static final java.util.Set<String> ABSENT_SERVICES = new java.util.HashSet<String>(java.util.Arrays.asList("phone", "wifip2p", "bluetooth", "vibrator", "vibrator_manager", "usb", "nfc", "keyguard", "power", "batterymanager", "storage", "uimode", "media_session", "media_router", "mediaprojection", "launcherapps", "restrictions", "servicediscovery", "wallpaper", "search", "textservices", "textclassification", "captioning", "input", "usagestats", "role", "print", "dropbox", "consumer_ir", "tv_input", "locale", PERSISTENT_DATA_BLOCK_SERVICE));
+        private static final java.util.Set<String> ABSENT_SERVICES = new java.util.HashSet<String>(java.util.Arrays.asList("phone", "wifip2p", "bluetooth", "vibrator", "vibrator_manager", "usb", "nfc", "keyguard", "power", "batterymanager", "storage", "uimode", "media_session", "media_router", "mediaprojection", "launcherapps", "restrictions", "servicediscovery", "wallpaper", "search", "textservices", "textclassification", "captioning", "input", "usagestats", "print", "dropbox", "consumer_ir", "tv_input", "locale", PERSISTENT_DATA_BLOCK_SERVICE));
         private HostBroadcasts broadcasts;
         final HostServices services;
         private final ActivityLaunchQueue launches;
@@ -126,6 +126,7 @@ public final class ActivityRunner {
         private android.telephony.SubscriptionManager subscriptions;
         private android.app.AppOpsManager appOps;
         private android.hardware.biometrics.BiometricManager biometric;
+        private android.app.role.RoleManager roles;
         private android.app.KeyguardManager keyguard;
         private android.app.admin.DevicePolicyManager devicePolicy;
         @Override public synchronized Object getSystemService(String service) {
@@ -144,6 +145,10 @@ public final class ActivityRunner {
             if(POWER_SERVICE.equals(service)){if(power==null)power=android.os.PowerManager.shirazForContext(this);return power;}
             if(RESTRICTIONS_SERVICE.equals(service))return new android.content.RestrictionsManager();
             if(DEVICE_POLICY_SERVICE.equals(service)){if(devicePolicy==null)devicePolicy=new android.app.admin.DevicePolicyManager();return devicePolicy;}
+            if (ROLE_SERVICE.equals(service)) {
+                if (roles == null) roles = android.app.role.RoleManager.shirazForHost();
+                return roles;
+            }
             if (BIOMETRIC_SERVICE.equals(service)) {
                 if (biometric == null) biometric = new android.hardware.biometrics.BiometricManager();
                 return biometric;
