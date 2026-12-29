@@ -543,6 +543,31 @@ fn opengl_2d_gpu_renders_shapes_gradients_paths_clips_colorfilters_and_textures(
         1,
         "rrect over textures (order)",
     );
+    // A full-size popup with opacity must composite once over both the
+    // previously batched icon and the black page, including at the edges.
+    unsafe {
+        gl.draw_texture_rect(
+            Some(fbo),
+            w,
+            h,
+            true,
+            texs[2].tex,
+            [0.0, 0.0, w as f32, h as f32],
+            [0.0, 0.0, 1.0, 1.0],
+            &Matrix::IDENTITY,
+            false,
+            false,
+            0.5,
+            GlColorFilter::None,
+            BlendMode::SrcOver,
+            false,
+            None,
+            false,
+        );
+    }
+    let buf = unsafe { gl.read_target_rgba(&mut target) };
+    approx_px(px(&buf, w, 8, 12), [127, 0, 128, 255], 1, "popup over icon");
+    approx_px(px(&buf, w, 127, 127), [0, 0, 128, 255], 1, "popup edge");
     for t in texs {
         unsafe { gl.destroy_target(t) };
     }

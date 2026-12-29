@@ -45,18 +45,32 @@ public class PopupMenu {
         showLevel(menu,null);
     }
     private void showLevel(final Menu level,final Runnable back){
-        if(popup!=null){
-            // Navigating the stack is not a dismissal of the whole menu.
-            popup.setOnDismissListener(null);
-            popup.dismiss();
-        }
-        LinearLayout list=new LinearLayout(context);list.setOrientation(LinearLayout.VERTICAL);
+        // A level change keeps the window, observer and visible row slots.
+        // Rebind from the live menu so edits made while inside a child survive Back.
+        LinearLayout list=popup==null?new LinearLayout(context):(LinearLayout)popup.getContentView();
+        if(popup==null)list.setOrientation(LinearLayout.VERTICAL);
+        int visible=0;
         float density=context.getResources().getDisplayMetrics().density;int pad=(int)(16*density),height=(int)(48*density);
         for(int i=0;i<level.size();i++){
             final MenuItem item=level.getItem(i);if(!item.isVisible())continue;
-            TextView row=new TextView(context);row.setText(item.getTitle());row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(pad,0,pad,0);
-            row.setTextSize(16);row.setTextColor(item.isEnabled()?0xde000000:0x61000000);row.setMinimumHeight(height);row.setEnabled(item.isEnabled());
-            if(item.hasSubMenu())row.setText(item.getTitle()+"  ›");
+            TextView row;
+            if(visible<list.getChildCount()){
+                row=(TextView)list.getChildAt(visible);
+                row.clearFocus();
+                row.setPressed(false);
+                row.setVisibility(View.VISIBLE);
+            }else{
+                row=new TextView(context);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setTextSize(16);
+                list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            }
+            visible++;
+            row.setPadding(pad,0,pad,0);
+            row.setMinimumHeight(height);
+            row.setText(item.hasSubMenu()?item.getTitle()+"  ›":item.getTitle());
+            row.setTextColor(item.isEnabled()?0xde000000:0x61000000);
+            row.setEnabled(item.isEnabled());
             row.setOnClickListener(new View.OnClickListener(){
                 public void onClick(View v){
                     if(!item.isEnabled()||!item.isVisible())return;
@@ -72,7 +86,16 @@ public class PopupMenu {
                     menu.shirazPerformItem(item);
                 }
             });
-            list.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        }
+        for(int i=visible;i<list.getChildCount();i++){
+            View unused=list.getChildAt(i);
+            unused.setOnClickListener(null);
+            unused.setVisibility(View.GONE);
+        }
+        if(popup!=null){
+            popup.backAction=back;
+            popup.changeMenuLevel((int)(200*density),gravity==Gravity.NO_GRAVITY?Gravity.START:gravity);
+            return;
         }
         popup=new PopupWindow(list,(int)(200*density),-2,true);
         popup.menuRows=true;

@@ -334,6 +334,28 @@ void main() {
 }
 "#;
 
+// Pages, popup snapshots and the final screen copy use premultiplied RGBA.
+// Keep the common fragment path to one sample and a uniform opacity multiply.
+const BLIT_FRAG_GLES: &str = r#"#version 100
+precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform float u_alpha;
+void main() {
+    gl_FragColor = texture2D(u_tex, v_uv) * u_alpha;
+}
+"#;
+
+const BLIT_FRAG_GL33: &str = r#"#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_tex;
+uniform float u_alpha;
+out vec4 frag_color;
+void main() {
+    frag_color = texture(u_tex, v_uv) * u_alpha;
+}
+"#;
+
 const TEX_FRAG_GLES: &str = r#"#version 100
 precision mediump float;
 varying vec2 v_uv;
@@ -724,6 +746,8 @@ pub struct OpenGL2DRenderer {
     geom_u: GeomUniforms,
     tex_prog: glow::NativeProgram,
     tex_u: TexUniforms,
+    blit_prog: glow::NativeProgram,
+    blit_u: TexUniforms,
     vao: Option<glow::NativeVertexArray>,
     quad_vbo: glow::NativeBuffer,
     mesh_vbo: glow::NativeBuffer,
@@ -875,7 +899,9 @@ impl OpenGL2DRenderer {
             }
         };
 
-        let tex_u = unsafe {
+        let blit_frag = if is_es { BLIT_FRAG_GLES } else { BLIT_FRAG_GL33 };
+        let blit_prog = unsafe { compile_program(&gl, tv, blit_frag, is_es, &["a_pos"])? };
+        let uniforms = |tex_prog| unsafe {
             TexUniforms {
                 matrix: gl.get_uniform_location(tex_prog, "u_matrix"),
                 viewport: gl.get_uniform_location(tex_prog, "u_viewport"),
@@ -891,6 +917,8 @@ impl OpenGL2DRenderer {
             }
         };
 
+        let tex_u = uniforms(tex_prog);
+        let blit_u = uniforms(blit_prog);
         let vao = if !is_es {
             unsafe { gl.create_vertex_array().ok() }
         } else {
@@ -953,6 +981,8 @@ impl OpenGL2DRenderer {
             geom_u,
             tex_prog,
             tex_u,
+            blit_prog,
+            blit_u,
             vao,
             quad_vbo,
             mesh_vbo,
@@ -2051,7 +2081,12 @@ impl OpenGL2DRenderer {
             apply_clip_stencil(&self.gl, stencil_clip_active);
             apply_blend_mode(&self.gl, blend_mode);
 
-            self.gl.use_program(Some(self.tex_prog));
+            let (program, u) = if !force_opaque && !swap_rb && color_filter == GlColorFilter::None {
+                (self.blit_prog, &self.blit_u)
+            } else {
+                (self.tex_prog, &self.tex_u)
+            };
+            self.gl.use_program(Some(program));
             self.gl.active_texture(glow::TEXTURE0);
             self.gl.bind_texture(glow::TEXTURE_2D, Some(tex));
             let filter = if nearest {
@@ -2065,41 +2100,41 @@ impl OpenGL2DRenderer {
                 .tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, filter);
 
             self.gl
-                .uniform_matrix_3_f32_slice(self.tex_u.matrix.as_ref(), false, &col_major);
+                .uniform_matrix_3_f32_slice(u.matrix.as_ref(), false, &col_major);
             self.gl.uniform_2_f32(
-                self.tex_u.viewport.as_ref(),
+                u.viewport.as_ref(),
                 target_w as f32,
                 target_h as f32,
             );
             self.gl.uniform_1_f32(
-                self.tex_u.top_down.as_ref(),
+                u.top_down.as_ref(),
                 if target_is_top_down { 1.0 } else { 0.0 },
             );
             self.gl.uniform_4_f32(
-                self.tex_u.dst_rect.as_ref(),
+                u.dst_rect.as_ref(),
                 dst_rect[0],
                 dst_rect[1],
                 dst_rect[2],
                 dst_rect[3],
             );
             self.gl.uniform_4_f32(
-                self.tex_u.uv_rect.as_ref(),
+                u.uv_rect.as_ref(),
                 uv_rect[0],
                 uv_rect[1],
                 uv_rect[2],
                 uv_rect[3],
             );
-            self.gl.uniform_1_i32(self.tex_u.tex.as_ref(), 0);
+            self.gl.uniform_1_i32(u.tex.as_ref(), 0);
             self.gl.uniform_1_f32(
-                self.tex_u.force_opaque.as_ref(),
+                u.force_opaque.as_ref(),
                 if force_opaque { 1.0 } else { 0.0 },
             );
             self.gl
-                .uniform_1_f32(self.tex_u.swap_rb.as_ref(), if swap_rb { 1.0 } else { 0.0 });
-            self.gl.uniform_1_f32(self.tex_u.alpha.as_ref(), alpha);
-            self.gl.uniform_1_i32(self.tex_u.cf_mode.as_ref(), cf_mode);
+                .uniform_1_f32(u.swap_rb.as_ref(), if swap_rb { 1.0 } else { 0.0 });
+            self.gl.uniform_1_f32(u.alpha.as_ref(), alpha);
+            self.gl.uniform_1_i32(u.cf_mode.as_ref(), cf_mode);
             self.gl.uniform_4_f32(
-                self.tex_u.cf_color.as_ref(),
+                u.cf_color.as_ref(),
                 cf_c[0],
                 cf_c[1],
                 cf_c[2],
@@ -2151,6 +2186,7 @@ impl OpenGL2DRenderer {
             }
             self.gl.delete_program(self.geom_prog);
             self.gl.delete_program(self.tex_prog);
+            self.gl.delete_program(self.blit_prog);
         }
     }
 
@@ -3642,7 +3678,11 @@ impl OpenGL2DRenderer {
         }
         // Large quads are fill-rate/bandwidth bound: the plain single-texture shader is cheaper
         // than the 8-way sampler-select batch shader, and there is nothing to batch anyway.
-        if (bb[2] - bb[0]) * (bb[3] - bb[1]) > 262_144.0 {
+        // Include large overlays on compact displays, where even a full
+        // screen may be smaller than the fixed bandwidth threshold.
+        let area = (bb[2] - bb[0]) * (bb[3] - bb[1]);
+        let overlay = (w as f32 * h as f32 * 0.125).max(16_384.0);
+        if area > 262_144.0 || (mode == 0 && area >= overlay) {
             return false;
         }
         let mut qi = unsafe { self.batch_prepare(key, bb) };

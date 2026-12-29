@@ -49,6 +49,7 @@ commands = [
         [
             'java',
             '-Xcheck:jni',
+            '-Dshiraz.frameworkResources=' + str(ROOT / 'build/framework-res/framework-res.apk'),
             '-Djava.library.path=' + str(ROOT / 'build'),
             '-cp',
             str(classes) + ':' + classpath,
@@ -82,6 +83,7 @@ commands.append(
             '-Xint',
             '-Xnoimage-dex2oat',
             '-Xcompiler:' + str(HOST / 'bin/dex2oat'),
+            '-Dshiraz.frameworkResources=' + str(ROOT / 'build/framework-res/framework-res.apk'),
             '-Djava.library.path=' + str(ROOT / 'build'),
             '-cp',
             str(ROOT / 'build/shiraz-framework.jar') + ':' + str(jar),

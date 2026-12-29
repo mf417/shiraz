@@ -91,8 +91,15 @@ public class PopupWindow {
   }
   return true;
  }
+ void changeMenuLevel(int newWidth,int newGravity){
+  stopEntrance();
+  setWidth(newWidth);
+  gravity=newGravity;
+  entrancePending=shouldAnimateEntrance();
+  decor.invalidate();
+  update();
+ }
  private void stopEntrance(){
-  releaseMenuImage();
   android.animation.ValueAnimator animator=entranceAnimator;
   entranceAnimator=null;entrancePending=false;
   entranceAlpha=1f;entranceScaleX=1f;entranceScaleY=1f;entranceTransY=0f;
@@ -156,7 +163,7 @@ public class PopupWindow {
   stopEntrance();anchor=v;xOffset=x;yOffset=y;gravity=g;dropdown=drop;decor=new FrameLayout(content.getContext());decor.setBackground(background);decor.setElevation(elevation);decor.addView(content,new FrameLayout.LayoutParams(-1,-1));observer=ViewTreeObserver.shirazCreateWindowObserver();decor.shirazAttachTree(observer);decor.shirazSetTouchMode(touchMode);anchor.addOnAttachStateChangeListener(attachment);showing=true;entrancePending=shouldAnimateEntrance();windows.add(this);revision++;
  }
  public void dismiss(){
-  DialogOverlay.requireMain();if(!showing)return;stopEntrance();showing=false;windows.remove(this);revision++;anchor.removeOnAttachStateChangeListener(attachment);
+  DialogOverlay.requireMain();if(!showing)return;stopEntrance();releaseMenuImage();showing=false;windows.remove(this);revision++;anchor.removeOnAttachStateChangeListener(attachment);
   try{if(capture==this){capture=null;send(MotionEvent.ACTION_CANCEL,0,0,0x1002,android.os.SystemClock.uptimeMillis());}for(java.util.Map.Entry<Integer,PopupWindow> e:keys.entrySet())if(e.getValue()==this)e.setValue(null);}
   finally{try{decor.shirazSetWindowFocus(false);decor.shirazDetachTree();decor.removeView(content);observer.shirazKill();}finally{decor=null;observer=null;anchor=null;}}
   if(dismiss!=null)dismiss.onDismiss();
@@ -208,9 +215,9 @@ public class PopupWindow {
  private boolean drawMenuImage(Canvas canvas){
   int w=bounds.width(),h=bounds.height();
   if(!menuRows||!canvas.shirazIsGpuCanvas()||decor.getZ()!=0||w<=0||h<=0||(long)w*h>1024*1024)return false;
-  if(menuImage!=null&&(menuImage.getWidth()!=w||menuImage.getHeight()!=h||!menuImage.shirazCurrentGpuTarget()))releaseMenuImage();
-  // Composite the entire list as one texture. saveLayerAlpha would otherwise
-  // read each text image back to the CPU for every step of the fade.
+  if(menuImage!=null&&(menuImage.getWidth()!=w||menuImage.getHeight()<h||!menuImage.shirazCurrentGpuTarget()))releaseMenuImage();
+  // Keep the taller target when switching levels. Clear all of it before
+  // drawing so filtering at the new bottom edge never samples the old rows.
   if(menuImage==null||decor.shirazIsInvalidated()){
    if(menuImage==null){
     menuImage=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
@@ -221,7 +228,8 @@ public class PopupWindow {
   }
   if(menuPaint==null)menuPaint=new Paint(Paint.FILTER_BITMAP_FLAG);
   menuPaint.setAlpha(Math.round(entranceAlpha*255f));
-  canvas.drawBitmap(menuImage,0,0,menuPaint);
+  if(menuImage.getHeight()==h)canvas.drawBitmap(menuImage,0,0,menuPaint);
+  else canvas.drawBitmap(menuImage,new Rect(0,0,w,h),new android.graphics.RectF(0,0,w,h),menuPaint);
   return true;
  }
  public static void shirazDraw(Canvas canvas){

@@ -11,7 +11,7 @@ public final class GpuCanvasSmoke {
   anchor.shirazAttachTree(observer);
   anchor.layout(250,10,290,40);
   android.widget.PopupMenu popup=new android.widget.PopupMenu(ctx,anchor,android.view.Gravity.END);
-  popup.getMenu().add("New tab");
+  popup.getMenu().addSubMenu("Tools").add("New tab");
   popup.getMenu().add("Settings");
   Bitmap b=Bitmap.createBitmap(300,300,Bitmap.Config.ARGB_8888);
   try{
@@ -29,6 +29,27 @@ public final class GpuCanvasSmoke {
     int value=Color.red(b.getPixel(285,45));
     check(value>previous&&(ms!=0||value==0)&&(ms!=210||value==255),"menu fade at "+ms+" ms: "+value);
     previous=value;
+   }
+   for(int action:new int[]{0,1}){
+    check(android.widget.PopupWindow.shirazPointer(action,245,60,0x1002,
+        android.os.SystemClock.uptimeMillis(),300,300),"submenu tap");
+   }
+   android.os.Looper.myLooper().shirazDispatchDue(100);
+   for(int level=1;level<=2;level++){
+    android.widget.PopupWindow.shirazRevision(300,300);
+    start+=300000000L;
+    ch.shirazDoFrame(start,null);
+    ch.shirazDoFrame(start+210000000L,null);
+    android.widget.PopupWindow.shirazRevision(300,300);
+    check(android.widget.PopupWindow.shirazPrepare(),"submenu traversal");
+    b.shirazClearScreen(Color.BLACK);
+    android.widget.PopupWindow.shirazDraw(Canvas.shirazScreen(b));
+    check(b.getPixel(285,45)==Color.WHITE,"first menu row");
+    check(b.getPixel(285,100)==(level==1?Color.BLACK:Color.WHITE),"stale submenu bounds");
+    if(level==1)for(int action:new int[]{0,1}){
+     check(android.widget.PopupWindow.shirazKey(new android.view.KeyEvent(action,
+         android.view.KeyEvent.KEYCODE_BACK)),"submenu back");
+    }
    }
   }finally{popup.dismiss();anchor.shirazDetachTree();b.recycle();}
  }
