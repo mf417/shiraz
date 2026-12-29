@@ -130,7 +130,7 @@ public class Surface implements android.os.Parcelable {
  public synchronized Canvas lockHardwareCanvas(){
   if(proxy)return target().lockHardwareCanvas();
   awaitProducer(false);
-  if(width>4096||height>4096)throw new OutOfResourcesException("Surface exceeds recording dimensions");
+  dimensions(width,height);
   android.graphics.RenderNode node=new android.graphics.RenderNode("Surface");
   node.setPosition(0,0,width,height);
   Canvas canvas=node.beginRecording();

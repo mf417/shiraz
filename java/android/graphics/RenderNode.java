@@ -58,8 +58,11 @@ public final class RenderNode {
         if (width < 0 || height < 0) {
             throw new IllegalArgumentException("Recording dimensions must be non-negative");
         }
-        int bw = Math.max(1, Math.min(4096, width));
-        int bh = Math.max(1, Math.min(4096, height));
+        // Tall scrolling surfaces can exceed 4096 on one axis. Preserve
+        // their full clip within the existing 16-megapixel backing limit.
+        boolean fits = width <= 8192 && height <= 8192 && (long) width * height <= 16L * 1024 * 1024;
+        int bw = Math.max(1, fits ? width : Math.min(4096, width));
+        int bh = Math.max(1, fits ? height : Math.min(4096, height));
         activeCanvas = new RecordingCanvas(this, bw, bh, width, height);
         return activeCanvas;
     }

@@ -313,6 +313,8 @@ void main() {
 }
 "#;
 
+// A mediump UV can skip whole rows on a tall display. Match precision in
+// both stages while retaining support for GLES2 without fragment highp.
 const TEX_VERT_GLES: &str = r#"#version 100
 attribute vec2 a_pos;
 uniform mat3 u_matrix;
@@ -320,7 +322,11 @@ uniform vec2 u_viewport;
 uniform float u_top_down;
 uniform vec4 u_dst_rect;
 uniform vec4 u_uv_rect;
-varying vec2 v_uv;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
 void main() {
     vec2 local = mix(u_dst_rect.xy, u_dst_rect.zw, a_pos);
     vec3 dev = u_matrix * vec3(local, 1.0);
@@ -335,14 +341,22 @@ void main() {
 "#;
 
 // Pages, popup snapshots and the final screen copy use premultiplied RGBA.
-// Keep the common fragment path to one sample and a uniform opacity multiply.
+// Imported RGBX pages may have arbitrary alpha. Override it before fading
+// without sending the entire browser surface through the color filter shader.
 const BLIT_FRAG_GLES: &str = r#"#version 100
 precision mediump float;
-varying vec2 v_uv;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
 uniform sampler2D u_tex;
 uniform float u_alpha;
+uniform float u_force_opaque;
 void main() {
-    gl_FragColor = texture2D(u_tex, v_uv) * u_alpha;
+    vec4 c = texture2D(u_tex, v_uv);
+    c.a = max(c.a, u_force_opaque);
+    gl_FragColor = c * u_alpha;
 }
 "#;
 
@@ -350,15 +364,22 @@ const BLIT_FRAG_GL33: &str = r#"#version 330 core
 in vec2 v_uv;
 uniform sampler2D u_tex;
 uniform float u_alpha;
+uniform float u_force_opaque;
 out vec4 frag_color;
 void main() {
-    frag_color = texture(u_tex, v_uv) * u_alpha;
+    vec4 c = texture(u_tex, v_uv);
+    c.a = max(c.a, u_force_opaque);
+    frag_color = c * u_alpha;
 }
 "#;
 
 const TEX_FRAG_GLES: &str = r#"#version 100
 precision mediump float;
-varying vec2 v_uv;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
 uniform sampler2D u_tex;
 uniform float u_force_opaque;
 uniform float u_swap_rb;
@@ -555,7 +576,11 @@ attribute vec2 a_pos;
 attribute vec2 a_uv;
 attribute vec4 a_color;
 attribute float a_tex;
-varying vec2 v_uv;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
 varying vec4 v_color;
 varying float v_tex;
 void main() {
@@ -570,7 +595,11 @@ void main() {
 // here a per-vertex slot index selects the sampler).
 const BATCH_TEX_FRAG_GLES: &str = r#"#version 100
 precision mediump float;
-varying vec2 v_uv;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
 varying vec4 v_color;
 varying float v_tex;
 uniform sampler2D u_tex0;
@@ -2081,7 +2110,7 @@ impl OpenGL2DRenderer {
             apply_clip_stencil(&self.gl, stencil_clip_active);
             apply_blend_mode(&self.gl, blend_mode);
 
-            let (program, u) = if !force_opaque && !swap_rb && color_filter == GlColorFilter::None {
+            let (program, u) = if !swap_rb && color_filter == GlColorFilter::None {
                 (self.blit_prog, &self.blit_u)
             } else {
                 (self.tex_prog, &self.tex_u)

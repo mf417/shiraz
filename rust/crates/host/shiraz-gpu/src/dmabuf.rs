@@ -1090,9 +1090,14 @@ impl DmaBufConsumer {
                 };
                 if !sync.is_null() {
                     fence_fd = -1; // EGL owns fence_fd on success.
-                    unsafe {
-                        wait_sync(self.display, sync, 0);
-                        destroy_sync(self.display, sync);
+                    let queued = unsafe { wait_sync(self.display, sync, 0) };
+                    unsafe { destroy_sync(self.display, sync) };
+                    if queued == 0 {
+                        unsafe {
+                            self.log_fallback(window, "gpu-wait-failed");
+                            self.leave_context(saved);
+                        }
+                        return None;
                     }
                     if let Some(count) = self.api.count
                         && let Ok(cname) = CString::new("consumer_waits_gpu")
@@ -1103,20 +1108,15 @@ impl DmaBufConsumer {
                 }
             }
             if !waited_gpu && fence_fd >= 0 {
-                let mut pf = libc::pollfd {
-                    fd: fence_fd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                loop {
-                    let rc = unsafe { libc::poll(&mut pf, 1, 1000) };
-                    if rc >= 0
-                        || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR)
-                    {
-                        break;
-                    }
-                }
+                let ready = wait_for_producer_fence(fence_fd, 1000);
                 unsafe { libc::close(fence_fd) };
+                if !ready {
+                    unsafe {
+                        self.log_fallback(window, "cpu-wait-failed");
+                        self.leave_context(saved);
+                    }
+                    return None;
+                }
                 if let Some(count) = self.api.count
                     && let Ok(cname) = CString::new("consumer_waits_cpu")
                 {
@@ -1145,4 +1145,33 @@ impl DmaBufConsumer {
     pub unsafe fn finish_import(&self, saved: SavedEglContext) {
         unsafe { self.leave_context(saved) };
     }
+}
+
+// Sampling a producer buffer before its sync_file signals can expose an
+// incomplete frame. A timeout or a failed fence is not a successful wait.
+fn wait_for_producer_fence(fd: c_int, timeout_ms: c_int) -> bool {
+    let mut pf = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    loop {
+        let rc = unsafe { libc::poll(&mut pf, 1, timeout_ms) };
+        if rc < 0 && std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+            continue;
+        }
+        return rc == 1 && pf.revents == libc::POLLIN;
+    }
+}
+
+#[test]
+fn fence_must_signal_before_sampling() {
+    use std::io::Write;
+    use std::os::fd::AsRawFd;
+    let (reader, mut writer) = std::io::pipe().unwrap();
+    assert!(!wait_for_producer_fence(reader.as_raw_fd(), 0));
+    writer.write_all(&[1]).unwrap();
+    assert!(wait_for_producer_fence(reader.as_raw_fd(), 0));
+    drop(writer);
+    assert!(!wait_for_producer_fence(reader.as_raw_fd(), 0));
 }

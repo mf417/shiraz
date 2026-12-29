@@ -91,6 +91,20 @@ public final class GpuCanvasSmoke {
    surface.unlockCanvasAndPost(cpu);
    surface.shirazDraw(new Canvas(screen),16,12);
    check(screen.getPixel(0,0)==Color.GREEN,"hardware to CPU handoff");
+   // Scroll to the bottom of a two-screen page taller than 4096 pixels.
+   surface.shirazConfigure(32,4800,PixelFormat.RGBX_8888);
+   Canvas tall=surface.lockHardwareCanvas();
+   tall.drawColor(Color.WHITE);
+   Paint rule=new Paint();
+   rule.setColor(Color.BLUE);
+   tall.drawRect(0,4792,32,4800,rule);
+   surface.unlockCanvasAndPost(tall);
+   screen.shirazClearScreen(Color.BLACK);
+   Canvas viewport=Canvas.shirazScreen(screen);
+   viewport.translate(0,-4776);
+   surface.shirazDraw(viewport,32,4800);
+   check(screen.getPixel(8,15)==Color.WHITE&&screen.getPixel(8,16)==Color.BLUE
+       &&screen.getPixel(8,23)==Color.BLUE,"bottom of tall hardware page");
   }finally{surface.release();screen.recycle();}
  }
  static void colorModes() {

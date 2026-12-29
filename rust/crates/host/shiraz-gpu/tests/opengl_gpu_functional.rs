@@ -795,3 +795,58 @@ fn opengl_2d_cpu_stroke_mask_matches_mesh_stroke() {
         "CPU stroke mask differs from mesh stroke on {bad} pixels"
     );
 }
+
+#[test]
+fn tall_page_preserves_single_pixel_rows() {
+    let egl = HeadlessEgl::new().expect("Headless Mesa EGL unavailable");
+    let mut gl = unsafe { OpenGL2DRenderer::from_c_get_proc(egl.get_proc) }.expect("renderer");
+    // A row ramp exposes duplicated scanlines. The fourth channel is
+    // deliberately unused in the RGBX case, as on opaque browser windows.
+    let (w, h) = (128, 2400);
+    let mut screen = unsafe { gl.create_target(w, h, true) }.expect("screen");
+    let page = unsafe { gl.create_target(w, h, false) }.expect("page");
+    let pixels: Vec<u8> = (0..w * h)
+        .flat_map(|i| [(i / w) as u8, (i % w) as u8, 0, 37])
+        .collect();
+    unsafe { gl.upload_target_rgba(&page, &pixels) };
+    for (opaque, flip) in [(false, false), (true, true)] {
+        unsafe {
+            gl.clear(screen.fbo, w, h, 0);
+            gl.draw_texture_rect(
+                screen.fbo,
+                w,
+                h,
+                true,
+                page.tex,
+                [0., 0., w as f32, h as f32],
+                if flip {
+                    [0., 1., 1., 0.]
+                } else {
+                    [0., 0., 1., 1.]
+                },
+                &Matrix::IDENTITY,
+                opaque,
+                false,
+                1.,
+                GlColorFilter::None,
+                BlendMode::Src,
+                true,
+                None,
+                false,
+            );
+        }
+        let result = unsafe { gl.read_target_rgba(&mut screen) };
+        let errors = (0..h)
+            .filter(|&y| {
+                let row = if flip { h - 1 - y } else { y };
+                px(&result, w, 9, y) != [row as u8, 9, 0, if opaque { 255 } else { 37 }]
+            })
+            .count();
+        assert_eq!(errors, 0, "wrong page rows with force_opaque={opaque}");
+    }
+    unsafe {
+        gl.destroy_target(page);
+        gl.destroy_target(screen);
+        gl.shutdown();
+    }
+}
