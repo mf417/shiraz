@@ -78,6 +78,7 @@ public abstract class Context {
     public static final String DOWNLOAD_SERVICE="download";
     public static final String LAYOUT_INFLATER_SERVICE="layout_inflater";
     public static final String ACTIVITY_SERVICE = "activity", WINDOW_SERVICE = "window", SENSOR_SERVICE = "sensor", NOTIFICATION_SERVICE = "notification", DISPLAY_SERVICE = "display", POWER_SERVICE = "power", KEYGUARD_SERVICE = "keyguard";
+    public static final String BIOMETRIC_SERVICE = "biometric";
     public final <T> T getSystemService(Class<T> serviceClass) {
         if (serviceClass == null) throw new NullPointerException("serviceClass");
         String name = getSystemServiceName(serviceClass);
@@ -108,6 +109,7 @@ public abstract class Context {
         if (serviceClass == android.os.BatteryManager.class) return BATTERY_SERVICE;
         if (serviceClass == android.os.PowerManager.class) return POWER_SERVICE;
         if (serviceClass == android.app.KeyguardManager.class) return KEYGUARD_SERVICE;
+        if (serviceClass == android.hardware.biometrics.BiometricManager.class) return BIOMETRIC_SERVICE;
         if (serviceClass == android.app.ActivityManager.class) return ACTIVITY_SERVICE;
         if (serviceClass == android.location.LocationManager.class) return LOCATION_SERVICE;
         if (serviceClass == android.telephony.TelephonyManager.class) return TELEPHONY_SERVICE;
