@@ -125,6 +125,7 @@ public final class ActivityRunner {
         private android.os.BatteryManager battery;
         private android.telephony.SubscriptionManager subscriptions;
         private android.app.AppOpsManager appOps;
+        private android.hardware.biometrics.BiometricManager biometric;
         private android.app.KeyguardManager keyguard;
         private android.app.admin.DevicePolicyManager devicePolicy;
         @Override public synchronized Object getSystemService(String service) {
@@ -143,6 +144,10 @@ public final class ActivityRunner {
             if(POWER_SERVICE.equals(service)){if(power==null)power=android.os.PowerManager.shirazForContext(this);return power;}
             if(RESTRICTIONS_SERVICE.equals(service))return new android.content.RestrictionsManager();
             if(DEVICE_POLICY_SERVICE.equals(service)){if(devicePolicy==null)devicePolicy=new android.app.admin.DevicePolicyManager();return devicePolicy;}
+            if (BIOMETRIC_SERVICE.equals(service)) {
+                if (biometric == null) biometric = new android.hardware.biometrics.BiometricManager();
+                return biometric;
+            }
             if(KEYGUARD_SERVICE.equals(service)){if(keyguard==null)keyguard=new android.app.KeyguardManager();return keyguard;}
             if(NFC_SERVICE.equals(service))return new android.nfc.NfcManager(this);
             if(ACCOUNT_SERVICE.equals(service))return android.accounts.AccountManager.get(this);
