@@ -155,7 +155,17 @@ impl SurfaceState {
     }
 
     #[inline]
+    fn note_paint_blend(&self) {
+        // SrcOver cannot punch holes in an opaque page. Be conservative for
+        // other modes, even for a partial draw or a cached paint.
+        if self.paint.blend_mode() != BlendMode::SrcOver {
+            self.target.opaque.set(false);
+        }
+    }
+
+    #[inline]
     fn direct_gpu_fill(&self) -> Option<GlPaintFill> {
+        self.note_paint_blend();
         if self.paint_gpu_capable && self.layer_depth == 0 {
             self.gpu_fill.clone()
         } else {
@@ -394,6 +404,7 @@ struct PerfStats {
     gpu_rects: u32,
     gpu_paths: u32,
     gpu_images: u32,
+    opaque_images: u32,
     gpu_windows: u32,
     cpu_fallbacks: u32,
     raster_flushes: u32,
@@ -413,6 +424,7 @@ impl Default for PerfStats {
             gpu_rects: 0,
             gpu_paths: 0,
             gpu_images: 0,
+            opaque_images: 0,
             gpu_windows: 0,
             cpu_fallbacks: 0,
             raster_flushes: 0,
@@ -1069,7 +1081,7 @@ pub unsafe extern "C" fn gpu_present(
                 let jni_ms = JNI_NS.with(|c| c.replace(0)) as f64 / 1e6;
                 let jni_calls = JNI_CALLS.with(|c| c.replace(0));
                 eprintln!(
-                    "SHIRAZ_GPU_PERF jni_ms={jni_ms:.1} jni_calls={jni_calls} fps={fps:.1} presents={} avg_present_ms={avg_present_ms:.2} rect={} path={} img={} win={} clip={} layer={} cpu_fb={}({}) flush={} read={} create={}",
+                    "SHIRAZ_GPU_PERF jni_ms={jni_ms:.1} jni_calls={jni_calls} fps={fps:.1} presents={} avg_present_ms={avg_present_ms:.2} rect={} path={} img={} win={} clip={} layer={} cpu_fb={}({}) flush={} read={} create={} opaque_img={}",
                     p.presents,
                     p.gpu_rects,
                     p.gpu_paths,
@@ -1081,7 +1093,8 @@ pub unsafe extern "C" fn gpu_present(
                     p.last_fb_reason,
                     p.raster_flushes,
                     p.read_rgbas,
-                    p.creates
+                    p.creates,
+                    p.opaque_images
                 );
             }
             eng.perf = PerfStats::default();
@@ -1332,6 +1345,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_clear(
                 if let Some(gl_ref) = gl.as_ref() {
                     let fbo = unsafe { gl_ref.ensure_fbo(&mut s.target, false)? };
                     unsafe { gl_ref.clear(Some(fbo), s.width, s.height, color as u32) };
+                    s.target.opaque.set((color as u32) >> 24 == 255);
                 }
                 Ok(())
             })();
@@ -1359,10 +1373,10 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_copyInto(
             let mut gl = eng.gl.take();
             let res = (|| -> Result<(), String> {
                 let gl_ref = gl.as_mut().ok_or("No GL context")?;
-                let (src_tex, sw, sh) = {
+                let (src_tex, sw, sh, opaque) = {
                     let s = eng.surface_mut(src)?;
                     unsafe { s.flush_raster_overlay(gl_ref) };
-                    (s.target.tex, s.width, s.height)
+                    (s.target.tex, s.width, s.height, s.target.opaque.get())
                 };
                 let d = eng.surface_mut(dst)?;
                 d.written = true;
@@ -1392,6 +1406,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_copyInto(
                         false,
                     );
                 }
+                d.target.opaque.set(opaque);
                 Ok(())
             })();
             eng.gl = gl;
@@ -2059,6 +2074,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_image(
                 };
                 let can_direct = {
                     let dst = eng.surface_mut(h)?;
+                    dst.note_paint_blend();
                     dst.paint_gpu_capable && dst.layer_depth == 0
                 };
                 if can_direct {
@@ -2134,6 +2150,7 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_image(
                     }
                     dst.written = true;
                     eng.perf.gpu_images += 1;
+                    eng.perf.opaque_images += u32::from(blend == BlendMode::Src && src_opaque);
                     return Ok(());
                 }
                 let src_pixels = {
@@ -2185,6 +2202,19 @@ pub unsafe extern "C" fn Java_shiraz_runtime_NativeGpu_color(
                 {
                     unsafe { s.flush_raster_overlay(gl_ref) };
                     let scissor = s.current_scissor();
+                    // An unclipped, opaque drawColor replaces the whole target.
+                    // Clear directly so tiled GPUs can discard the previous contents.
+                    if color as u32 >> 24 == 255
+                        && scissor.is_none()
+                        && !s.stencil_clip_active
+                        && s.stencil_clips.is_empty()
+                    {
+                        let fbo = unsafe { gl_ref.ensure_fbo(&mut s.target, false)? };
+                        unsafe { gl_ref.clear(Some(fbo), s.width, s.height, color as u32) };
+                        s.target.opaque.set(true);
+                        s.written = true;
+                        return Ok(());
+                    }
                     let fill = GlPaintFill::Solid(Color4f::from(argb_to_color(color)));
                     let rect = Rect::new(0.0, 0.0, s.width as f32, s.height as f32);
                     let p = Paint::new();

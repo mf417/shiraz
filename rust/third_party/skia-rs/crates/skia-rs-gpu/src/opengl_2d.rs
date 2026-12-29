@@ -340,6 +340,30 @@ void main() {
 }
 "#;
 
+// A plain sample allows drivers to use their texture-copy fast path for
+// scrolling pages and the final full-screen draw.
+const COPY_FRAG_GLES: &str = r#"#version 100
+precision mediump float;
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+varying highp vec2 v_uv;
+#else
+varying mediump vec2 v_uv;
+#endif
+uniform sampler2D u_tex;
+void main() {
+    gl_FragColor = texture2D(u_tex, v_uv);
+}
+"#;
+
+const COPY_FRAG_GL33: &str = r#"#version 330 core
+in vec2 v_uv;
+uniform sampler2D u_tex;
+out vec4 frag_color;
+void main() {
+    frag_color = texture(u_tex, v_uv);
+}
+"#;
+
 // Pages, popup snapshots and the final screen copy use premultiplied RGBA.
 // Imported RGBX pages may have arbitrary alpha. Override it before fading
 // without sending the entire browser surface through the color filter shader.
@@ -777,6 +801,8 @@ pub struct OpenGL2DRenderer {
     tex_u: TexUniforms,
     blit_prog: glow::NativeProgram,
     blit_u: TexUniforms,
+    copy_prog: glow::NativeProgram,
+    copy_u: TexUniforms,
     vao: Option<glow::NativeVertexArray>,
     quad_vbo: glow::NativeBuffer,
     mesh_vbo: glow::NativeBuffer,
@@ -928,6 +954,8 @@ impl OpenGL2DRenderer {
             }
         };
 
+        let copy_frag = if is_es { COPY_FRAG_GLES } else { COPY_FRAG_GL33 };
+        let copy_prog = unsafe { compile_program(&gl, tv, copy_frag, is_es, &["a_pos"])? };
         let blit_frag = if is_es { BLIT_FRAG_GLES } else { BLIT_FRAG_GL33 };
         let blit_prog = unsafe { compile_program(&gl, tv, blit_frag, is_es, &["a_pos"])? };
         let uniforms = |tex_prog| unsafe {
@@ -948,6 +976,7 @@ impl OpenGL2DRenderer {
 
         let tex_u = uniforms(tex_prog);
         let blit_u = uniforms(blit_prog);
+        let copy_u = uniforms(copy_prog);
         let vao = if !is_es {
             unsafe { gl.create_vertex_array().ok() }
         } else {
@@ -1012,6 +1041,8 @@ impl OpenGL2DRenderer {
             tex_u,
             blit_prog,
             blit_u,
+            copy_prog,
+            copy_u,
             vao,
             quad_vbo,
             mesh_vbo,
@@ -2111,7 +2142,11 @@ impl OpenGL2DRenderer {
             apply_blend_mode(&self.gl, blend_mode);
 
             let (program, u) = if !swap_rb && color_filter == GlColorFilter::None {
-                (self.blit_prog, &self.blit_u)
+                if alpha == 1.0 && !force_opaque {
+                    (self.copy_prog, &self.copy_u)
+                } else {
+                    (self.blit_prog, &self.blit_u)
+                }
             } else {
                 (self.tex_prog, &self.tex_u)
             };
@@ -2216,6 +2251,7 @@ impl OpenGL2DRenderer {
             self.gl.delete_program(self.geom_prog);
             self.gl.delete_program(self.tex_prog);
             self.gl.delete_program(self.blit_prog);
+            self.gl.delete_program(self.copy_prog);
         }
     }
 

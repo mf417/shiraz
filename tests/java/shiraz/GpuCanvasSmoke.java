@@ -133,6 +133,25 @@ public final class GpuCanvasSmoke {
    check(surface.getPixel(12,2)==Color.GREEN && surface.getPixel(18,2)==Color.BLUE,"outline device clip");
    live.drawColor(0,BlendMode.CLEAR);
    check(surface.getPixel(23,17)==0 && surface.getPixel(3,3)==0,"hardware clear");
+
+   // Reuse an opaque page, then punch a transparent hole in it. The next
+   // composite must blend again, even when the previous draw skipped blending.
+   Bitmap screen=Bitmap.createBitmap(24,18,Bitmap.Config.ARGB_8888);
+   try {
+    surface.shirazClearScreen(Color.BLUE);
+    live=Canvas.shirazScreen(surface);
+    screen.shirazClearScreen(Color.RED);
+    Canvas.shirazScreen(screen).drawBitmap(surface,0,0,null);
+    check(screen.getPixel(4,4)==Color.BLUE,"opaque page");
+    int clip=live.save();
+    live.clipRect(2,2,10,12);
+    live.drawColor(Color.GREEN);
+    live.drawColor(0,BlendMode.CLEAR);
+    live.restoreToCount(clip);
+    screen.shirazClearScreen(Color.RED);
+    Canvas.shirazScreen(screen).drawBitmap(surface,0,0,null);
+    check(screen.getPixel(4,4)==Color.RED&&screen.getPixel(15,4)==Color.BLUE,"page opacity after clear");
+   } finally {screen.recycle();}
   } finally {root.discardDisplayList();surface.recycle();}
  }
  static void cachedText() {
