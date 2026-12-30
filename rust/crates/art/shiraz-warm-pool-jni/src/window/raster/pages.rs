@@ -18,7 +18,10 @@ impl Axis {
         // precision when choosing nearest-neighbor pixels.
         let end = (len as f32 * scale + origin) as f64;
         let origin = origin as f64;
-        (end > origin && end.is_finite() && origin.is_finite()).then(|| Self {
+        if !origin.is_finite() || !end.is_finite() || end <= origin {
+            return None;
+        }
+        Some(Self {
             origin,
             step: len as f64 / (end - origin),
             len,

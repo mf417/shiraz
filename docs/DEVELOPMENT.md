@@ -413,6 +413,10 @@ They leave the caller's streams open and limit each document to 16 MiB,
 accepts the persistable XML vocabulary and rejects DTDs. Raw Parcel bytes
 remain local to Shiraz. Use the XML stream methods for persistent storage.
 
+Use `make selector-smoke animated-selector-smoke` to test drawable pixels,
+state changes, interrupted fades and animation callbacks on OpenJDK and ART.
+Both checks also run as part of `make check`.
+
 On Linux, prepare standalone ART and run `make rust-sdk-check` from the
 repository root. This builds the runtime and fixture, including the public
 SDK resource include. The resource test uses the framework build's
@@ -420,9 +424,10 @@ SDK resource include. The resource test uses the framework build's
 use a separate installation.
 
 The execution test generates its own small DEX, compiles a resource-only
-APK and starts ART on SDK 27, 32 and 33. It checks selector states, alpha
-and drawable dimensions. It exercises Bundle copies, nested persistable values, malformed
-Parcel tags, character and sparse arrays, content URI IDs, layered drawable
+APK and starts ART on SDK 27, 32 and 33. It checks selector states, timed
+drawable fades, alpha and drawable dimensions. It exercises Bundle copies,
+nested persistable values, malformed Parcel tags, character and sparse
+arrays, content URI IDs, layered drawable
 callbacks, relative padding and HandlerThread shutdown. It checks display
 mode parcels, configuration updates, script-sensitive locale matching,
 link filters, permission metadata, software bitmap operations, packed

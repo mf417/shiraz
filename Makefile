@@ -740,6 +740,7 @@ property-smoke: build framework apk-fixture framework-resources
 .PHONY: selector-smoke
 selector-smoke: build framework apk-fixture framework-resources
 	python3 scripts/selector_smoke.py
+check: selector-smoke animated-selector-smoke
 
 .PHONY: nine-patch-smoke
 nine-patch-smoke: build framework apk-fixture framework-resources

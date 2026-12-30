@@ -50,6 +50,14 @@ pub(super) fn inputs(root: &Path, work: &Path) {
             <solid android:color="#123456"/>
         </shape>"##,
             ),
+            (
+                "res/drawable/highlight.xml",
+                r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
+            android:enterFadeDuration="100" android:exitFadeDuration="120">
+            <item android:state_pressed="true"><color android:color="#ffeedd"/></item>
+            <item><color android:color="#000000"/></item>
+        </selector>"##,
+            ),
         ],
     );
 }
@@ -70,6 +78,32 @@ invoke-virtual {v1}, Landroid/graphics/drawable/Drawable;->getIntrinsicWidth()I
 move-result v2
 const/4 v3, 0x4
 if-ne v2, v3, :fail
+const v1, 0x7f030001
+invoke-virtual {v0, v1}, Landroid/content/res/Resources;->getDrawable(I)Landroid/graphics/drawable/Drawable;
+move-result-object v1
+invoke-virtual {v1}, Landroid/graphics/drawable/Drawable;->jumpToCurrentState()V
+invoke-virtual {v1}, Landroid/graphics/drawable/Drawable;->getCurrent()Landroid/graphics/drawable/Drawable;
+move-result-object v2
+const/4 v3, 0x1
+new-array v3, v3, [I
+const v4, 0x10100a7
+const/4 v5, 0x0
+aput v4, v3, v5
+invoke-virtual {v1, v3}, Landroid/graphics/drawable/Drawable;->setState([I)Z
+invoke-virtual {v1}, Landroid/graphics/drawable/Drawable;->getCurrent()Landroid/graphics/drawable/Drawable;
+move-result-object v3
+if-eq v2, v3, :fail
+invoke-virtual {v2}, Landroid/graphics/drawable/Drawable;->isVisible()Z
+move-result v4
+if-eqz v4, :fail
+invoke-virtual {v1}, Landroid/graphics/drawable/Drawable;->jumpToCurrentState()V
+invoke-virtual {v2}, Landroid/graphics/drawable/Drawable;->isVisible()Z
+move-result v4
+if-nez v4, :fail
+invoke-virtual {v3}, Landroid/graphics/drawable/Drawable;->getAlpha()I
+move-result v4
+const/16 v5, 0xff
+if-ne v4, v5, :fail
 const v1, 0x7f020001
 invoke-virtual {v0, v1}, Landroid/content/res/Resources;->getColorStateList(I)Landroid/content/res/ColorStateList;
 move-result-object v1
@@ -95,7 +129,7 @@ invoke-virtual {v0, v1}, Landroid/content/res/Resources;->getColorStateList(I)La
 :end
 :fail
 new-instance v0, Ljava/lang/AssertionError;
-const-string v1, "custom selector or shape attributes"
+const-string v1, "selector fade, custom state or shape attributes"
 invoke-direct {v0, v1}, Ljava/lang/AssertionError;-><init>(Ljava/lang/Object;)V
 throw v0
 :expected

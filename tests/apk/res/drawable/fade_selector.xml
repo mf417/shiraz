@@ -1,0 +1,6 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:exitFadeDuration="60000">
+    <item android:state_checked="true" android:drawable="@color/selector_green" />
+    <item android:drawable="@color/selector_blue" />
+</selector>

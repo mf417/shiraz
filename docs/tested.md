@@ -218,6 +218,22 @@ checks, search opened in 89 ms and route settings in 73 ms. Tapping the map
 still waits for Android to distinguish a single tap from a double tap. Both
 the city card and double-tap zoom worked.
 
+### Search highlights on the Rust host
+
+On December 30, 2026 the release CLI ran Delta Chat 2.73.0 offline in an
+isolated Linux test profile with synthetic messages. Before the selector fix,
+typing into conversation search on SDK 33 stopped ART when Android inflated
+a highlight with an exit fade. The same search returned a match after the
+fix. Captured frames showed the highlight fade back to the original pixels.
+Search and return to the inbox also worked on SDKs 27 and 32. On SDK 32 the
+query and selected result survived a 360 × 640 to 640 × 360 resize, a tap
+on the next result in landscape and a resize back to portrait.
+
+On the same host OsmAnd 5.5.4 restored search history and opened the Accra
+city card on SDK 27. SDK 33 restored the map and opened and dismissed the
+point-of-interest overlay in Configure map. These checks used Digitalis
+and local map data. They did not exercise online downloads or GPS guidance.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

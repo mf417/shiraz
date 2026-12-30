@@ -63,7 +63,10 @@ rust-sdk-check: runtime apk-fixture
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib managed_sdk -- --include-ignored --test-threads=1
 rust-platforms-check:
 	@test -n "$$ANDROID_HOME" || { echo 'Set ANDROID_HOME to an Android SDK with platforms 27 through 33.' >&2; exit 1; }
-	@for sdk in 27 28 29 30 31 32 33; do 		jar="$$ANDROID_HOME/platforms/android-$$sdk/android.jar"; 		test -f "$$jar" || { echo "Missing $$jar" >&2; exit 1; }; 	done
+	@for sdk in 27 28 29 30 31 32 33; do \
+		jar="$$ANDROID_HOME/platforms/android-$$sdk/android.jar"; \
+		test -f "$$jar" || { echo "Missing $$jar" >&2; exit 1; }; \
+	done
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib sdk_resources -- --include-ignored
 rust-audio-check:
 	python3 scripts/pipewire_smoke.py
