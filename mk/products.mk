@@ -17,7 +17,7 @@ WASM_TARGET := wasm32-unknown-unknown
 products: web builder build-tools
 
 # Common commands that don't require ART to discover.
-.PHONY: help doctor products-check
+.PHONY: help doctor products-check startup-benchmark
 help:
 	@printf '%s\n' \
 		'make doctor          Check the product build environment' \
@@ -26,12 +26,14 @@ help:
 		'make runtime         Build the native runtime after preparing ART' \
 		'make rust-digitalis-proxies  Stage the optional ARM64 bridge extensions' \
 		'make run APK=...     Launch a trusted APK with the Rust CLI' \
+		'make startup-benchmark APK=...  Measure cold, cached and resident launches' \
 		'make web-run         Start Shiraz Web on $(WEB_LISTEN)' \
 		'make browser-bases   Package existing fixture stages for the browser' \
 		'make browser-runtime Build the arm64 browser disk from a staged AppDir' \
 		'make browser-site    Package both architectures with the built website' \
 		'make builder         Compile the browser assembler to WebAssembly' \
 		'make landing-dev     Serve the site after npm ci --prefix landing' \
+		'make rust-doc        Generate and check the Rust workspace documentation' \
 		'make products-check  Check the CLI, WebRTC, site and browser builder' \
 		'make rust-sdk-check  Exercise SDKs 27, 32 and 33 in standalone ART on Linux' \
 		'make rust-platforms-check  Import SDK 27 through 33 from ANDROID_HOME' \
@@ -57,6 +59,10 @@ doctor:
 	echo 'See docs/DEVELOPMENT.md for the separate ART and native build prerequisites.'
 
 products-check: rust-e2e rust-cmd-check rust-wasm-check builder-check web-check landing-check
+
+startup-benchmark: runtime
+	@test -f "$(APK)" || { echo 'Usage: make startup-benchmark APK=/path/to/app.apk [ARGS="--headless --runs 5"]' >&2; exit 1; }
+	python3 scripts/benchmark_startup.py --apk "$(APK)" $(ARGS)
 
 # Source-only adapters for Java generation and integration fixtures.
 build-tools:

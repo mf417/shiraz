@@ -3,7 +3,10 @@
 RUST_NDK_LIBS := -p shiraz-binder -p shiraz-elf-loader -p shiraz-icu -p shiraz-media -p shiraz-window
 RUST_NDK_PACKAGES := -p shiraz-ndk $(RUST_NDK_LIBS)
 
-.PHONY: rust-cmd rust-cmd-check
+.PHONY: rust-doc rust-cmd rust-cmd-check
+rust-doc:
+	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -D rustdoc::broken_intra_doc_links -D rustdoc::invalid_html_tags" \
+		$(CARGO) doc --locked --manifest-path $(RUST_MANIFEST) --workspace --no-deps
 rust-cmd:
 	python3 scripts/generate_rust_cmd.py
 rust-cmd-check:

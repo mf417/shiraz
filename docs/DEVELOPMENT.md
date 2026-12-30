@@ -212,11 +212,28 @@ memory reservations. Physical usage depends on the app.
 
 ### Measure app opening
 
-Build the Rust CLI, sandbox helper and daemon in release mode. Run
-`make rust-launch-bridges` after a source build to install the two Rust
-libraries for the host ART process. The standalone build includes them.
-Direct runs of ARM64 APKs on x86-64 still need Digitalis and their matching
-splits. Use a graphical session with Wayland for isolated windows.
+Build the runtime in release mode with `make runtime`. This stages the Rust
+CLI and daemon alongside their helpers and installs the Linux ART bridges.
+The standalone build includes the same bridges. Direct runs of ARM64 APKs
+on x86-64 still need Digitalis and their matching splits. Use a graphical
+session with Wayland for isolated windows.
+
+To time a trusted, single-APK application from a checkout, use the same
+build and SDK for each run. This example uses a software display.
+
+```sh
+make startup-benchmark APK=/path/to/app.apk \
+  ARGS="--headless --use-sdk 32 --runs 5 --output build/startup.json"
+```
+
+The benchmark creates temporary profiles under `build/benchmarks`. Each
+`cold` sample gets fresh app data and a new Shiraz cache. The `warm` mode
+primes a separate profile once and restarts the process against that
+profile for each sample. Both measure the first draw reported by ART.
+Neither clears the OS file cache. Unset `SHIRAZ_AOT_DIR` to measure without
+an explicit precompiled image. On Linux, `warm-pool` times the request to
+show a prepared activity until SDL presents it. Its preparation time is
+reported separately. Use `--mode` to run one of these measurements alone.
 
 The Linux CLI supports these interactive window operations on `run`,
 `store run` and `launch-app`. Repeat the original launch options each time.

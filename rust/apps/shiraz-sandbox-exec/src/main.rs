@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Linux pre-exec sandbox helper replacing Python `sandbox_exec.py`.
+//! Linux helper that applies a Shiraz sandbox plan before starting the guest.
 //!
-//! Usage:
-//!     shiraz-sandbox-exec <plan.json> [--private-root <dir> [--pass-fd=N ...]] -- <command...>
+//! ```text
+//! shiraz-sandbox-exec <plan.json> [--private-root <dir>
+//!     [--socket-pairs-only | --isolated-network] [--digitalis-system <path>]
+//!     [--pass-fd=N ...]] -- <command...>
+//! ```
 
 #![forbid(unsafe_code)]
 

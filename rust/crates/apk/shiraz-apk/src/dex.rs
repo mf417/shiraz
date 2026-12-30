@@ -337,7 +337,7 @@ fn sha256_hex_stream<R: Read + Seek>(reader: &mut R) -> Result<String> {
     Ok(shiraz_types::Sha256::from_bytes(digest).into_inner())
 }
 
-/// Some packages place compressed dex modules or opaque data in lib/<abi>
+/// Some packages place compressed DEX modules or opaque data in `lib/<abi>`
 /// to take advantage of split delivery. Never pass these bytes to an ELF loader.
 /// Only the outer signature is classified, without inflating nested archives.
 pub fn is_native_sidecar(bytes: &[u8]) -> bool {

@@ -59,7 +59,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default='all',
         help='Benchmark mode to execute',
     )
-    parser.add_argument('--use-sdk', type=int, choices=(27, 32, 33), default=32)
+    parser.add_argument('--use-sdk', type=int, choices=range(27, 34), default=32)
     parser.add_argument('--runs', type=int, default=3, help='Measured iterations per mode')
     parser.add_argument('--frames', type=int, default=3, help='Frame limit per launch')
     parser.add_argument('--width', type=int, default=360, help='Logical surface width')
@@ -78,8 +78,15 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         parser.error('--frames must be between 1 and 600')
     if args.width < 1 or args.height < 1:
         parser.error('--width and --height must be positive')
-    if args.timeout <= 0:
-        parser.error('--timeout must be positive')
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error('--timeout must be finite and positive')
+    if (
+        args.output
+        and args.apk.exists()
+        and args.output.exists()
+        and args.output.samefile(args.apk)
+    ):
+        parser.error('--output would overwrite the APK')
     return args
 
 
@@ -89,8 +96,8 @@ def _build_runtime_env(
     env = dict(base_env)
     env['SHIRAZ_TRACE_FRAMES'] = '1'
     if headless:
-        env['SDL_VIDEODRIVER'] = 'dummy'
-        env['SDL_RENDER_DRIVER'] = 'software'
+        env['SHIRAZ_HOST_SDL_VIDEODRIVER'] = env['SDL_VIDEODRIVER'] = 'dummy'
+        env['SHIRAZ_HOST_SDL_RENDER_DRIVER'] = env['SDL_RENDER_DRIVER'] = 'software'
         env['SHIRAZ_RENDERER'] = 'software'
         env['SHIRAZ_CANVAS'] = 'software'
         if has_native_abis:

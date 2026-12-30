@@ -113,7 +113,7 @@ lint-cpp:
 version: cli
 	./bin/shiraz --version
 inspect: cli
-	./bin/shiraz inspect "$(APK)"
+	./bin/shiraz inspect "$(APK)" $(ARGS)
 plan: cli
 	./bin/shiraz plan "$(APK)" --output build/app-plan.json
 run: runtime

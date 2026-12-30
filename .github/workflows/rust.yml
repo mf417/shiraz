@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# Hosted runners discard these builds after the job.
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+
 jobs:
   rust:
     runs-on: ubuntu-24.04
@@ -33,6 +39,8 @@ jobs:
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Clippy
         run: make rust-clippy
+      - name: Check workspace documentation
+        run: make rust-doc
       - name: Install audio, headless Mesa and ARM64 test dependencies
         run: |
           sudo apt-get update

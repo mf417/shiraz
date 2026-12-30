@@ -23,4 +23,12 @@ def stage_runtime(source, root, *, framework=None, native=None):
             elif native and '.so' in path.suffixes and (native / path.name).is_file():
                 target = (native / path.name).resolve(strict=True)
             (build / path.name).symlink_to(target)
-    return {'SHIRAZ_HOME': str(root), 'SHIRAZ_DATA_ROOT': str(root)}
+    # The Rust CLI reads launch metadata, managed SDK code and native APK
+    # libraries from XDG_CACHE_HOME independently of the app data directory.
+    cache = root / 'cache'
+    cache.mkdir(mode=0o700)
+    return {
+        'SHIRAZ_HOME': str(root),
+        'SHIRAZ_DATA_ROOT': str(root),
+        'XDG_CACHE_HOME': str(cache),
+    }

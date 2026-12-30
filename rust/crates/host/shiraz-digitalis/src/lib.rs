@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! ABI for the pinned Linux x86_64 Digitalis ARM64 proxy loader.
 //!
-//! ThreadState starts with CPUState, which starts with x[31]. Only integer
+//! `ThreadState` starts with `CPUState`, which starts with `x[31]`. Only integer
 //! arguments and integer or indirect results are supported. Never hold a reference
 //! into guest state while running host JNI or a reentrant guest callback.
 

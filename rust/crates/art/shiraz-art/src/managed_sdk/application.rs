@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Report the installed package's <profileable> metadata independently of
-//! FLAG_DEBUGGABLE. These accessors cannot change the process's dumpability.
+//! Report the installed package's `<profileable>` metadata independently of
+//! `FLAG_DEBUGGABLE`. These accessors cannot change the process's dumpability.
 use super::{dex::*, dex_error};
 use crate::Result;
 use shiraz_types::android::SdkLevel;

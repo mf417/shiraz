@@ -64,6 +64,11 @@ and [Linux isolation](../SECURITY.md) before running downloaded APKs.
 | [landing](../landing) | Website, browser worker, offline builder and UI checks |
 | [packaging/web](../packaging/web) | Debian service and installation policy |
 
+Run `make rust-doc` on Linux to generate the workspace API reference and
+check its internal links and HTML. Open `rust/target/doc/shiraz_pkg/index.html`
+for the shared package API, or choose another crate under `rust/target/doc`.
+When `CARGO_TARGET_DIR` is set, use its `doc` subdirectory.
+
 Keep APK interpretation, validation and output formats in the shared crates.
 The CLI handles paths and process invocation. The worker moves buffers between
 the UI and Rust. A change to a package format should include a native test
@@ -86,6 +91,7 @@ call the Rust tools for APK and runtime metadata.
 | `make build-tools` | `build/bin/shiraz-build` for repository scripts |
 | `make products` | All four build targets above, without starting a service |
 | `make runtime` | Host libraries and framework together with the CLI |
+| `make startup-benchmark APK=/path/to/app.apk` | [Opening measurements](DEVELOPMENT.md#measure-app-opening) with disposable profiles and caches |
 | `make rust-digitalis-proxies` | Optional [ARM64 adapters](DEVELOPMENT.md#rust-cli-with-digitalis) for an x86_64 Digitalis installation |
 | `make bundled-framework` | SDK 32 framework for packaging at `build/bundled/shiraz-framework.jar` |
 | `make browser-bases` | Reusable AppImage and Flatpak inputs for the host architecture |

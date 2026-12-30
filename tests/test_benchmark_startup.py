@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1] / 'scripts'
 if str(SCRIPTS_DIR) not in sys.path:
@@ -76,6 +77,51 @@ class BenchmarkStartupTest(unittest.TestCase):
         self.assertEqual(custom.timeout, 90.0)
         self.assertTrue(custom.headless)
         self.assertEqual(custom.output, Path('build/out.json'))
+
+    def test_benchmark_supports_every_runtime_profile(self):
+        for sdk in range(27, 34):
+            with self.subTest(sdk=sdk):
+                args = benchmark_startup.parse_args(['--apk', 'app.apk', '--use-sdk', str(sdk)])
+                self.assertEqual(args.use_sdk, sdk)
+
+    def test_output_must_not_overwrite_an_apk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            apk = Path(tmp) / 'app.apk'
+            apk.write_bytes(b'original')
+            output = apk.with_suffix('.json')
+            output.hardlink_to(apk)
+            with mock.patch('sys.stderr'), self.assertRaises(SystemExit) as error:
+                benchmark_startup.parse_args(['--apk', str(apk), '--output', str(output)])
+            self.assertEqual(error.exception.code, 2)
+            self.assertEqual(apk.read_bytes(), b'original')
+
+    def test_cold_cache_is_disposable_and_warm_samples_reuse_the_prime(self):
+        report = {'manifest': {'package': 'org.example'}, 'apk_sha256': 'a' * 64, 'native_abis': []}
+        caches = []
+
+        def launch(_apk, _args, env):
+            cache = Path(env['XDG_CACHE_HOME'])
+            self.assertEqual(cache.parent, Path(env['SHIRAZ_DATA_ROOT']))
+            marker = cache / 'primed'
+            caches.append(marker.exists())
+            marker.touch()
+            return {'first_frame_ms': 1, 'exit_ms': 2, 'error': None}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'VERSION').write_text('0.1.0')
+            with (
+                mock.patch.object(benchmark_startup, 'ROOT', root),
+                mock.patch.object(benchmark_startup, 'inspect_apk', return_value=report),
+                mock.patch.object(benchmark_startup, '_run_cli_launch', side_effect=launch),
+            ):
+                for mode in ('cold', 'warm'):
+                    args = benchmark_startup.parse_args(
+                        ['--apk', 'app.apk', '--mode', mode, '--runs', '2']
+                    )
+                    benchmark_startup.run_benchmark(args)
+                    self.assertFalse(any((root / 'build/benchmarks').iterdir()))
+            self.assertEqual(caches, [False, False, False, True, True])
 
     def test_benchmarks_never_move_live_data_or_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
