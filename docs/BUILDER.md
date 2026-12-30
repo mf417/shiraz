@@ -95,6 +95,13 @@ make landing-build
 make landing-dev
 ```
 
+To compare the native CLI with the browser module on a local APK, run
+`make builder-apk-check APK=/path/to/app.apk`. This builds both tools and
+compares their ARM64 package metadata, launch properties, digest and native
+library names. The check runs locally without uploading or launching the
+APK. It checks just the specified file. Use [CLI inspection](DEVELOPMENT.md#launch-a-split-apk)
+to include configuration APKs.
+
 `make builder` produces `build/builder/shiraz-assemble.wasm` from
 [shiraz-builder-wasm](../rust/apps/shiraz-builder-wasm). The site asset
 step builds and copies this file. CI can supply the module from the

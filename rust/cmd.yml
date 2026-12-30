@@ -31,16 +31,20 @@ groups:
   - name: "APK Inspection, Signing & Registration"
     progress: "8/8"
     commands:
-      - command: "shiraz inspect <apk> [--use-sdk <level>]"
+      - command: "shiraz inspect <apk> [--use-sdk <level>] [--native-split <apk>] [--resource-split <apk>]..."
         status: done
         options:
           - "--use-sdk <level>"
+          - "--native-split <apk>"
+          - "--resource-split <apk>"
       # Write under build/, dist/ or context/. Use - for standard output.
-      - command: "shiraz plan <apk> --output <file> [--use-sdk <level>]"
+      - command: "shiraz plan <apk> --output <file> [--use-sdk <level>] [--native-split <apk>] [--resource-split <apk>]..."
         status: done
         options:
           - "--output <file>"
           - "--use-sdk <level>"
+          - "--native-split <apk>"
+          - "--resource-split <apk>"
       - command: "shiraz icon <apk> --output-dir <dir>"
         status: done
         options:

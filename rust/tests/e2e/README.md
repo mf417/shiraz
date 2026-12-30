@@ -34,6 +34,34 @@ SHIRAZ_RUST_PROFILE=debug python3 rust/tests/reference.py e2e --tier 1 --verbose
 Run `make rust-parity` for direct differential checks. The harness writes
 temporary fixtures under the system temporary directory.
 
+## Local APKs
+
+The external scenarios are optional. Supply one or both APK paths when
+running the suites from the repository root. The Delta Chat build needs
+the package `chat.delta`. The OsmAnd build needs `net.osmand` and ARM64
+libraries, either inside the APK or in a matching native configuration APK.
+
+```sh
+export SHIRAZ_TEST_DELTACHAT_APK="$HOME/apks/DeltaChat.apk"
+export SHIRAZ_TEST_OSMAND_APK="$HOME/apks/osmand/base.apk"
+# Omit this variable for a single-file ARM64 OsmAnd APK.
+export SHIRAZ_TEST_OSMAND_NATIVE_SPLIT="$HOME/apks/osmand/config.arm64_v8a.apk"
+make rust-parity rust-reference-e2e
+```
+
+Use absolute paths when running Cargo tests directly. The harness resolves
+relative paths from the directory where you invoke it and rejects missing
+files. The tests inspect metadata, labels, icons and native libraries.
+Use [the CLI](../../../docs/DEVELOPMENT.md#launch-a-split-apk) for an
+interactive launch. Keep APKs outside version control.
+
+Tier 4 compares the cold and warm CLI labels to the reference and checks
+each daemon status response. For the release CLI, it requires the median
+of five warm label processes and five status processes to stay below
+5 ms each. This measures typical latency including process startup. A
+single slow launch can take longer. The direct socket check and the
+separate CLI unit and parity tests still time a single call.
+
 ## Repository Hygiene (`scripts/commit_guard.py` & `ruff.toml`)
 
 - Every `.py` file must include `# SPDX-License-Identifier: GPL-3.0-only`, keep lines `<= 100` characters, and remain `ruff` clean (`E4`/`E9`/`F` + formatting).

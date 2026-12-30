@@ -1457,9 +1457,8 @@ fn v1_rejects_x_android_apk_signed_v2_v3_downgrade() {
     assert!(err_down.to_string().contains("X-Android-APK-Signed"));
 
     // Real Delta Chat APK check when fixture is present on host.
-    let dc_path =
-        Path::new("/home/spectre/shiraz/tmp-shiraz-check/deltachat-gplay-release-2.62.0.apk");
-    if dc_path.is_file() {
+    if let Some(file) = std::env::var_os("SHIRAZ_TEST_DELTACHAT_APK") {
+        let dc_path = Path::new(&file);
         let dc_verified = ApkSignerVerifier.verify_apk(dc_path).unwrap();
         assert_eq!(dc_verified.verified_signers_sha256.len(), 1);
         let dc_bytes = fs::read(dc_path).unwrap();

@@ -127,12 +127,14 @@ pub(crate) fn decode_utf16_le_strict(bytes: &[u8]) -> Result<String> {
     }
     let (chunks, _) = bytes.as_chunks::<2>();
     let units = chunks.iter().map(|c| u16::from_le_bytes([c[0], c[1]]));
-    char::decode_utf16(units)
-        .collect::<std::result::Result<String, _>>()
-        .map_err(|_| ApkError::Manifest("invalid manifest text".to_owned()))
+    let mut text = String::with_capacity(chunks.len());
+    for unit in char::decode_utf16(units) {
+        text.push(unit.map_err(|_| ApkError::Manifest("invalid manifest text".to_owned()))?);
+    }
+    Ok(text)
 }
 
-/// Validated zero-allocation index over a ResStringPool chunk inside an existing `&[u8]`.
+/// Validated offsets into an Android string pool. String data stays in the source buffer.
 #[derive(Debug, Clone)]
 pub struct StringPoolIndex {
     pub count: usize,
@@ -144,7 +146,34 @@ pub struct StringPoolIndex {
 }
 
 impl StringPoolIndex {
+    /// Validate every entry, including strings a lazy resource lookup never reads.
     pub fn parse(
+        data: &[u8],
+        start: usize,
+        header: usize,
+        end: usize,
+        utf8_replace: bool,
+    ) -> Result<Self> {
+        let index = Self::read_offsets(data, start, header, end, utf8_replace)?;
+        for &offset in &index.offsets {
+            let bytes = index.string_bytes(data, offset)?;
+            if index.is_utf8 {
+                if !utf8_replace && std::str::from_utf8(bytes).is_err() {
+                    return Err(ApkError::Manifest("invalid manifest text".to_owned()));
+                }
+            } else {
+                let (pairs, _) = bytes.as_chunks::<2>();
+                if char::decode_utf16(pairs.iter().copied().map(u16::from_le_bytes))
+                    .any(|c| c.is_err())
+                {
+                    return Err(ApkError::Manifest("invalid manifest text".to_owned()));
+                }
+            }
+        }
+        Ok(index)
+    }
+
+    fn read_offsets(
         data: &[u8],
         start: usize,
         header: usize,
@@ -189,50 +218,9 @@ impl StringPoolIndex {
         }
 
         let is_utf8 = (flags & 0x100) != 0;
-        let mut offsets = Vec::with_capacity(count);
-        for i in 0..count {
-            let offset = read_u32(data, index_base + i * 4, end)?;
-            let mut p = string_start
-                .checked_add(offset as usize)
-                .ok_or_else(|| ApkError::Manifest("binary XML offset outside chunk".to_owned()))?;
-            if is_utf8 {
-                (_, p) = read_length8(data, p, string_end)?;
-                let (byte_len, str_pos) = read_length8(data, p, string_end)?;
-                let term_len = byte_len
-                    .checked_add(1)
-                    .ok_or_else(|| ApkError::Manifest("unterminated UTF-8 string".to_owned()))?;
-                need(data, str_pos, term_len, string_end)?;
-                if data[str_pos + byte_len] != 0 {
-                    return Err(ApkError::Manifest("unterminated UTF-8 string".to_owned()));
-                }
-                if !utf8_replace && std::str::from_utf8(&data[str_pos..str_pos + byte_len]).is_err()
-                {
-                    return Err(ApkError::Manifest("invalid manifest text".to_owned()));
-                }
-            } else {
-                let mut char_len = usize::from(read_u16(data, p, string_end)?);
-                p += 2;
-                if char_len & 0x8000 != 0 {
-                    let low = usize::from(read_u16(data, p, string_end)?);
-                    p += 2;
-                    char_len = ((char_len & 0x7FFF) << 16) | low;
-                }
-                let byte_len = char_len
-                    .checked_mul(2)
-                    .ok_or_else(|| ApkError::Manifest("unterminated UTF-16 string".to_owned()))?;
-                let total_need = byte_len
-                    .checked_add(2)
-                    .ok_or_else(|| ApkError::Manifest("unterminated UTF-16 string".to_owned()))?;
-                need(data, p, total_need, string_end)?;
-                if data[p + byte_len] != 0 || data[p + byte_len + 1] != 0 {
-                    return Err(ApkError::Manifest("unterminated UTF-16 string".to_owned()));
-                }
-                // Validate UTF-16LE encoding upfront.
-                let _ = decode_utf16_le_strict(&data[p..p + byte_len])?;
-            }
-            offsets.push(offset);
-        }
-
+        let offsets = (0..count)
+            .map(|i| read_u32(data, index_base + i * 4, end))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             count,
             is_utf8,
@@ -243,6 +231,42 @@ impl StringPoolIndex {
         })
     }
 
+    fn string_bytes<'a>(&self, data: &'a [u8], offset: u32) -> Result<&'a [u8]> {
+        let mut pos = self
+            .string_start
+            .checked_add(offset as usize)
+            .ok_or_else(|| ApkError::Manifest("binary XML offset outside chunk".to_owned()))?;
+        let (start, len, terminator) = if self.is_utf8 {
+            (_, pos) = read_length8(data, pos, self.string_end)?;
+            let (len, start) = read_length8(data, pos, self.string_end)?;
+            (start, len, 1)
+        } else {
+            let mut units = usize::from(read_u16(data, pos, self.string_end)?);
+            pos += 2;
+            if units & 0x8000 != 0 {
+                let low = usize::from(read_u16(data, pos, self.string_end)?);
+                pos += 2;
+                units = ((units & 0x7FFF) << 16) | low;
+            }
+            let len = units
+                .checked_mul(2)
+                .ok_or_else(|| ApkError::Manifest("unterminated UTF-16 string".to_owned()))?;
+            (pos, len, 2)
+        };
+        need(data, start, len, self.string_end)?;
+        let end = start + len;
+        need(data, end, terminator, self.string_end)?;
+        if data[end..end + terminator].iter().any(|&b| b != 0) {
+            let msg = if self.is_utf8 {
+                "unterminated UTF-8 string"
+            } else {
+                "unterminated UTF-16 string"
+            };
+            return Err(ApkError::Manifest(msg.to_owned()));
+        }
+        Ok(&data[start..end])
+    }
+
     pub fn decode_at<'a>(&self, data: &'a [u8], index: u32) -> Result<Cow<'a, str>> {
         let idx = usize::try_from(index)
             .map_err(|_| ApkError::Manifest("binary XML string index outside pool".to_owned()))?;
@@ -250,29 +274,16 @@ impl StringPoolIndex {
             .offsets
             .get(idx)
             .ok_or_else(|| ApkError::Manifest("binary XML string index outside pool".to_owned()))?;
-        let mut p = self.string_start + offset as usize;
-        if self.is_utf8 {
-            (_, p) = read_length8(data, p, self.string_end)?;
-            let (byte_len, str_pos) = read_length8(data, p, self.string_end)?;
-            let slice = &data[str_pos..str_pos + byte_len];
-            if self.utf8_replace {
-                Ok(String::from_utf8_lossy(slice))
-            } else {
-                let s = std::str::from_utf8(slice)
-                    .map_err(|_| ApkError::Manifest("invalid manifest text".to_owned()))?;
-                Ok(Cow::Borrowed(s))
-            }
-        } else {
-            let mut char_len = usize::from(read_u16(data, p, self.string_end)?);
-            p += 2;
-            if char_len & 0x8000 != 0 {
-                let low = usize::from(read_u16(data, p, self.string_end)?);
-                p += 2;
-                char_len = ((char_len & 0x7FFF) << 16) | low;
-            }
-            let byte_len = char_len * 2;
-            Ok(Cow::Owned(decode_utf16_le_strict(&data[p..p + byte_len])?))
+        let bytes = self.string_bytes(data, offset)?;
+        if !self.is_utf8 {
+            return Ok(Cow::Owned(decode_utf16_le_strict(bytes)?));
         }
+        if self.utf8_replace {
+            return Ok(String::from_utf8_lossy(bytes));
+        }
+        std::str::from_utf8(bytes)
+            .map(Cow::Borrowed)
+            .map_err(|_| ApkError::Manifest("invalid manifest text".to_owned()))
     }
 }
 
@@ -290,7 +301,9 @@ impl StringPool {
         end: usize,
         utf8_replace: bool,
     ) -> Result<Self> {
-        let index = StringPoolIndex::parse(data, start, header, end, utf8_replace)?;
+        // decode_at validates the entry as it decodes it. Only the lazy
+        // string pool needs a separate pass over the string data.
+        let index = StringPoolIndex::read_offsets(data, start, header, end, utf8_replace)?;
         let mut strings = Vec::with_capacity(index.count);
         for i in 0..index.count {
             strings.push(index.decode_at(data, i as u32)?.into_owned());
@@ -321,7 +334,14 @@ impl StringPool {
 
 fn make_tag(namespace: Option<&str>, local: &str) -> String {
     match namespace {
-        Some(ns) if !ns.is_empty() => format!("{{{ns}}}{local}"),
+        Some(ns) if !ns.is_empty() => {
+            let mut tag = String::with_capacity(ns.len() + local.len() + 2);
+            tag.push('{');
+            tag.push_str(ns);
+            tag.push('}');
+            tag.push_str(local);
+            tag
+        }
         _ => local.to_owned(),
     }
 }
@@ -403,8 +423,11 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<XmlNode> {
                     .ok_or_else(|| ApkError::Manifest("invalid attribute layout".to_owned()))?;
                 need(data, first, attr_bytes, end)?;
 
-                let mut attrs = Vec::with_capacity(count);
-                let mut seen_keys = HashSet::with_capacity(count);
+                let mut attrs: Vec<XmlAttr> = Vec::with_capacity(count);
+                // Most elements have just a couple of attributes. Avoid a hash
+                // table and a second copy of every key on these small nodes.
+                // Keep linear expected work on nodes with many attributes.
+                let mut seen_keys = (count > 12).then(|| HashSet::with_capacity(count));
 
                 for i in 0..count {
                     let a = first + i * attr_size;
@@ -426,35 +449,36 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<XmlNode> {
                         ));
                     }
 
-                    let mut attr_ns = pool.get(ans)?.filter(|s| !s.is_empty()).map(str::to_owned);
+                    let namespace = pool.get(ans)?.filter(|s| !s.is_empty());
                     let raw_name = pool
                         .get(aname)?
                         .ok_or_else(|| ApkError::Manifest("attribute without name".to_owned()))?;
-                    let mut attr_name = raw_name.to_owned();
-
-                    let ident = usize::try_from(aname)
-                        .ok()
-                        .and_then(|idx| resource_ids.get(idx).copied())
-                        .unwrap_or(0);
-                    if (ident >> 24) == 1 {
-                        attr_ns = Some(ANDROID_NS.to_owned());
-                        attr_name = android_attribute_name(ident)
-                            .map(str::to_owned)
+                    let ident = resource_ids.get(aname as usize).copied().unwrap_or(0);
+                    let (attr_ns, name) = if (ident >> 24) == 1 {
+                        let name = android_attribute_name(ident)
                             .filter(|s| !s.is_empty())
-                            .or_else(|| (!attr_name.is_empty()).then_some(attr_name))
-                            .unwrap_or_else(|| format!("@0x{ident:08x}"));
-                    } else if ident != 0 && attr_name.is_empty() {
-                        attr_name = format!("@0x{ident:08x}");
-                    }
+                            .unwrap_or(raw_name);
+                        (Some(ANDROID_NS), name)
+                    } else {
+                        (namespace, raw_name)
+                    };
+                    let attr_name = if ident != 0 && name.is_empty() {
+                        format!("@0x{ident:08x}")
+                    } else {
+                        name.to_owned()
+                    };
 
-                    let key = make_tag(attr_ns.as_deref(), &attr_name);
-                    if seen_keys.contains(&key) {
+                    let key = make_tag(attr_ns, &attr_name);
+                    let duplicate = match &mut seen_keys {
+                        Some(keys) => !keys.insert(key.clone()),
+                        None => attrs.iter().any(|a| a.key == key),
+                    };
+                    if duplicate {
                         if ident != 0 {
                             continue;
                         }
                         return Err(ApkError::Manifest("duplicate XML attribute".to_owned()));
                     }
-                    seen_keys.insert(key.clone());
 
                     let typed_string = if dtype == 3 {
                         pool.get(value)?.map(str::to_owned)
@@ -474,7 +498,7 @@ pub fn parse_binary_xml(data: &[u8]) -> Result<XmlNode> {
                     };
 
                     attrs.push(XmlAttr {
-                        namespace: attr_ns,
+                        namespace: attr_ns.map(str::to_owned),
                         name: attr_name,
                         key,
                         value: text,

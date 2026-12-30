@@ -342,6 +342,19 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
     }
 }
 
+/// Optional configuration APKs supplied alongside a base APK.
+#[derive(Debug, Default, clap::Args)]
+pub struct SplitOptions {
+    #[arg(long, help = "Matching native-only ABI split APK")]
+    pub native_split: Option<PathBuf>,
+    #[arg(
+        long = "resource-split",
+        value_name = "APK",
+        help = "Add a matching resource-only configuration APK (repeat for density, language, etc.)"
+    )]
+    pub resource_splits: Vec<PathBuf>,
+}
+
 // The package profile controls SDK compatibility and versioned resources.
 // Managed execution still requires the installed ART framework to support the APK.
 #[derive(Debug, clap::Args)]

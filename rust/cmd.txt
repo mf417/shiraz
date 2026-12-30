@@ -17,8 +17,8 @@ shiraz play-services help [<command>]
 shiraz pkg help [<command>]
 
 # APK Inspection, Signing & Registration
-shiraz inspect <apk> [--use-sdk <level>]
-shiraz plan <apk> --output <file> [--use-sdk <level>]
+shiraz inspect <apk> [--use-sdk <level>] [--native-split <apk>] [--resource-split <apk>]...
+shiraz plan <apk> --output <file> [--use-sdk <level>] [--native-split <apk>] [--resource-split <apk>]...
 shiraz icon <apk> --output-dir <dir>
 shiraz label <apk>
 shiraz metadata <apk> [--installer <package>]

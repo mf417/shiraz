@@ -50,6 +50,13 @@ The JSON includes the same report as `inspect` plus packaging information.
 `--use-sdk` selects the inspection profile. Prebuilt packages use the API level
 in their base runtime. A plan neither executes the APK nor builds a package.
 
+For a [split APK](DEVELOPMENT.md#launch-a-split-apk), pass the same
+`--native-split` and `--resource-split` arguments to `inspect`, `plan`
+and `run`. Inspection keeps the base report intact and lists each additional
+file under `splits` with its own digest and native library inventory.
+A split plan reports `packaging.supported` as `false` because the package
+writers accept a single APK.
+
 In a checkout, `make plan APK=/path/to/app.apk ARGS="--use-sdk 33"` writes
 `build/app-plan.json`. Set `PLAN_OUTPUT` to choose another file under
 `build/`, `dist/` or `context/`. Use `make -s plan APK=/path/to/app.apk PLAN_OUTPUT=-`
@@ -99,6 +106,7 @@ call the Rust tools for APK and runtime metadata.
 | `make web` | The CLI set and its sibling `build/bin/shiraz-web` |
 | `make web-run` | [WebRTC host](WEB.md) on `127.0.0.1:8080` with the local runtime |
 | `make builder` | [Browser assembler](BUILDER.md) at `build/builder/shiraz-assemble.wasm` |
+| `make builder-apk-check APK=/path/to/app.apk` | Compare the Rust CLI and WebAssembly builder on one local APK without running it |
 | `make build-tools` | `build/bin/shiraz-build` for repository scripts |
 | `make products` | All four build targets above, without starting a service |
 | `make runtime` | Host libraries and framework together with the CLI |
@@ -185,6 +193,8 @@ Optional comparisons use `make rust-parity` and `make rust-reference-e2e`.
 [The reference runner](../rust/tests/reference.py) extracts the pinned
 pre-migration revision `7a96b372` from local Git history into a temporary
 directory for each suite. Shallow checkouts may need to fetch that revision.
+See [optional local APK tests](../rust/tests/e2e/README.md#local-apks) for
+running the Delta Chat and OsmAnd scenarios with your own files.
 Only these historical checks need the archived host modules. Product builds
 and launches never read them. References to old host source files in Rust
 comments describe the behavior at that pinned revision.

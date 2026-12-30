@@ -29,14 +29,8 @@ pub struct RunArgs {
         help = "Require exact enrollment and supervise activity and service processes"
     )]
     pub registry: Option<PathBuf>,
-    #[arg(long, help = "Matching native-only ABI split APK")]
-    pub native_split: Option<PathBuf>,
-    #[arg(
-        long = "resource-split",
-        value_name = "APK",
-        help = "Add a matching resource-only configuration APK (repeat for density, language, etc.)"
-    )]
-    pub resource_splits: Vec<PathBuf>,
+    #[command(flatten)]
+    pub splits: super::SplitOptions,
     #[command(flatten)]
     pub options: RunOptions,
     #[arg(
@@ -173,8 +167,7 @@ pub(super) fn run_store(options: RunOptions, app: &shiraz_store::Installation) -
         apk: app.apk.path.clone(),
         activity: None,
         registry: None,
-        native_split: None,
-        resource_splits: Vec::new(),
+        splits: super::SplitOptions::default(),
         options,
         sandbox: true,
         no_sandbox: false,
@@ -187,8 +180,11 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
         apk,
         activity,
         registry,
-        native_split,
-        resource_splits,
+        splits:
+            super::SplitOptions {
+                native_split,
+                resource_splits,
+            },
         options: args,
         sandbox,
         no_sandbox,

@@ -1027,17 +1027,15 @@ fn test_metadata_and_properties_text() {
 
 #[test]
 fn test_real_apks_resolve_label_and_icon_and_flags() {
-    let candidates = [
-        (
-            Path::new("/home/spectre/shiraz/tmp-shiraz-check/deltachat-gplay-release-2.62.0.apk"),
-            "Delta Chat",
-        ),
-        (Path::new("/home/spectre/net.osmand-5.5.1.apk"), "OsmAnd"),
-    ];
-    for (path, expected_label) in candidates {
-        if !path.is_file() {
+    for (variable, expected_label) in [
+        ("SHIRAZ_TEST_DELTACHAT_APK", "Delta Chat"),
+        ("SHIRAZ_TEST_OSMAND_APK", "OsmAnd"),
+    ] {
+        let Some(file) = std::env::var_os(variable) else {
             continue;
-        }
+        };
+        let path = Path::new(&file);
+        assert!(path.is_file(), "{variable} must point to an APK file");
         // Warm + measure
         let _ = resolve_label(path).expect("warmup resolve_label");
         let t0 = Instant::now();
@@ -1152,6 +1150,58 @@ fn test_normalize_manifest_flags_process_validation() {
         let res = shiraz_apk::normalize_manifest_flags_from_reader(&mut Cursor::new(&apk), &m);
         assert_eq!(res.is_ok(), should_ok, "proc_val={proc_val:?}");
     }
+}
+
+#[test]
+fn eager_and_indexed_string_pools_validate_all_entries() {
+    use shiraz_apk::{StringPool, StringPoolIndex};
+
+    for utf8 in [true, false] {
+        let strings = ["نقشه 🗺", "tail"];
+        let mut data = build_pool(&strings, utf8);
+        let index = StringPoolIndex::parse(&data, 0, 28, data.len(), false).unwrap();
+        let eager = StringPool::parse(&data, 0, 28, data.len(), false).unwrap();
+        for (i, expected) in strings.iter().enumerate() {
+            assert_eq!(eager.get(i as u32).unwrap(), Some(*expected));
+            assert_eq!(index.decode_at(&data, i as u32).unwrap(), *expected);
+        }
+        let start = index.string_start + index.offsets[1] as usize + 2;
+        assert!(index.decode_at(&data[..start], 1).is_err());
+        if utf8 {
+            data[start] = 0xff;
+            let lossy = StringPool::parse(&data, 0, 28, data.len(), true).unwrap();
+            assert_eq!(lossy.get(1).unwrap(), Some("�ail"));
+        } else {
+            data[start..start + 2].copy_from_slice(&0xd800u16.to_le_bytes());
+        }
+        assert!(StringPoolIndex::parse(&data, 0, 28, data.len(), false).is_err());
+        assert!(StringPool::parse(&data, 0, 28, data.len(), false).is_err());
+    }
+}
+
+#[test]
+fn large_attribute_lists_reject_duplicates() {
+    let names: Vec<_> = (0..20).map(|i| format!("name{i}")).collect();
+    let mut attrs: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), 3, 0, Some("v")))
+        .collect();
+    let xml = |attrs| {
+        build_binary_xml(&[TestXmlElem {
+            tag: "manifest",
+            attrs,
+            children: vec![],
+        }])
+    };
+    assert_eq!(
+        shiraz_apk::parse_binary_xml(&xml(attrs.clone()))
+            .unwrap()
+            .attrs
+            .len(),
+        20
+    );
+    attrs.push(attrs[0]);
+    assert!(shiraz_apk::parse_binary_xml(&xml(attrs)).is_err());
 }
 
 #[test]

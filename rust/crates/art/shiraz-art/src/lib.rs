@@ -36,6 +36,7 @@ pub mod resident;
 pub mod sdk_resources;
 pub mod session_locks;
 mod split_apks;
+pub use split_apks::{Split as ConfigurationSplit, inspect_splits};
 pub mod warm_pool;
 
 pub use art_command::{

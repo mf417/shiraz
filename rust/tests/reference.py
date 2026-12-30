@@ -51,6 +51,22 @@ def main():
     parser.add_argument('suite', choices=('parity', 'e2e'))
     parser.add_argument('args', nargs=argparse.REMAINDER, help='Test runner arguments')
     options = parser.parse_args()
+    for variable in (
+        'SHIRAZ_TEST_DELTACHAT_APK',
+        'SHIRAZ_TEST_OSMAND_APK',
+        'SHIRAZ_TEST_OSMAND_NATIVE_SPLIT',
+    ):
+        if variable in os.environ:
+            path = Path(os.environ[variable]).resolve()
+            if not path.is_file():
+                parser.error(f'{variable} must point to an APK file')
+            # Cargo tests and the CLI run in different working directories.
+            os.environ[variable] = str(path)
+    if (
+        'SHIRAZ_TEST_OSMAND_NATIVE_SPLIT' in os.environ
+        and 'SHIRAZ_TEST_OSMAND_APK' not in os.environ
+    ):
+        parser.error('SHIRAZ_TEST_OSMAND_NATIVE_SPLIT requires SHIRAZ_TEST_OSMAND_APK')
     tests = ROOT / 'rust/tests'
     if options.suite == 'e2e':
         commands = [[tests / 'e2e/runner.py', '--mode', 'rust', *options.args]]

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nodeBuilder } from './builder.mjs';
+import { verifyApk } from './verify-apk.mjs';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'shiraz-builder-'));
@@ -19,18 +20,7 @@ const build = await nodeBuilder();
 
 test('inspection uses the same manifest, ABI selection and launch properties as the CLI', () => {
   for (const name of ['managed.apk', 'arm.apk', 'sdk32.apk']) {
-    const apk = read(name);
-    const native = JSON.parse(cli('prepare', '--arch', 'aarch64', '--apk', join(dir, name)));
-    const web = build({ format: 'inspect', version }, apk);
-    assert.equal(web.sha256, digest(apk));
-    assert.equal(web.min_sdk, native.min_sdk);
-    for (const key of ['package', 'application', 'activity', 'native', 'launch_properties', 'application_properties']) {
-      assert.equal(web[key], native[key], key);
-    }
-    assert.deepEqual(
-      web.native_libs,
-      native.native_payload.map(lib => lib.name)
-    );
+    verifyApk(build, join(dir, name));
   }
 });
 

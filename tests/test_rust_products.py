@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Exercise the products as installed, with no source modules or toolchain on PATH."""
 
+from hashlib import sha256
 from itertools import pairwise
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
@@ -10,8 +12,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
-from package_fixtures import apk, minimal_dex
+from package_fixtures import apk, elf, minimal_dex
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / 'build/bin'
@@ -99,6 +102,113 @@ class RustProducts(unittest.TestCase):
                 self.assertEqual(plan.pop('packaging')['bundled_api'], 32)
                 self.assertEqual(plan, report)
         self.assertFalse((self.work / '-').exists())
+
+    def test_inspect_and_plan_validate_configuration_splits(self):
+        cli = TOOLS / 'shiraz-cli'
+        (self.work / 'VERSION').write_text(VERSION)
+        build = self.work / 'build'
+        build.mkdir()
+        base = apk(build / 'base.apk', [('classes.dex', minimal_dex())])
+
+        def split(name, entry, data, *, package='org.example.app'):
+            path = build / f'{name}.apk'
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr(
+                    'AndroidManifest.xml',
+                    f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                       package="{package}" split="{name}">
+                       <application android:hasCode="false"/>
+                       </manifest>''',
+                )
+                archive.writestr(entry, data)
+            return path
+
+        lib = 'lib/arm64-v8a/libsample.so'
+        native = split('config.arm64_v8a', lib, elf(183))
+        lang = split('config.en', 'resources.arsc', b'fixture')
+        density = split('config.mdpi', 'resources.arsc', b'fixture')
+        inputs = ['--native-split', native, '--resource-split', density, '--resource-split', lang]
+        report = json.loads(self.success(cli, 'inspect', base, *inputs))
+        self.assertEqual(report['native_abis'], [])
+        self.assertEqual(
+            [part['name'] for part in report['splits']], [p.stem for p in (native, lang, density)]
+        )
+        first = report['splits'][0]
+        self.assertNotIn('path', first)
+        self.assertEqual(first['native_abis'], ['arm64-v8a'])
+        self.assertEqual(first['native_libraries'][0]['name'], lib)
+        plan = json.loads(self.success(cli, 'plan', base, *inputs, '--output', '-'))
+        self.assertFalse(plan.pop('packaging')['supported'])
+        self.assertEqual(report, plan)
+        for part, file in zip(report['splits'], (native, lang, density), strict=True):
+            digest = sha256(file.read_bytes()).hexdigest()
+            self.assertEqual(part['apk_sha256'], digest)
+            self.assertNotEqual(
+                self.invoke(cli, 'plan', base, *inputs, '--output', file).returncode, 0
+            )
+            self.assertEqual(sha256(file.read_bytes()).hexdigest(), digest)
+
+        foreign = split('config.foreign', lib, elf(183), package='org.example.other')
+        code = split('config.code', 'classes.dex', minimal_dex())
+        for args, reason in (
+            (['--native-split', foreign], 'package/version'),
+            (['--native-split', code], 'Unexpected code'),
+            (['--resource-split', native], 'Unexpected code'),
+            (['--resource-split', lang] * 2, 'Duplicate APK split name'),
+            (['--resource-split', lang] * 33, 'Too many resource splits'),
+        ):
+            with self.subTest(reason=reason):
+                result = self.invoke(cli, 'inspect', base, *args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(reason, result.stderr)
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux display label cache')
+    def test_label_cache_tracks_the_open_file_and_ignores_corruption(self):
+        cli = TOOLS / 'shiraz-cli'
+        target = self.work / 'sample.apk'
+
+        def write_label(path, text):
+            with zipfile.ZipFile(path, 'w') as archive:
+                archive.writestr(
+                    'AndroidManifest.xml',
+                    f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+                       package="org.example.app"><application android:label="{text}"/></manifest>''',
+                )
+
+        def label(*args, **env):
+            result = self.invoke(cli, 'label', *args, target, **env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)['label']
+
+        cache = self.work / 'cache/shiraz/labels'
+        write_label(target, 'First')
+        original = target.stat()
+        self.assertEqual(label(SHIRAZ_FAST_INSPECT='0'), 'First')
+        self.assertFalse(cache.exists())
+        self.assertEqual(label(), 'First')
+        (entry,) = cache.iterdir()
+        self.assertEqual(entry.stat().st_mode & 0o777, 0o400)
+        stored = entry.read_bytes()
+        self.assertTrue(stored.endswith(b'First'))
+        self.assertEqual(label('--'), 'First')
+        entry.chmod(0o600)
+        entry.write_bytes(stored[:-5] + b'Wrong')
+        entry.chmod(0o400)
+        self.assertEqual(label(), 'First')
+        self.assertEqual(entry.read_bytes(), stored)
+
+        # Both an in-place edit and an atomic replacement have the same size
+        # and modification time as the original archive.
+        for path, text in ((target, 'Other'), (self.work / 'new.apk', 'Third')):
+            write_label(path, text)
+            os.utime(path, ns=(original.st_atime_ns, original.st_mtime_ns))
+            if path != target:
+                path.replace(target)
+            self.assertEqual(target.stat().st_size, original.st_size)
+            self.assertEqual(label(), text)
+
+        target.unlink()
+        self.assertNotEqual(self.invoke(cli, 'label', target).returncode, 0)
 
     def test_plan_file_permissions_and_input_protection(self):
         cli = TOOLS / 'shiraz-cli'

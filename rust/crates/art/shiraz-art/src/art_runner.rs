@@ -692,9 +692,6 @@ pub(crate) fn run_inner(
     } else {
         (None, None)
     };
-    if opts.resource_splits.len() > 32 {
-        return Err(ArtError::Format("Too many resource splits".into()));
-    }
     if !opts.resource_splits.is_empty()
         && (!cfg!(target_os = "linux") || system != HostOs::Linux || !opts.sandbox)
     {

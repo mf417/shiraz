@@ -58,22 +58,21 @@ impl Slot {
     }
 
     fn base(env: &Env, path: &Path) -> Option<Self> {
-        let m = fs::metadata(path).ok()?;
-        let identity = (
-            m.dev(),
-            m.ino(),
-            m.len(),
-            m.mtime(),
-            m.mtime_nsec(),
-            m.ctime(),
-            m.ctime_nsec(),
-        );
-        let key = Sha256::new()
-            .chain_update(FORMAT)
-            .chain_update(path.as_os_str().as_encoded_bytes())
-            .chain_update(serde_json::to_vec(&identity).ok()?)
-            .finalize();
-        Self::new(env, path, key.into(), "base")
+        let key = file_key(path, &fs::metadata(path).ok()?, b"base")?;
+        Self::new(env, path, key, "base")
+    }
+
+    fn label(env: &Env, path: &Path, file: &File) -> Option<Self> {
+        if env.get("SHIRAZ_FAST_INSPECT").is_some_and(|s| s != "1") {
+            return None;
+        }
+        let key = file_key(path, &file.metadata().ok()?, b"label")?;
+        let dir = host_cache::directory(env, "labels")?;
+        // A collision evicts an entry. Reading always checks the entire key.
+        Some(Self {
+            path: dir.join(format!("{:02x}", key[0])),
+            key,
+        })
     }
 
     pub(crate) fn read(&self) -> Option<ApkReport> {
@@ -85,6 +84,53 @@ impl Slot {
             host_cache::write(&self.path, &self.key, &bytes);
         }
     }
+}
+
+fn file_key(path: &Path, m: &fs::Metadata, kind: &[u8]) -> Option<host_cache::Key> {
+    if !m.is_file() {
+        return None;
+    }
+    let identity = (
+        m.dev(),
+        m.ino(),
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    );
+    let key = Sha256::new()
+        .chain_update(FORMAT)
+        .chain_update(kind)
+        .chain_update(path.as_os_str().as_encoded_bytes())
+        .chain_update(serde_json::to_vec(&identity).ok()?)
+        .finalize();
+    Some(key.into())
+}
+
+/// Resolve a display label for a command-line query. This cache is never
+/// consulted for package identity, installation, launch or packaging.
+pub fn display_label(path: &Path, env: &Env) -> shiraz_apk::Result<String> {
+    const MAX_BYTES: usize = 1024;
+    let mut file = File::open(path)?;
+    let Some(slot) = Slot::label(env, path, &file) else {
+        return shiraz_apk::fast_resolve_label_from_reader(&mut file);
+    };
+    if let Some(bytes) = host_cache::read(&slot.path, &slot.key)
+        && bytes.len() <= MAX_BYTES
+        && let Ok(label) = std::str::from_utf8(&bytes)
+    {
+        return Ok(label.to_owned());
+    }
+    let label = shiraz_apk::fast_resolve_label_from_reader(&mut file)?;
+    // Use the open file for both observations, even if its path was replaced.
+    if label.len() <= MAX_BYTES
+        && let Ok(m) = file.metadata()
+        && file_key(path, &m, b"label") == Some(slot.key)
+    {
+        host_cache::write(&slot.path, &slot.key, label.as_bytes());
+    }
+    Ok(label)
 }
 
 pub fn inspect(apk: &Path, env: &Env) -> Result<(ApkReport, Option<StagedBase>)> {

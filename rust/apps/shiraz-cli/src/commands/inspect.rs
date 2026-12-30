@@ -8,7 +8,7 @@ use clap::Args;
 use serde_json::{Value, json};
 use shiraz_apk::{
     ApkReport, application_metadata_properties, extract_icon, inspect_apk_path,
-    registry_metadata_for_apk, resolve_label,
+    registry_metadata_for_apk,
 };
 use shiraz_platform::lock::atomic_write_private;
 use shiraz_platform::paths::resolve_non_strict;
@@ -20,6 +20,8 @@ use crate::commands::{CliError, CliResult, resolve_shiraz_paths};
 pub struct InspectArgs {
     #[command(flatten)]
     pub sdk: super::SdkOptions,
+    #[command(flatten)]
+    pub splits: super::SplitOptions,
     pub apk: PathBuf,
 }
 
@@ -83,6 +85,8 @@ fn is_valid_fdroid_package(s: &str) -> bool {
 struct Inspection {
     #[serde(flatten)]
     report: ApkReport,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    splits: Vec<shiraz_art::ConfigurationSplit>,
     #[serde(skip_serializing_if = "Option::is_none")]
     sdk: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -104,8 +108,14 @@ fn inspect(args: &InspectArgs) -> CliResult<Inspection> {
     } else {
         None
     };
+    let splits = shiraz_art::inspect_splits(
+        &report,
+        args.splits.native_split.as_deref(),
+        &args.splits.resource_splits,
+    )?;
     Ok(Inspection {
         report,
+        splits,
         sdk,
         packaging: None,
     })
@@ -138,7 +148,6 @@ fn plan_output(args: &PlanArgs) -> CliResult<Option<PathBuf>> {
     }
     let (root, _) = resolve_shiraz_paths();
     let output = resolve_non_strict(&args.output)?;
-    let apk_resolved = resolve_non_strict(&args.inspection.apk)?;
 
     let allowed_roots = ["build", "dist", "context"]
         .into_iter()
@@ -153,10 +162,16 @@ fn plan_output(args: &PlanArgs) -> CliResult<Option<PathBuf>> {
             "write generated plans under build/, dist/, or context/".to_owned(),
         ));
     }
-    if output == apk_resolved {
-        return Err(CliError::Message(
-            "output must not overwrite input APK".to_owned(),
-        ));
+    let splits = &args.inspection.splits;
+    for input in std::iter::once(&args.inspection.apk)
+        .chain(&splits.native_split)
+        .chain(&splits.resource_splits)
+    {
+        if output == resolve_non_strict(input)? {
+            return Err(CliError::Message(
+                "output must not overwrite input APK".to_owned(),
+            ));
+        }
     }
 
     Ok(Some(output))
@@ -165,12 +180,19 @@ fn plan_output(args: &PlanArgs) -> CliResult<Option<PathBuf>> {
 pub fn cmd_plan(args: PlanArgs) -> CliResult<i32> {
     let output = plan_output(&args)?;
     let mut plan = inspect(&args.inspection)?;
-    plan.packaging = Some(json!({
-        "format": "AppImage, Flatpak or macOS sidecar ZIP",
-        "bundled_api": API_LEVEL,
-        "art_aot": "not compiled by plan",
-        "tree_shaking": "disabled"
-    }));
+    plan.packaging = Some(if plan.splits.is_empty() {
+        json!({
+            "format": "AppImage, Flatpak or macOS sidecar ZIP",
+            "bundled_api": API_LEVEL,
+            "art_aot": "not compiled by plan",
+            "tree_shaking": "disabled"
+        })
+    } else {
+        json!({
+            "supported": false,
+            "reason": "Packaging requires a single APK. Use run to launch with configuration splits."
+        })
+    });
     write_inspection(&plan, output)
 }
 
@@ -181,7 +203,16 @@ pub fn cmd_icon(args: IconArgs) -> CliResult<i32> {
 }
 
 pub fn cmd_label(args: LabelArgs) -> CliResult<i32> {
-    let label = resolve_label(&args.apk)?;
+    #[cfg(target_os = "linux")]
+    let label = {
+        let env = ["XDG_CACHE_HOME", "HOME", "SHIRAZ_FAST_INSPECT"]
+            .into_iter()
+            .filter_map(|k| std::env::var(k).ok().map(|value| (k.to_owned(), value)))
+            .collect();
+        shiraz_art::launch_input::display_label(&args.apk, &env)?
+    };
+    #[cfg(not(target_os = "linux"))]
+    let label = shiraz_apk::resolve_label(&args.apk)?;
     println!("{}", serde_json::to_string(&json!({ "label": label }))?);
     Ok(0)
 }

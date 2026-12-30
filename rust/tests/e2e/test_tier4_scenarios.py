@@ -11,6 +11,7 @@ import re
 import shutil
 import socket
 import stat
+from statistics import median
 import struct
 import subprocess
 import sys
@@ -49,6 +50,24 @@ def _has_disallowed_glibc(symbols: list[str]) -> bool:
 
 @tier(4)
 class TestTier4RealWorldScenarios(unittest.TestCase):
+    def _check_app_label(self, apk: Path, env: dict[str, str]) -> str:
+        from shiraz.app_icon import resolve_label
+
+        expected = resolve_label(apk)
+        self.assertTrue(expected)
+        if adapters.get_active_mode() in ('rust', 'parity'):
+            # Check the cold result and every subsequent cached result. Use
+            # five warm processes so a context switch cannot decide the test.
+            samples = []
+            for _ in range(6):
+                result = adapters.run_cli(['label', str(apk)], env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)['label'], expected)
+                samples.append(result.elapsed_ms)
+            limit_ms = 5.0 if adapters.rust_profile() == 'release' else 50.0
+            self.assertLess(median(samples[1:]), limit_ms, samples)
+        return expected
+
     @feature(17)
     def test_scenario1_deltachat_synthetic_pipeline(self) -> None:
         """Scenario 1: Delta Chat-like multi-ABI APK inspect, <5ms label, icon, metadata, XDG."""
@@ -131,7 +150,6 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
     @unittest.skipUnless(fixtures.DELTACHAT_APK.is_file(), 'Delta Chat real APK not present')
     def test_scenario1b_deltachat_real_apk_pipeline(self) -> None:
         """Scenario 1b (external): Real Delta Chat APK inspect, label, icon, metadata, XDG."""
-        from shiraz.app_icon import resolve_label
         from shiraz.spectre_daemon import (
             ensure_mime_apk_handler,
             extract_launcher_icon_png,
@@ -147,19 +165,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             pkg = report['manifest']['package']
             self.assertEqual(pkg, 'chat.delta')
 
-            if adapters.get_active_mode() in ('rust', 'parity'):
-                adapters.run_cli(['label', str(apk)], env=env)
-                lbl_res = adapters.run_cli(['label', str(apk)], env=env)
-                self.assertEqual(lbl_res.returncode, 0, lbl_res.stderr)
-                label = json.loads(lbl_res.stdout)['label']
-                self.assertTrue(bool(label))
-                if adapters.rust_profile() == 'release':
-                    self.assertLess(lbl_res.elapsed_ms, 5.0)
-                else:
-                    self.assertLess(lbl_res.elapsed_ms, 50.0)
-            else:
-                label = resolve_label(apk)
-                self.assertTrue(bool(label))
+            label = self._check_app_label(apk, env)
 
             icon_dir = ws.root / 'dc-icon'
             ico = adapters.run_cli(['icon', str(apk), '--output-dir', str(icon_dir)], env=env)
@@ -292,32 +298,31 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
     @unittest.skipUnless(fixtures.OSMAND_APK.is_file(), 'OsmAnd real APK not present')
     def test_scenario2b_osmand_real_apk_pipeline(self) -> None:
         """Scenario 2b (external): Real OsmAnd APK inspect, label, native ELF, manifest_flags."""
-        from shiraz.app_icon import resolve_label
         from shiraz.elf import inspect_elf
         from shiraz.manifest_flags import normalize
 
         apk = fixtures.OSMAND_APK
         with fixtures.TempWorkspace() as ws:
             env = ws.env()
-            insp = adapters.run_cli(['inspect', str(apk)], env=env)
+            args = ['inspect', str(apk)]
+            native_apk = apk
+            if fixtures.OSMAND_NATIVE_SPLIT.is_file():
+                native_apk = fixtures.OSMAND_NATIVE_SPLIT
+                args.extend(['--native-split', str(native_apk)])
+            insp = adapters.run_cli(args, env=env)
             self.assertEqual(insp.returncode, 0, insp.stderr)
             report = json.loads(insp.stdout)
             self.assertEqual(report['manifest']['package'], 'net.osmand')
-            self.assertIn('arm64-v8a', report['native_abis'])
+            native_report = report
+            if native_apk != apk:
+                self.assertEqual(len(report['splits']), 1)
+                native_report = report['splits'][0]
+                self.assertEqual(
+                    native_report['apk_sha256'], fixtures.sha256_hex(native_apk.read_bytes())
+                )
+            self.assertIn('arm64-v8a', native_report['native_abis'])
 
-            if adapters.get_active_mode() in ('rust', 'parity'):
-                adapters.run_cli(['label', str(apk)], env=env)
-                lbl_res = adapters.run_cli(['label', str(apk)], env=env)
-                self.assertEqual(lbl_res.returncode, 0, lbl_res.stderr)
-                label = json.loads(lbl_res.stdout)['label']
-                self.assertTrue(bool(label))
-                if adapters.rust_profile() == 'release':
-                    self.assertLess(lbl_res.elapsed_ms, 5.0)
-                else:
-                    self.assertLess(lbl_res.elapsed_ms, 50.0)
-            else:
-                label = resolve_label(apk)
-                self.assertTrue(bool(label))
+            self._check_app_label(apk, env)
 
             adapters.require_rust_crate_verified('shiraz-apk')
             norm = normalize(apk, report['manifest'])
@@ -325,11 +330,11 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
             arm_libs = [
                 entry['name']
-                for entry in report['native_libraries']
+                for entry in native_report['native_libraries']
                 if entry['name'].startswith('lib/arm64-v8a/')
             ]
             self.assertTrue(arm_libs)
-            with zipfile.ZipFile(apk) as zf:
+            with zipfile.ZipFile(native_apk) as zf:
                 elf_rep = inspect_elf(zf.read(arm_libs[0]))
             self.assertEqual(elf_rep['bits'], 64)
             self.assertEqual(elf_rep['machine'], 183)
@@ -661,13 +666,17 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
                 py_env = getattr(d, 'py_env', None)
                 py_reg = getattr(d, 'py_reg_dir', None)
-                ctl_res = adapters.run_cli(
-                    ['status'], argv0_name='shiraz-ctl', env=env, parity_py_env=py_env
-                )
-                self.assertEqual(ctl_res.returncode, 0, ctl_res.stderr)
-                self.assertTrue(json.loads(ctl_res.stdout)['ok'])
-                if adapters.get_active_mode() in ('rust', 'parity'):
-                    self.assertLess(ctl_res.elapsed_ms, 5.0)
+                measure = adapters.get_active_mode() in ('rust', 'parity')
+                samples = []
+                for _ in range(5 if measure else 1):
+                    ctl_res = adapters.run_cli(
+                        ['status'], argv0_name='shiraz-ctl', env=env, parity_py_env=py_env
+                    )
+                    self.assertEqual(ctl_res.returncode, 0, ctl_res.stderr)
+                    self.assertTrue(json.loads(ctl_res.stdout)['ok'])
+                    samples.append(ctl_res.elapsed_ms)
+                if measure:
+                    self.assertLess(median(samples), 5.0, samples)
 
                 cfg = d.request({'cmd': 'configure', 'width': 400, 'height': 765})
                 self.assertTrue(cfg['ok'])

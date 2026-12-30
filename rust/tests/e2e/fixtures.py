@@ -21,9 +21,9 @@ import zlib
 
 ANDROID_NS = 'http://schemas.android.com/apk/res/android'
 
-DELTACHAT_APK = Path('/home/spectre/shiraz/tmp-shiraz-check/deltachat-gplay-release-2.62.0.apk')
-OSMAND_APK = Path('/home/spectre/net.osmand-5.5.1.apk')
-FDROID_APK = Path('/home/spectre/Downloads/F-Droid.apk')
+DELTACHAT_APK = Path(os.environ.get('SHIRAZ_TEST_DELTACHAT_APK', ''))
+OSMAND_APK = Path(os.environ.get('SHIRAZ_TEST_OSMAND_APK', ''))
+OSMAND_NATIVE_SPLIT = Path(os.environ.get('SHIRAZ_TEST_OSMAND_NATIVE_SPLIT', ''))
 
 DEVICE_PROFILE_KEYS = (
     'build.model',
@@ -360,9 +360,7 @@ def build_axml_manifest(
                 struct.pack('<IIIHBBI', idx(ns), idx(name), raw_idx, 8, 0, dtype, data)
             )
         head = struct.pack('<HHIII', 0x102, 16, 36 + len(attr_bytes), 1, 0xFFFFFFFF)
-        head += struct.pack(
-            '<IIHHHHHH', 0xFFFFFFFF, idx(tag), 20, 20, len(attrs), 0, 0, 0
-        )
+        head += struct.pack('<IIHHHHHH', 0xFFFFFFFF, idx(tag), 20, 20, len(attrs), 0, 0, 0)
         end = struct.pack('<HHIIIII', 0x103, 16, 24, 1, 0xFFFFFFFF, 0xFFFFFFFF, idx(tag))
         return head + bytes(attr_bytes) + children + end
 
@@ -1054,9 +1052,7 @@ def properties_text_encode(values: Mapping[str, object]) -> str:
             escapes.get(ch, ('\\u%04x' % ord(ch)) if ord(ch) < 32 else ch) for ch in str(val)
         )
 
-    return ''.join(
-        f'{esc(k)}={esc(v)}\n' for k, v in sorted(values.items()) if v is not None
-    )
+    return ''.join(f'{esc(k)}={esc(v)}\n' for k, v in sorted(values.items()) if v is not None)
 
 
 # ---- Platform & Runtime Mock Builders ----

@@ -186,7 +186,9 @@ Use configuration APKs from the same package and release. Omit
 
 ```sh
 cli=./bin/shiraz
-"$cli" inspect base.apk --use-sdk 32
+"$cli" inspect base.apk --use-sdk 32 \
+  --native-split config.arm64_v8a.apk --resource-split config.mdpi.apk \
+  --resource-split config.en.apk
 "$cli" run base.apk --use-sdk 32 --digitalis-system "$DIGITALIS_GUEST_SYSTEM" \
   --native-split config.arm64_v8a.apk --resource-split config.mdpi.apk \
   --resource-split config.en.apk --isolate
@@ -195,6 +197,12 @@ cli=./bin/shiraz
 "$cli" run application.apk --use-sdk 33 --digitalis-system "$DIGITALIS_GUEST_SYSTEM" \
   --allow-network --network-check https://www.tiktok.com
 ```
+
+`inspect` and `plan` check the configuration file contents, package,
+version and split names without starting ART. Each split has its own entry
+in the `splits` array, sorted by name. A matching package and version do
+not prove a shared signing identity. Linux checks profile access at launch.
+Use a single APK for packaging and registered sessions.
 
 The CLI selects the ABI after inspecting splits. A host-native ABI takes
 precedence. DEX-only and host-native apps need no Digitalis installation.
@@ -280,6 +288,12 @@ precompile the boot image, framework and app. The sandbox mounts only the
 selected compiled inputs. A missing or stale entry falls back to runtime
 compilation. Use `SHIRAZ_FAST_INSPECT=0`, `SHIRAZ_CACHE_NATIVE_LIBS=0` or
 `SHIRAZ_AOT_DIR=` to isolate these costs during a direct launch.
+
+On Linux, `shiraz label` keeps up to 256 short display labels under
+`$XDG_CACHE_HOME/shiraz/labels`. Each entry checks the open file's device,
+inode, size, modification time and change time, plus the parser version.
+Set `SHIRAZ_FAST_INSPECT=0` to read the APK directly without storing a
+label. Installation, launch and packaging never use these display entries.
 
 ### Inspect page transitions
 

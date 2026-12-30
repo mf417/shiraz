@@ -85,6 +85,7 @@ image = { version = "0.25.6", default-features = false, features = ["png", "jpeg
 libc = "0.2.191"
 lzma-rs = "0.3.0"
 lzma-rust2 = { version = "0.27.0", default-features = false, features = ["std", "encoder", "xz"] }
+memchr = "2.8.3"
 memmap2 = "0.9.12"
 png = "0.17.16"
 rusqlite = { version = "0.43", features = ["bundled"] }

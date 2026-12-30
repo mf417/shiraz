@@ -4,17 +4,49 @@
 
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use shiraz_apk::{ApkReport, BoundedZip, inspect_apk_reader, is_native_so_path};
+use serde::Serialize;
+use shiraz_apk::{
+    ApkReport, BoundedZip, NativeLibraryReport, inspect_apk_reader, is_native_so_path,
+};
 
 use crate::{ArtError, Result, RunActivityOptions};
 
-pub(crate) struct Split {
+/// A configuration APK matched to its base package and version. Local mount
+/// paths are private to the launcher. Each split keeps its own digest.
+#[derive(Debug, Serialize)]
+pub struct Split {
     pub name: String,
-    pub path: PathBuf,
+    #[serde(skip)]
+    pub(crate) path: PathBuf,
+    #[serde(rename = "apk_sha256")]
     pub digest: String,
     pub native_abis: Vec<String>,
+    pub native_libraries: Vec<NativeLibraryReport>,
+}
+
+/// Inspect the configuration files using the same content limits and matching
+/// rules as a direct launch. This operation never opens an app profile or
+/// grants access to data. Signer checks for profile access happen at launch.
+pub fn inspect_splits(
+    base: &ApkReport,
+    native: Option<&Path>,
+    resources: &[PathBuf],
+) -> Result<Vec<Split>> {
+    collect_splits(
+        base,
+        native,
+        resources,
+        #[cfg(target_os = "linux")]
+        None,
+    )
+}
+
+#[cfg(target_os = "linux")]
+struct Launch<'a> {
+    files: &'a crate::private_files::PrivateFiles,
+    env: &'a std::collections::BTreeMap<String, String>,
 }
 
 pub(crate) fn stage(
@@ -26,26 +58,46 @@ pub(crate) fn stage(
             "Registered split APK launch is not implemented".into(),
         ));
     }
-    let parts = opts
-        .native_split
-        .iter()
+    collect_splits(
+        &opts.report,
+        opts.native_split.as_deref(),
+        &opts.resource_splits,
+        #[cfg(target_os = "linux")]
+        files.map(|files| Launch {
+            files,
+            env: &opts.environ,
+        }),
+    )
+}
+
+fn collect_splits(
+    base: &ApkReport,
+    native: Option<&Path>,
+    resources: &[PathBuf],
+    #[cfg(target_os = "linux")] launch: Option<Launch<'_>>,
+) -> Result<Vec<Split>> {
+    if resources.len() > 32 {
+        return Err(ArtError::Format("Too many resource splits".into()));
+    }
+    let parts = native
+        .into_iter()
         .map(|p| (p, true))
-        .chain(opts.resource_splits.iter().map(|p| (p, false)));
+        .chain(resources.iter().map(|p| (p.as_path(), false)));
     let mut splits: Vec<Split> = Vec::new();
     let mut budget = shiraz_apk::MAX_TOTAL;
     for (source, native) in parts {
         let path = source.canonicalize()?;
         #[cfg(target_os = "linux")]
-        let (path, staged) = if let Some(files) = files {
-            let (copy, digest) = files.apk(&path, splits.len() + 1)?;
-            let slot = crate::launch_input::Slot::split(&opts.environ, &path, &digest);
+        let (path, staged) = if let Some(ctx) = &launch {
+            let (copy, digest) = ctx.files.apk(&path, splits.len() + 1)?;
+            let slot = crate::launch_input::Slot::split(ctx.env, &path, &digest);
             (copy, Some((digest, slot)))
         } else {
             (path, None)
         };
         let split = inspect(
             path,
-            &opts.report,
+            base,
             native,
             &mut budget,
             #[cfg(target_os = "linux")]
@@ -55,8 +107,8 @@ pub(crate) fn stage(
             return Err(ArtError::Format("Duplicate APK split name".into()));
         }
         #[cfg(target_os = "linux")]
-        let split = if let Some(files) = files {
-            files.name_split(split)?
+        let split = if let Some(ctx) = &launch {
+            ctx.files.name_split(split)?
         } else {
             split
         };
@@ -167,5 +219,6 @@ fn validate(path: PathBuf, base: &ApkReport, native: bool, info: ApkReport) -> R
         path,
         digest: info.apk_sha256,
         native_abis: info.native_abis,
+        native_libraries: info.native_libraries,
     })
 }

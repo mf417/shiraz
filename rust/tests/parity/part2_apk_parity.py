@@ -25,7 +25,12 @@ from shiraz.app_icon import (
     resolve_label as py_resolve_label,
 )
 from shiraz.elf import ElfError, inspect_elf as py_inspect_elf
-from shiraz.manifest import ANDROID, ManifestError, inspect_manifest as py_inspect_manifest
+from shiraz.manifest import (
+    ANDROID,
+    BinaryXml,
+    ManifestError,
+    inspect_manifest as py_inspect_manifest,
+)
 from shiraz.manifest_flags import (
     normalize as py_normalize_flags,
     resolve_boolean as py_resolve_boolean,
@@ -45,6 +50,69 @@ import test_manifest
 RUST_ROOT = Path(__file__).resolve().parents[2]
 DELTACHAT_APK = Path(os.environ.get("SHIRAZ_TEST_DELTACHAT_APK", ""))
 OSMAND_APK = Path(os.environ.get("SHIRAZ_TEST_OSMAND_APK", ""))
+
+
+def _literal_uri_rules(parser, intent_filter):
+    """Read URI constraints directly from the archived binary XML decoder."""
+    prefix = "{" + ANDROID + "}"
+    suffixes = ["", "Prefix", "Pattern", "AdvancedPattern", "Suffix"]
+    rules = []
+    for element in intent_filter.findall("data"):
+        for key, value in element.attrib.items():
+            field = key.removeprefix(prefix)
+            if (
+                field == key
+                or parser.typed_values[id(element), key][0] != 3
+                or len(value.encode()) > 4096
+            ):
+                return []
+            if field == "host" and value:
+                port = element.get(prefix + "port")
+                if port is not None and (
+                    not port.isascii() or not port.isdecimal() or int(port) > 65535
+                ):
+                    return []
+                rules.append({"Authority": {"host": value, "port": int(port) if port else None}})
+            elif field == "port":
+                if not element.get(prefix + "host"):
+                    return []
+            elif field not in ("scheme", "mimeType"):
+                part = "path" if field.startswith("path") else "ssp"
+                suffix = field.removeprefix(part)
+                if suffix not in suffixes:
+                    return []
+                kind = "Path" if part == "path" else "Part"
+                rules.append({kind: {"value": value, "pattern": suffixes.index(suffix)}})
+    if len(rules) > 1024:
+        return []
+    if any("Path" in r for r in rules) and not any("Authority" in r for r in rules):
+        return []
+    return rules
+
+
+def _real_apk_report(apk, archived):
+    # The archived report flags restricted filters as unsupported. Rust also
+    # retains the actual constraints. Compare those to the APK, keeping all
+    # original fields (including unsupported_data) in the expected report.
+    expected = deepcopy(archived)
+    with zipfile.ZipFile(apk) as archive, archive.open("AndroidManifest.xml") as stream:
+        parser = BinaryXml(stream.read(4 * 1024 * 1024))
+    root = parser.parse()
+    for tag, key in (
+        ("activity", "activities"),
+        ("activity-alias", "activity_aliases"),
+        ("service", "services"),
+        ("receiver", "receivers"),
+        ("provider", "providers"),
+    ):
+        elements = root.findall(f"application/{tag}")
+        for element, info in zip(elements, expected["manifest"][key], strict=True):
+            for node, record in zip(element.findall("intent-filter"), info["filters"], strict=True):
+                if record["unsupported_data"] and record["scheme"]:
+                    rules = _literal_uri_rules(parser, node)
+                    if rules:
+                        record["uri_data"] = rules
+    return expected
 
 
 class ApkParityTests(unittest.TestCase):
@@ -622,7 +690,7 @@ class ApkParityTests(unittest.TestCase):
                     {"op": "inspect_apk", "path": str(apk_path), "require_dex": True}
                 )
                 self.assertTrue(rs_rep["ok"], rs_rep)
-                self.assertEqual(rs_rep["report"], py_rep)
+                self.assertEqual(rs_rep["report"], _real_apk_report(apk_path, py_rep))
 
                 py_norm = py_normalize_flags(apk_path, py_rep["manifest"])
                 rs_norm = self.call(

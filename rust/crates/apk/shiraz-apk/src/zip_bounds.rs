@@ -21,10 +21,25 @@ const MAX_CD_READ: u64 = 64 * 1024 * 1024;
 
 /// Check whether a ZIP entry path is safe (no leading `/`, no `..` POSIX segment, no `\`, no `\0`).
 pub fn is_safe_entry_name(name: &str) -> bool {
-    !name.starts_with('/')
-        && !name.contains('\\')
-        && !name.contains('\0')
-        && !name.split('/').any(|part| part == "..")
+    is_safe_name_bytes(name.as_bytes())
+}
+
+// The targeted scan works on raw names, including ZIP's legacy encodings.
+// Both readers use the same path rules without allocating or decoding names.
+fn is_safe_name_bytes(name: &[u8]) -> bool {
+    if name.first() == Some(&b'/') {
+        return false;
+    }
+    for i in memchr::memchr3_iter(0, b'\\', b'.', name) {
+        if name[i] != b'.' {
+            return false;
+        }
+        let rest = &name[i..];
+        if (i == 0 || name[i - 1] == b'/') && (rest == b".." || rest.starts_with(b"../")) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Match `^lib/[^/]+/[^/]+\.so$`.
@@ -913,11 +928,7 @@ pub fn find_target_entries<R: Read + Seek>(
                                 }
                             }
 
-                            if effective_name.starts_with(b"/")
-                                || effective_name.contains(&b'\\')
-                                || effective_name.contains(&0)
-                                || effective_name.split(|&b| b == b'/').any(|seg| seg == b"..")
-                            {
+                            if !is_safe_name_bytes(effective_name) {
                                 return Err(ApkError::Format(
                                     "duplicate or unsafe archive entry".to_owned(),
                                 ));
@@ -1073,8 +1084,30 @@ pub fn read_targeted_entry<R: Read + Seek>(
 }
 
 #[cfg(test)]
-mod budget_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn raw_and_decoded_names_obey_the_same_path_rules() {
+        let parts = [
+            "", "a", ".", "..", "...", ".hidden", "a..", "..x", "a.b", "نقشه", "\\", "\0",
+        ];
+        for head in parts {
+            for middle in parts {
+                for tail in parts {
+                    let name = format!("{head}/{middle}/{tail}");
+                    let valid = !name.starts_with('/')
+                        && !name.contains(['\\', '\0'])
+                        && !name.split('/').any(|p| p == "..");
+                    assert_eq!(is_safe_entry_name(&name), valid, "{name:?}");
+                }
+            }
+        }
+        assert!(!is_safe_name_bytes(b".."));
+        assert!(!is_safe_name_bytes(b"res/\xff/../drawable"));
+        assert!(is_safe_name_bytes(b"res/\xff/icon.png"));
+    }
+
     #[test]
     fn large_package_budget_is_bounded() {
         assert_eq!(apk_budget(1), MAX_TOTAL);

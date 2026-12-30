@@ -264,15 +264,11 @@ pub fn try_fast_label(effective_args: &[OsString]) -> Option<ExitCode> {
     if arg == "-h" || arg == "--help" || arg == "--version" || arg.starts_with('-') {
         return None;
     }
-    match shiraz_apk::resolve_label(Path::new(arg)) {
-        Ok(label) => {
-            if let Ok(json_line) = serde_json::to_string(&serde_json::json!({ "label": label })) {
-                println!("{json_line}");
-                Some(ExitCode::SUCCESS)
-            } else {
-                Some(ExitCode::from(1))
-            }
-        }
+    use crate::commands::inspect::{LabelArgs, cmd_label};
+    match cmd_label(LabelArgs {
+        apk: PathBuf::from(arg),
+    }) {
+        Ok(_) => Some(ExitCode::SUCCESS),
         Err(err) => {
             eprintln!("shiraz: {err}");
             Some(ExitCode::from(1))

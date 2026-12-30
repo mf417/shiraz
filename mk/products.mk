@@ -18,7 +18,7 @@ CLI_TOOLS := shiraz-cli shiraz-daemon $(if $(filter Linux,$(shell uname -s)),shi
 WEB_LISTEN ?= 127.0.0.1:8080
 WASM_TARGET := wasm32-unknown-unknown
 
-.PHONY: runtime products build-tools cli web web-run web-check web-apk-check browser-fixture browser-site-check builder builder-check builder-js-test
+.PHONY: runtime products build-tools cli web web-run web-check web-apk-check browser-fixture browser-site-check builder builder-check builder-js-test builder-apk-check
 products: web builder build-tools
 
 # Common commands that don't require ART to discover.
@@ -38,6 +38,7 @@ help:
 		'make browser-runtime Build the arm64 browser disk from a staged AppDir' \
 		'make browser-site    Package both architectures with the built website' \
 		'make builder         Compile the browser assembler to WebAssembly' \
+		'make builder-apk-check APK=...  Compare CLI and WebAssembly metadata on a local APK' \
 		'make landing-dev     Serve the site after npm ci --prefix landing' \
 		'make rust-doc        Generate and check the Rust workspace documentation' \
 		'make products-check  Check the CLI, WebRTC, site and browser builder' \
@@ -136,6 +137,10 @@ builder:
 
 builder-check: builder-js-test
 	$(CARGO) test --locked --manifest-path "$(RUST_MANIFEST)" -p shiraz-pkg -p shiraz-ostree -p shiraz-builder-wasm
+
+builder-apk-check: builder cli
+	@test -f "$(APK)" || { echo 'Usage: make builder-apk-check APK=/path/to/app.apk'; exit 1; }
+	node landing/scripts/verify-apk.mjs "$(APK)"
 
 builder-js-test: builder cli
 	node --test landing/scripts/builder.test.mjs
