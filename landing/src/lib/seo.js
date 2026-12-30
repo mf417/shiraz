@@ -19,11 +19,11 @@ export const homeFaqs = [
   },
   {
     q: 'Which operating systems and CPU architectures does Shiraz support?',
-    a: 'Linux x86_64 and ARM64 are the primary targets, with prebuilt browser bases, AppImages, Flatpak bundles, and WebRTC streaming. Apple Silicon macOS (ARM64) is an active experimental port with native Metal/ANGLE zero-copy graphics, pinned MoltenVK v1.4.2 Metal Vulkan, VideoToolbox/libvpx/AudioToolbox media, synchronized MediaPlayer H.264/AAC A/V playback, AndroidKeyStore persistence, Mach-O interpose host shims, opt-in guest ELF/Bionic loader (memfd_create, synthetic /proc/*, GDB/LLDB __jit_debug_register_code, and 15-library guest NDK provider map), and signed/notarizable .app + macOS Browser Base ZIP packaging. Windows x64 and ARM64 have a CI-verified Win32, DXGI, WASAPI, Media Foundation, and MSIX native foundation while Win32 ART integration continues.'
+    a: 'Use Linux x86_64 or ARM64 for Shiraz Web and Linux packages. The experimental Apple Silicon port uses a native launcher and the Rust CLI. On Windows, CI tests host components and packaging tools. Running an APK there remains in development.'
   },
   {
     q: 'Are Android apps sandboxed in Shiraz?',
-    a: 'Yes, OS-level process sandboxing is enabled by default across shiraz run, shiraz install-desktop, shiraz daemon, and Linux AppImages (--no-sandbox to opt out; --no-network or --no-internet to deny sockets), using Linux Landlock LSM + PR_SET_NO_NEW_PRIVS + seccomp-BPF, macOS Seatbelt + App Sandbox entitlements, and Windows Job Objects + Restricted Tokens, alongside Flatpak bubblewrap bundles. Because host process confinement is not Android’s full per-UID/SELinux sandbox, still only run APKs you trust.'
+    a: 'The Rust CLI runs supported APKs in a private Linux filesystem with Landlock and seccomp enabled by default. AppImage, Flatpak and macOS launches have separate policies. See SECURITY.md for the limits of each mode and use only APKs you trust.'
   },
   {
     q: 'Does Shiraz include Google Play Services or the Play Store?',
@@ -42,7 +42,7 @@ export const compatibilityFaqs = [
   },
   {
     q: 'How far along are the native macOS and Windows ports?',
-    a: 'On Apple Silicon macOS, 67 of 92 tracked native host checklist items are verified, 7 are partial, and 18 are open (closing Graphics & Metal/ANGLE 17/17 alongside Input & windowing 9/9, OS Primitives 9/9, and Platform services 10/10, and enabling darwin-arm64 mterp + guest FUTEX_WAKE_OP), with Wave 7 live 239-case API probe walkthrough on 7565cacc / 0.372.0 recording 220 PASS, 19 SKIPPED (17 manual + 2 absent Darwin hardware: sensors, vibrator), 0 FAIL, 0 UNSUPPORTED, and 0 TIMEOUT under Seatbelt (with device-camera) and SHIRAZ_GUEST_LOADER=1 (turning hardware.camera_inventory to PASS via NativeCapture.cameraCount(), alongside host-backed EGL14, GLES20.glIsEnabled/glGetBufferParameteriv, Darwin SecKeyCreateRandomKey RSA keygen, HostServerSocket mDNS bypass & ApplicationTrustManager cause propagation, guest ASharedMemory_*/AHardwareBuffer_* exports, Seatbelt LocalSocket, and SeekBar fixes), alongside live Metal/ANGLE mterp walkthroughs and benchmarks of OsmAnd+ (4.58 s WarmArtPool / 9.83 s warm / 10.98 s cold medians; vector maps, offline search, turn-by-turn routing/navigation, 468 MB HTTPS downloads, resize, zoom persistence), F-Droid v2.0.2 (1.71 s WarmArtPool / 2.90 s cold), Math, Editor, Crossword, SolitaireCG, 2048 (406.46 ms WarmArtPool / 1.12 s warm / 2.56 s cold), Dodge, Patolli, BobBall, and Bouncy, Skia Ganesh RuntimeShader (SkRuntimeEffect) + RGB_565 Bitmap opacity tracking, AudioTrack.MODE_STATIC + legacy channel masks, live MoltenVK v1.4.2 Metal Vulkan 1.2/1.4.357 (Apple M2 Pro, PackageManager level=1, and interactive Godot 4.3 Abra-Ca Bubble Level 1/menu/pause/resize gameplay), verified ART MAP_JIT/mach_vm_remap/fault primitives, synchronized MediaPlayer H.264/AAC A/V playback, libvpx VP8 decode, guest 16 KiB RELRO boundary compat, readable CLOCK_MONOTONIC_RAW/CPU clocks, memfd_create, synthetic /proc/{self/maps,self/exe,cpuinfo,meminfo}, GDB/LLDB __jit_debug_register_code, all 15 guest NDK providers (including 154 typed GLES2/3 exports, AAsset_* length/seek, libaaudio.so, libmediandk.so, libGLESv1_CM.so, libvulkan.so), Developer ID --timestamp/TeamIdentifier/notarytool signing, and macOS Browser Base ZIP verification. On Windows x64/ARM64, 34 of 37 native host items pass 3-OS CI (closing Graphics & DXGI/Vulkan 7/7 via live HWND D3D11 swapchain render/readback/DPI smoke alongside Platform services 8/8 with HostContentPicker) and the remaining 3 are partial foundations (Win32 ART NativeBridge v3 + guest ELF/SysV↔Win64 thunks, pinned patches/art-win32-build.patch + bootstrap_windows.py, and live physical Media Foundation webcam capture) while live Win32 libart.dll execution remains open.'
+    a: 'The experimental Apple Silicon launcher uses the Rust CLI for inspection and app sessions. Shiraz Builder can add APK data alongside a signed Mac app. Windows tests cover native components and portable or MSIX staging. A complete Windows APK launch is still open.'
   },
   {
     q: 'Why does Shiraz not publish a single whole-Android compatibility percentage?',
@@ -57,11 +57,11 @@ export const compareFaqs = [
   },
   {
     q: 'How does Shiraz compare to Android Translation Layer (ATL)?',
-    a: 'ATL is the pioneering standalone-ART Linux translation layer that Shiraz learned from first (and Shiraz ships ATL’s bionic_translation linker under its original notice). Unlike ATL’s GTK4 widget mapping on Linux, Shiraz is GTK-free and uses SDL2 with native graphics bridges across Linux, macOS, and Windows, adding a browser AppImage/Flatpak builder, WebRTC streaming, and warm ART standby pre-warming.'
+    a: 'ATL pioneered a Linux translation layer using standalone ART. Shiraz uses its bionic_translation linker under the original notice. Shiraz adds SDL2 presentation, local browser packaging, WebRTC streaming and warm standby.'
   },
   {
     q: 'How does Shiraz compare to Mac.apk on Apple Silicon Macs?',
-    a: 'Mac.apk is Apple Silicon macOS-only, converts DEX to JVM bytecode (dex2jvm on OpenJDK 21), uses AGPL-3.0 plus commercial licensing, and currently reports more fully working apps (57 of 79 unique tested: 14 partial, 7 fail, 1 untested), including real WKWebView and wire-protocol GMS. Shiraz runs DEX directly on standalone ART under GPL-3.0-only with default-on Seatbelt sandboxing across Linux, Apple Silicon macOS, and Windows from one codebase.'
+    a: 'Mac.apk runs on Apple Silicon using dex2jvm and OpenJDK. Shiraz runs DEX on standalone ART and uses the same Rust CLI on Linux and experimental Apple Silicon builds.'
   },
   {
     q: 'Does Shiraz require root permissions or the Linux binder kernel module?',
@@ -103,7 +103,7 @@ const websiteNode = {
   name: 'Shiraz',
   url: `${SITE_URL}/`,
   inLanguage: 'en',
-  description: 'Open-source, GTK-free Android compatibility layer and local browser AppImage/Flatpak APK builder for Linux, macOS, and Windows.',
+  description: 'An open-source Android compatibility layer with a Rust CLI, WebRTC streaming and local browser packaging for Linux and Apple Silicon Macs.',
   publisher: { '@id': `${SITE_URL}/#organization` }
 };
 
@@ -152,7 +152,7 @@ export function homeJsonLd(version) {
         softwareVersion: version,
         applicationCategory: 'UtilitiesApplication',
         applicationSubCategory: 'Android Compatibility Layer',
-        operatingSystem: 'Linux (x86_64, ARM64), macOS (Apple Silicon ARM64), Windows (x64, ARM64)',
+        operatingSystem: 'Linux (x86_64, ARM64), macOS (Apple Silicon, experimental)',
         license: 'https://www.gnu.org/licenses/gpl-3.0.html',
         isAccessibleForFree: true,
         url: `${SITE_URL}/`,
@@ -161,7 +161,7 @@ export function homeJsonLd(version) {
         image: SOCIAL_IMAGE,
         author: { '@id': `${SITE_URL}/#organization` },
         description:
-          'Run supported Android APKs natively on Linux, Apple Silicon macOS, and Windows without a virtual machine, container, or kernel binder module. Includes a local Rust/Wasm browser builder for Linux AppImages and sandboxed Flatpak bundles.',
+          'Run supported APKs with standalone ART on Linux or experimental Apple Silicon builds. Use the same Rust packaging code from the CLI or in the browser.',
         keywords:
           'Android on Linux, Android compatibility layer, run APK on Linux, APK to AppImage, APK to Flatpak, Android on Apple Silicon macOS, Waydroid alternative, GTK-free Android runtime, standalone ART',
         featureList: [
@@ -169,10 +169,10 @@ export function homeJsonLd(version) {
           'All 4,445 Android 15 / API 35 java framework class surfaces across 49 packages',
           'All 15 tracked API 35 NDK C/C++ libraries (887 audited symbols)',
           'Zero-copy GBM/DMA-BUF graphics on Linux and ANGLE-Metal IOSurface on macOS, plus guest/host Vulkan bridging',
-          'Client-side Rust WebAssembly Builder for Linux AppImage and sandboxed Flatpak (.flatpak) bundles (CLI --digitalis ARM64 bundling)',
-          'WebRTC browser streaming (Shiraz Web) for desktop and Linux phones',
+          'Rust package writers compiled to WebAssembly for Linux AppImage and Flatpak bundles and Apple Silicon sidecar ZIPs',
+          'Shiraz Web streams a host session launched by the Rust CLI over WebRTC',
           'GTK-free SDL2 presentation, gamepads, pointer capture, and controller rumble across Linux, macOS, and Windows',
-          'Default-on cross-platform OS sandboxing (Landlock/seccomp, Seatbelt, Job Object, and Flatpak bubblewrap)'
+          'Linux CLI isolation with Landlock, private filesystem views and seccomp'
         ],
         offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
         sameAs: [REPO_URL]

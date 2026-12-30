@@ -51,15 +51,15 @@
   });
 </script>
 <svelte:head>
-  <title>Shiraz — Run Android™ apps natively on Linux, macOS and Windows</title>
-  <meta name="description" content="Run supported Android™ APKs natively on Linux, Apple Silicon macOS, and Windows without a virtual machine or Waydroid. Package an AppImage or sandboxed Flatpak locally in your browser." />
+  <title>Shiraz — Run Android™ apps on Linux and Apple Silicon Macs</title>
+  <meta name="description" content="Run supported Android™ apps on Linux or try the experimental Apple Silicon port. Package an APK locally as an AppImage, Flatpak or Mac app with Shiraz Builder." />
   <meta name="robots" content={ROBOTS_INDEX} />
   <link rel="canonical" href="https://shiraz.foo/" />
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:site_name" content="Shiraz" />
-  <meta property="og:title" content="Shiraz — Run Android™ apps natively on Linux, macOS and Windows" />
-  <meta property="og:description" content="Open-source, GTK-free Android™ compatibility layer for Linux, macOS and Windows. Build a Linux AppImage or Flatpak locally in your browser. No virtual machine." />
+  <meta property="og:title" content="Shiraz — Run Android™ apps on Linux and Apple Silicon Macs" />
+  <meta property="og:description" content="Use the Rust CLI to run a supported APK, build a package locally in your browser or stream a Linux app with Shiraz Web." />
   <meta property="og:url" content="https://shiraz.foo/" />
   <meta property="og:image" content="https://shiraz.foo/social-card.png" />
   <meta property="og:image:type" content="image/png" />
@@ -67,8 +67,8 @@
   <meta property="og:image:height" content="630" />
   <meta property="og:image:alt" content="Shiraz. Your Android™ apps. A little more at home. Android™ apps on Linux, macOS and Windows." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Shiraz — Run Android™ apps natively on Linux, macOS and Windows" />
-  <meta name="twitter:description" content="Open-source Android™ compatibility layer for Linux, macOS and Windows. Package an AppImage or Flatpak locally in your browser with no VM." />
+  <meta name="twitter:title" content="Shiraz — Run Android™ apps on Linux and Apple Silicon Macs" />
+  <meta name="twitter:description" content="Run supported APKs on Linux and Apple Silicon Macs. Build AppImages, Flatpaks and Mac app packages locally in your browser." />
   <meta name="twitter:image" content="https://shiraz.foo/social-card.png" />
   <meta name="twitter:image:alt" content="Shiraz — Your Android™ apps. A little more at home." />
   {@html serializeJsonLd(homeJsonLd(__SHIRAZ_VERSION__))}
@@ -99,7 +99,12 @@
       </div>
     </section>
     <section class="experimental-notice" aria-labelledby="experimental-title">
-      <div class="experimental-inner"><h2 id="experimental-title">Still experimental.</h2><p>Compatibility grows app by app, and some features are still missing.</p><p class="experimental-macos">On Apple Silicon Macs, 67/92 tracked host items are verified (closing Graphics 17/17, Input 9/9, OS Primitives 9/9, and Platform services 10/10): full SDL2 gamepads, <code>View.requestPointerCapture()</code>, dual-motor rumble &amp; 48-axis <code>MotionEvent</code>, Mach-O <code>__DATA,__interpose</code> shims, <code>AndroidKeyStore</code> (AES/RSA/EC/HMAC), synchronized <code>MediaPlayer</code> H.264/AAC A/V playback, pinned <code>libvpx</code> VP8 decode, VideoToolbox and AudioToolbox media, wired WarmArtPool standby, ART MAP_JIT/mach_vm_remap primitives, pinned MoltenVK v1.4.2 Metal Vulkan 1.1/1.2/1.4 (GPU-backed swapchain present, 370-entry guest ELF64 Vulkan table &amp; live Godot 4.3 <em>Abra-Ca Bubble</em> interactive Level 1/menu/pause/resize gameplay), opt-in guest ELF/Bionic loader (16 KiB Bionic RELRO boundary compat, readable <code>CLOCK_MONOTONIC_RAW</code>/CPU clocks, <code>memfd_create</code>, synthetic <code>/proc/*</code>, GDB/LLDB <code>__jit_debug_register_code</code>, 154 typed GLES2/3 exports, and all 15 guest NDK providers including <code>libaaudio.so</code>/<code>libmediandk.so</code>/<code>libGLESv1_CM.so</code>), CoreLocation, notifications, and signed/notarizable <code>.app</code> + macOS Browser Base ZIP bundling exist; on Windows (34/37 verified, Graphics 7/7 &amp; Platform services 8/8), native Win32 primitives, live HWND D3D11 swapchain &amp; DPI smoke, WASAPI, Media Foundation decode &amp; camera capture, DirectWrite, <code>HostContentPicker</code> WinForms picker, Win32 ART NativeBridge v3 + guest ELF/SysV↔Win64 thunks, pinned ART build patches, and portable or MSIX bundling are in place. Full end-to-end app execution on macOS and Windows is still experimental.</p><p class="experimental-security">OS sandboxing (Landlock, Seatbelt, Job Object, or Flatpak) is on by default, but it is not a full Android™ SELinux sandbox. Run only APKs you trust.</p></div>
+      <div class="experimental-inner">
+        <h2 id="experimental-title">Still experimental.</h2>
+        <p>Compatibility varies by app, SDK and device.</p>
+        <p class="experimental-macos">Linux is the primary target. On Apple Silicon Macs, the SwiftUI launcher uses the Rust CLI in a prepared checkout. Windows has native platform and packaging tests. Running Android™ apps there is still in development.</p>
+        <p class="experimental-security">Run only APKs you trust. Linux enables process isolation by default. The permissions available to an app depend on its host and package format.</p>
+      </div>
     </section>
     <section class="shiraz-web" id="web" aria-labelledby="web-title">
       <div class="web-heading"><p class="eyebrow">Shiraz Web</p><h2 id="web-title">Built for<br><span>Linux mobile.</span></h2>
@@ -122,7 +127,7 @@
       {/if}
     </section>
     <section class="architecture" id="approach" aria-labelledby="architecture-title">
-      <header class="architecture-heading"><h2 id="architecture-title">Android™ on the inside.<br><span>Linux, macOS or Windows underneath.</span></h2><p>Keep the app. Translate only what it needs.</p></header>
+      <header class="architecture-heading"><h2 id="architecture-title">Android™ on the inside.<br><span>Your desktop underneath.</span></h2><p>Keep the app. Translate only what it needs.</p></header>
       <div class="stack-story">
         <figure class="stack-figure" aria-labelledby="stack-caption">
           <figcaption id="stack-caption">The Shiraz stack, simplified. Light enters at the app and lands on your desktop.</figcaption>
@@ -131,7 +136,7 @@
             <li data-layer="1"><span class="slab" aria-hidden="true"></span><a class="layer-text" href="#step-2"><span class="layer-number">02</span><span class="layer-name">ART<small>Android™ Runtime</small></span></a></li>
             <li data-layer="2"><span class="slab" aria-hidden="true"></span><a class="layer-text" href="#step-3"><span class="layer-number">03</span><span class="layer-name">Android™ API layer<small>Framework · resources · services</small></span></a></li>
             <li data-layer="3"><span class="slab" aria-hidden="true"></span><a class="layer-text" href="#step-4"><span class="layer-number">04</span><span class="layer-name">Native bridges<small>15 NDK libraries · JNI · Bionic · SDL · EGL/GLES</small></span></a></li>
-            <li data-layer="4"><span class="slab" aria-hidden="true"></span><a class="layer-text" href="#step-5"><span class="layer-number">05</span><span class="layer-name">Your desktop<small>Linux · macOS · Windows · graphics · media</small></span></a></li>
+            <li data-layer="4"><span class="slab" aria-hidden="true"></span><a class="layer-text" href="#step-5"><span class="layer-number">05</span><span class="layer-name">Your desktop<small>Linux · macOS · graphics · media</small></span></a></li>
           </ol>
         </figure>
         <div class="stack-explanations">
@@ -139,7 +144,7 @@
           <article class="stack-step" id="step-2" data-step="1"><span class="step-index">02 / Execution</span><h3>ART runs the code.</h3><p>Android™’s own runtime, built standalone for Linux and macOS, runs the app’s bytecode, compiled ahead of time where it can.</p><a href="https://github.com/spectre-oss/shiraz/blob/main/scripts/bootstrap_runtime.py">Runtime setup <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></article>
           <article class="stack-step" id="step-3" data-step="2"><span class="step-index">03 / Compatibility</span><h3>Speak the app’s language.</h3><p>Views, media, storage, services. All 4,445 Android™ 15 framework classes exist in Shiraz. How completely each one behaves grows app by app.</p><a href="https://github.com/spectre-oss/shiraz/tree/main/java/android">Java framework code <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></article>
           <article class="stack-step" id="step-4" data-step="3"><span class="step-index">04 / Translation</span><h3>Connect it to the host.</h3><p>JNI and all 15 tracked Android™ 15 NDK C/C++ libraries (887 audited symbols across media, audio, ICU, Binder, NNAPI and Vulkan loader hooks) bridge apps to the host alongside SDL and EGL/GLES. Native host backends span Linux, Apple Silicon macOS (VideoToolbox, libvpx VP8, AudioToolbox, Metal, CoreLocation, and guest ELF/Bionic with 15-library NDK map, memfd_create, synthetic /proc &amp; GDB JIT) and Windows (Win32, WASAPI, Media Foundation, DirectWrite, DXGI). On Linux x86-64, optional <a class="inline-link" href="https://digitalisx64.github.io/">Digitalis</a> translation runs ARM64 code from a source build.</p><a href="https://github.com/spectre-oss/shiraz/blob/main/docs/cross_platform.md">Cross-platform &amp; NDK architecture <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></article>
-          <article class="stack-step" id="step-5" data-step="4"><span class="step-index">05 / At home</span><h3>A window on your desktop.</h3><p>No Android™ image to boot. No virtual machine. Just a window, your keyboard and your mouse — packaged as AppImages or Flatpaks on Linux, signed <code>.app</code> bundles on macOS, or portable and MSIX folders on Windows.</p><a href="https://github.com/spectre-oss/shiraz/blob/main/native/presentation.cpp">Window presentation <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></article>
+          <article class="stack-step" id="step-5" data-step="4"><span class="step-index">05 / At home</span><h3>A window on your desktop.</h3><p>No Android™ image to boot. No virtual machine. Package a supported app as a Linux AppImage or Flatpak. On Apple Silicon, the builder keeps the signed <code>.app</code> alongside its APK data.</p><a href="https://github.com/spectre-oss/shiraz/blob/main/native/presentation.cpp">Window presentation <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></article>
         </div>
       </div>
 
@@ -150,7 +155,7 @@
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (keyboard access to horizontally scrollable table) -->
       <div class="comparison-scroll" role="region" aria-labelledby="comparison-title" aria-describedby="comparison-hint" tabindex="0">
         <table class="comparison-table" class:all-peers={allPeers} id="peer-table"><caption class="visually-hidden">Android™ app execution approaches compared</caption><thead><tr><th scope="col">Project</th><th scope="col">Approach</th><th scope="col">Android™ environment</th><th scope="col">What to keep in mind</th></tr></thead><tbody>
-          <tr class="shiraz-row"><th scope="row"><a href="https://github.com/spectre-oss/shiraz">Shiraz</a><small>This project</small></th><td>API translation<small>ART + native Linux, macOS and Windows bridges</small></td><td>No full Android™ image<small>4,445 API 35 classes · 15 NDK libs · SDL / EGL / GLES</small></td><td>AppImage and sandboxed Flatpak packaging plus browser access on Linux; experimental Apple Silicon macOS port (67/92 verified — closing Graphics 17/17, Input 9/9, OS Primitives 9/9 &amp; Platform services 10/10, VideoToolbox/libvpx, synchronized MediaPlayer A/V, CoreLocation, guest ELF/15-lib NDK map + MoltenVK GPU swapchain &amp; live Godot 4.3 <em>Abra-Ca Bubble</em> gameplay, signed/notarizable .app) and native Windows Win32 (34/37 verified, Graphics 7/7), WASAPI and MSIX foundation. Complete API 35 class and NDK C symbol surface with bounded, experimental behavior; default-on OS sandboxing confines writes, though it is not Android™’s full SELinux sandbox.</td></tr>
+          <tr class="shiraz-row"><th scope="row"><a href="https://github.com/spectre-oss/shiraz">Shiraz</a><small>This project</small></th><td>API translation<small>Standalone ART with native host bridges</small></td><td>No full Android™ image<small>Rust CLI, web service and in-browser builder</small></td><td>Linux packages and WebRTC streaming. The Apple Silicon port is experimental. Windows has platform and packaging tests.</td></tr>
           <tr><th scope="row"><a href="https://docs.waydro.id/">Waydroid <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></th><td>Container<small>Shares the Linux kernel</small></td><td>Full Android™ system<small>LineageOS-based image</small></td><td>A full Android™ environment integrated with Linux. Requires container setup and suitable host support.</td></tr>
           <tr><th scope="row"><a href="https://github.com/denialwm/droidloom">Droidloom <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a></th><td>Namespaced userspace<small>Shares the Linux kernel</small></td><td>Full Android™ userspace<small>ART · Binder · Zygote · system_server</small></td><td>Separate Wayland windows with GPU acceleration. Includes Teto for ARM64 apps on x86_64; requires Binder and compatible Wayland protocols. Early preview.</td></tr>
           <tr><th scope="row"><a href="https://gitlab.com/android_translation_layer/android_translation_layer">ATL <svg class="icon" data-icon="external" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m4.5 19.5 15-15m0 0H8.25m11.25 0v11.25"/></svg></a><small>Android™ Translation Layer</small></th><td>API translation<small>Shiraz’s architectural starting point</small></td><td>Android™ APIs on Linux<small>App-focused compatibility</small></td><td>A related translation approach. Check its project documentation for supported apps and build requirements.</td></tr>

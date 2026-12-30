@@ -1,0 +1,5 @@
+# xcode-27 is a GitHub-hosted runner. Its release came after actionlint
+# 1.7.12, which only reads additional labels under this configuration key.
+# https://github.com/actions/runner-images/issues/15397
+self-hosted-runner:
+  labels: [xcode-27]

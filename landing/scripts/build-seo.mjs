@@ -31,13 +31,14 @@ const probeSummary = probe
 
 const llmsTxt = `# Shiraz
 
-> Shiraz is an open-source (GPL-3.0-only), GTK-free Android compatibility layer that runs supported Android APKs directly on Linux, Apple Silicon macOS (experimental), and Windows (experimental foundation) using standalone ART, SDL2, and native graphics/audio/OS bridges — without booting an Android system image, virtual machine, container, or kernel binder module.
+> Shiraz is an open-source, GTK-free Android compatibility layer licensed under GPL-3.0-only. Supported apps run on Linux with standalone ART, SDL2 and native host bridges. Apple Silicon support is experimental. Windows has native platform tests, with APK execution still in development.
 
 Snapshot version: v${version} (data updated ${inventory.updated}).
 
 ## Core Facts
 
-- **Execution model:** App-only API translation layer on standalone ART (with pre-warmed WarmArtPool standby daemon on Linux and macOS). No Android VM, LXC container, or binder kernel driver.
+- The Rust CLI runs supported APKs with standalone ART. Linux and macOS can keep a warm runtime available. The framework defaults to Android 12L (API 32). Use \`--use-sdk\` to choose an installed SDK profile from 27 through 33. A profile does not guarantee every Android method works.
+- Shiraz Web streams a host session over WebRTC. Uploading an APK to the service sends it to the Linux host, which starts its adjacent Rust CLI. Browser Builder and the browser runner process the APK locally.
 - **API 35 Java surface:** ${inventory.inventory.present.toLocaleString('en')} of ${inventory.inventory.reference.toLocaleString('en')} Android 15 / API 35 \`android.*\` class names present across ${inventory.inventory.packages.length} packages (class-name presence is not CTS certification or full behavioral parity).
 - **API 35 NDK C/C++ surface:** ${ndk.librariesPresent} of ${ndk.librariesTotal} tracked NDK shared libraries built, exporting ${ndk.symbolsPresent.toLocaleString('en')} of ${ndk.symbolsReference.toLocaleString('en')} cataloged C symbols (audited with \`nm\`).
 - **Host OS backends:**
@@ -46,15 +47,15 @@ Snapshot version: v${version} (data updated ${inventory.updated}).
   - **Windows (x64, ARM64 — experimental foundation):** ${winHost.progress.verified} verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open items (CI-verified Win32 primitives, SDL2 presentation/IME/clipboard/gamepads, live HWND D3D11 swapchain & Per-Monitor V2 DPI smoke closing Graphics & DXGI/Vulkan 7/7, DXGI shared AHB, \`libvulkan.dll\`, WASAPI AAudio/OpenSL ES, Media Foundation decode + \`IMFSourceReader\` camera capture, DirectWrite, Platform services 8/8, Job Object/Restricted Token sandbox, portable/MSIX bundler; partial foundations for Win32 ART \`NativeBridge\` v3 + guest ELF/SysV↔Win64 thunks, pinned \`patches/art-win32-build.patch\` + \`bootstrap_windows.py\` ART orchestrator, and live physical webcam capture). Live Win32 \`libart.dll\` execution remains open.
 - **Recorded apps:** ${compat.applications.length} apps (${partialApps} Partial, ${blockedApps} Blocked, ${historicalApps} Historical) across 8 engines (Android framework, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).
 - **Behavioral API probe:** ${probeSummary}.
-- **Packaging:** Browser-based Rust/Wasm Builder produces standalone Linux AppImages, sandboxed Flatpak (\`.flatpak\`) bundles (with Digitalis ARM64 bundling support), and unmodified signed macOS \`.app\` sidecar zips locally without uploading the APK; CLI also supports \`--digitalis\` ARM64-on-x86_64 bundling, builds signed macOS \`.app\` and Windows portable/MSIX bundles, and runs \`shiraz install-desktop\`.
+- The Rust CLI and WebAssembly builder share the same package writers. They assemble Linux AppImages, Flatpak bundles and Apple Silicon sidecar ZIPs. A Mac sidecar keeps the signed app intact and puts APK data alongside it. Windows tooling stages native Win32 executables for portable directories and MSIX tests.
 
 ## Explicit Boundaries (Do Not Misstate)
 
 - Shiraz is experimental. No whole-Android compatibility percentage or CTS certification is claimed.
 - Shiraz does **not** include the Google Play Store or Google Play Services.
-- OS process sandboxing is enabled by default across \`shiraz run\`, \`shiraz install-desktop\`, \`shiraz daemon\`, Linux AppImages (\`--no-sandbox\` opt-out, \`--no-network\`/\`--no-internet\`), and Flatpak bundles, but this is OS process confinement rather than Android's full per-UID/SELinux sandbox.
+- The Linux CLI uses a private root, Landlock and seccomp by default. AppImage, Flatpak and macOS bundles have independent policies. Read [SECURITY.md](${REPO}/blob/main/SECURITY.md) before launching unfamiliar code.
 - WebView uses an embedded pure-Java HTML5 DOM/JS engine (including interactive \`contentEditable\`, \`Selection\`/\`Range\`, \`execCommand\`, \`MutationObserver\`, timers, and DOM storage) rather than a full Blink/V8 browser engine.
-- 32-bit ARM (\`armeabi-v7a\`) native libraries are unsupported; Digitalis ARM64 translation on \`x86_64\` Linux works in CLI runs and CLI \`--digitalis\` AppImage/Flatpak builds (not yet in prebuilt browser bases).
+- 32-bit ARM (\`armeabi-v7a\`) libraries are unsupported. For ARM64 code on x86_64 Linux, use the native CLI with a prepared Digitalis runtime. Browser packages require native libraries for their target CPU.
 
 ## Website Pages
 
@@ -71,14 +72,15 @@ Snapshot version: v${version} (data updated ${inventory.updated}).
 ## Documentation & Source
 
 - [GitHub Repository](${REPO}): GPL-3.0-only source code, releases, and issue tracker.
-- [Tested Applications](${REPO}/blob/main/docs/tested.md): Observed app walkthroughs and open limits.
+- [Rust workspace and tooling](${REPO}/blob/main/docs/RUST.md) covers \`make products\`, product checks and source layout.
+- [Shiraz Web](${REPO}/blob/main/docs/WEB.md) describes the host service, local access and WebRTC tests.
+- [Package builder](${REPO}/blob/main/docs/BUILDER.md) explains how to select a compatible, versioned base.
+- [Tested Applications](${REPO}/blob/main/docs/tested.md) records real app walkthroughs and open limits.
 - [Cross-Platform Architecture](${REPO}/blob/main/docs/cross_platform.md): Linux, macOS, and Windows host layer summary.
 - [Framework APIs Goal](${REPO}/blob/main/docs/framework_final_goal.md): All 4,445 Android API 35 classes across 49 areas.
 - [NDK Libraries Goal](${REPO}/blob/main/docs/ndk_final_goal.md): All 15 tracked API 35 NDK libraries (887 symbols).
 - [macOS Native Goal](${REPO}/blob/main/docs/macos_final_goal.md): Apple Silicon checklist and OsmAnd+ walkthrough notes.
 - [Windows Native Goal](${REPO}/blob/main/docs/windows_final_goal.md): Win32/DXGI/WASAPI/MSIX checklist and CI coverage.
-- [Browser Builder Guide](${REPO}/blob/main/docs/BUILDER.md): Client-side Rust/Wasm AppImage and Flatpak assembly.
-- [Shiraz Web Guide](${REPO}/blob/main/docs/WEB.md): Streaming apps over WebRTC to any browser or Linux phone.
 - [Security Model](${REPO}/blob/main/SECURITY.md): Isolation boundaries and safe testing guidance.
 `;
 
@@ -132,15 +134,15 @@ ${ndk.libraries.map(l => `- \`${l.library}\`: ${l.present}/${l.reference} symbol
 Shiraz executes Android DEX bytecode on a standalone host build of ART (Android Runtime) and translates Android framework, resource, and NDK calls directly into host OS APIs using SDL2, EGL/GLES (GBM/DMA-BUF zero-copy on Linux, ANGLE-Metal IOSurface on macOS), and native audio/IPC bridges. Unlike Waydroid or Android Emulator, Shiraz does not boot an Android OS image, does not require a virtual machine, and does not require the Linux binder kernel module or root access.
 
 ### How do I convert an Android APK into a Linux AppImage or Flatpak?
-Open Shiraz Builder at ${SITE}/#builder, choose your CPU architecture (x86_64 or ARM64) and output format (AppImage or sandboxed Flatpak \`.flatpak\`), select your local APK file, and click Build. Assembly runs locally in your browser via Rust WebAssembly against a SHA-256-verified runtime base — the APK never leaves your device. From source, run \`make appimage APK=/path/to/app.apk\` or \`make flatpak APK=/path/to/app.apk\`.
+Select the target architecture and AppImage or Flatpak in [Shiraz Builder](${SITE}/#builder), choose the APK and click Build. Assembly runs locally in WebAssembly. From a prepared checkout, run \`make cli\` and see \`./bin/shiraz pkg appimage --help\` or \`./bin/shiraz pkg flatpak --help\` for the same writers.
 
 ### How does Shiraz compare to ATL, Mac.apk, and Waydroid?
 - **vs. Waydroid / Android Emulator:** Waydroid boots a full LineageOS container requiring kernel binder; Shiraz runs only the app with no OS boot or binder module, trading full-Android breadth for desktop-native footprint.
 - **vs. Android Translation Layer (ATL):** Both are GPL-3.0 standalone-ART translation layers (Shiraz reuses ATL's bionic translation linker under its original notice). Shiraz is GTK-free (SDL2 across Linux, macOS, and Windows), adds browser AppImage/Flatpak packaging, WebRTC streaming, and warm ART pre-warming.
-- **vs. Mac.apk:** Mac.apk targets Apple Silicon Macs exclusively using dex2jvm on OpenJDK (AGPL-3.0 + commercial) and currently reports more verified consumer games (52/66). Shiraz runs DEX directly on standalone ART under GPL-3.0-only across Linux, Apple Silicon macOS, and Windows.
+- Mac.apk targets Apple Silicon Macs with dex2jvm on OpenJDK. Shiraz uses standalone ART on Linux and the experimental Apple Silicon port.
 
 ### Does Shiraz include Google Play Services or full sandboxing?
-No. Shiraz does not ship the Google Play Store or Google Play Services. For isolation, OS-level sandboxing is enabled by default across \`shiraz run\`, \`shiraz install-desktop\`, \`shiraz daemon\`, and Linux AppImages (\`--no-sandbox\` opt-out; \`--no-network\` / \`--no-internet\` to deny sockets) via Linux Landlock LSM + \`PR_SET_NO_NEW_PRIVS\` + seccomp-BPF, macOS Seatbelt + App Sandbox entitlements, and Windows Job Objects + Restricted Tokens, alongside Flatpak bubblewrap bundles. Because host process confinement is not Android's full per-UID/SELinux sandbox, still only run APKs you trust.
+Shiraz does not ship the Google Play Store or proprietary Google Play Services. The Linux CLI enables process isolation by default. Other package formats have separate policies. Shiraz does not implement the complete Android per-app UID and SELinux model.
 `;
 
 writeFileSync(`${root}landing/static/llms.txt`, llmsTxt);

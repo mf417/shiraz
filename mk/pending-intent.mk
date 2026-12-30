@@ -127,8 +127,7 @@ broker-wire-test:
 registered-launch-unit-test:
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-session -- --test-threads=1
 host-control-smoke: registered-launch-unit-test broker-wire-test
-host-client-smoke: host-control-smoke cli
-	cd macos/Launcher && swift test
+host-client-smoke: host-control-smoke launcher-test
 job-process-art-smoke: job-execution-smoke job-store-unit-test
 service-broker-art-smoke: service-broker-test background-service-smoke
 registered-launch-smoke: registered-launch-unit-test package-registry-test background-apk-smoke

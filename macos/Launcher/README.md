@@ -178,11 +178,20 @@ Also missing:
 
 ## Build and test
 
-    make launcher-test     # swift test
+    make launcher-test     # build the Rust CLI and run Swift tests
+    make launcher-check    # also build and verify the signed SwiftUI bundle
     make launcher-app      # build/launcher/Shiraz Launcher.app (ad-hoc signed)
     make launcher-run
 
 The package needs Xcode with Swift 6.4 or later (`swift-tools-version:6.4`).
 
-Layout: `Sources/LauncherCore` (models, import, process control; no UI),
-`Sources/ShirazLauncher` (SwiftUI), `Tests/LauncherCoreTests`.
+`make launcher-test` builds the CLI before SwiftPM runs. It verifies the
+version, label and inspection report for a generated APK and exercises
+`serve-session` over private pipes. The fixture stays under
+`build/launcher/fixtures`. Use `make launcher-check RUST_PROFILE=debug`
+for the same checks as the macOS 27 CI job, including local code signature
+verification. Booting an app requires a prepared runtime.
+
+The layout separates models, import and process control in `Sources/LauncherCore`
+from the SwiftUI app in `Sources/ShirazLauncher`. Tests live in
+`Tests/LauncherCoreTests`.

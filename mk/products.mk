@@ -35,6 +35,7 @@ help:
 		'make landing-dev     Serve the site after npm ci --prefix landing' \
 		'make rust-doc        Generate and check the Rust workspace documentation' \
 		'make products-check  Check the CLI, WebRTC, site and browser builder' \
+		'make launcher-check  Build and test the SwiftUI launcher on macOS 27' \
 		'make rust-sdk-check  Exercise SDKs 27, 32 and 33 in standalone ART on Linux' \
 		'make rust-platforms-check  Import SDK 27 through 33 from ANDROID_HOME' \
 		'make rust-audio-check  Record a generated tone on a private PipeWire server' \

@@ -1567,7 +1567,7 @@
             onchange={onRuntimeInputChange}
           />
           <p class="builder-note">
-            Build a trimmed runtime locally with <code>python3 scripts/make_browser_runtime.py</code> or select a
+            Build a disk from a staged ARM64 AppDir with <code>make browser-runtime</code> or select a
             <code>Shiraz-Browser-Base-*-aarch64.AppImage</code> from GitHub Releases.
           </p>
         </details>

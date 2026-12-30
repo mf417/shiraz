@@ -49,6 +49,7 @@ def apk(path, entries=(), *, minimum=27, enabled='true', launcher=True, package=
 if __name__ == '__main__':
     root = Path(sys.argv[1])
     apk(root / 'managed.apk')
+    apk(root / 'launcher.apk', [('classes.dex', minimal_dex())])
     apk(root / 'sdk32.apk', minimum=32)
     apk(root / 'sdk33.apk', minimum=33)
     apk(root / 'arm.apk', [('lib/arm64-v8a/libexample.so', elf(183))])

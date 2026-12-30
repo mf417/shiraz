@@ -4,7 +4,7 @@
   // verified directly against cloned source trees on 19 December 2026 (build
   // files, source code, patches, CI workflows, manifests, and committed test
   // artifacts — not READMEs alone); none was compiled or run. Shiraz values
-  // come from v0.372.1 (eabab5cf, 6 December 2026), docs/competitor_comparison.md,
+  // use the original 6 December comparison plus the current Rust product paths in docs/RUST.md,
   // docs/cross_platform.md, docs/macos_final_goal.md, docs/windows_final_goal.md
   // and docs/tested.md.
   import { resolve } from '$app/paths';
@@ -94,7 +94,7 @@
       ],
       scores: { host: 'good', binder: 'good', window: 'good', graphics: 'warn', webview: 'warn', isolation: 'good', arm: 'warn', dist: 'good', apps: 'warn' },
       host: [
-        `Three native desktop OSes: Linux x86-64 & ARM64 (primary), Apple Silicon macOS (${macHost.progress.verified}/${macTotal} goal items verified, ${macHost.progress.partial} partial, ${macHost.progress.open} open), and Windows x64 & ARM64 (${winHost.progress.verified}/${winTotal} CI-verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open).`,
+        `Linux x86-64 and ARM64 are the primary targets. Apple Silicon macOS is experimental (${macHost.progress.verified}/${macTotal} tracked host items verified). Windows x64 and ARM64 have native platform tests (${winHost.progress.verified}/${winTotal} host items verified). Running APKs on Windows remains in development.`,
         'good'
       ],
       code: ['Standalone ART with ARM64 assembly mterp on Apple Silicon (0x10000000000 heap-ref decompression), WarmArtPool standby daemon wired on both Linux and macOS (2.76× warm / 6.30× cold faster standby launch on 2048), AOT/page-cache pre-warming on Linux, and verified Darwin MAP_JIT, mach_vm_remap & ARM64 fault-handler primitives (libart-compiler.so JIT/AOT open on Darwin).'],
@@ -111,12 +111,12 @@
       binder: ['None needed — no kernel binder module or root container.', 'good'],
       webview: ['Embedded pure-Java HTML5 DOM, CSS selectors, interactive contentEditable editing, Selection/Range, execCommand, MutationObserver, timers, DOM storage, step-budgeted JS evaluator & @JavascriptInterface bridge (5,815 LOC); not a full Blink/V8 layout engine yet.', 'warn'],
       isolation: [
-        'On by default across CLI, desktop launchers, macOS Launcher, daemon, and Linux AppImages (--no-sandbox opt-out, --no-network/--no-internet): Linux Landlock LSM + PR_SET_NO_NEW_PRIVS + optional seccomp-BPF (no PID/network/mount/user namespaces yet — unlike ACL’s namespace split — and /tmp, /dev/shm & XDG_RUNTIME_DIR stay RW), macOS Seatbelt SBPL + App Sandbox entitlements, Windows Job Object + Restricted Token, plus Flatpak bubblewrap bundles.',
+        'The Rust CLI isolates Linux APKs by default using a private root, Landlock and seccomp. Shiraz Web uses that CLI. Linux AppImages, Flatpak and macOS bundles have distinct policies. Windows tests cover Job Objects and restricted tokens.',
         'good'
       ],
-      dist: ['Browser Rust/WASM builder emits per-app Linux AppImages, sandboxed Flatpak (.flatpak) bundles & verified macOS .app sidecar zips (Digitalis ARM64 bundling is CLI-only until published browser bases ship it); CLI builds Developer ID signed/notarizable macOS .app, Windows portable/MSIX bundles & .deb (amd64); shiraz install-desktop on all 3 OSes; WebRTC browser streaming; unkernel in-browser aarch64 runner (shiraz.foo/run/).', 'good'],
+      dist: ['Browser Builder and the native CLI use the same Rust package writers for AppImage, Flatpak and Apple Silicon sidecar ZIPs. Linux also has a standalone CLI and the Shiraz Web Debian package. WebRTC streams an app from a Linux host. The local browser runner executes in WebAssembly.', 'good'],
       license: ['GPL-3.0-only.'],
-      repo: [`spectre-oss/shiraz, version ${__SHIRAZ_VERSION__} (6 Dec 2026).`],
+      repo: [`spectre-oss/shiraz, version ${__SHIRAZ_VERSION__}.`],
       apps: [
         '22 recorded apps across 8 engines (all Partial; 0 full/certified): live Apple Silicon walkthroughs of OsmAnd+ (vector maps, offline search, turn-by-turn routing/navigation, 468 MB HTTPS downloads, resize, zoom persistence), F-Droid v2.0.2 (Material 3 Compose + two-pane landscape), Abra-Ca Bubble (Godot 4.3 MoltenVK gameplay walkthrough), Math (ARM64 native), Editor, Crossword, SolitaireCG (restart persistence), 2048 (406 ms warm standby), Dodge, Patolli, BobBall, Bouncy, Telegram 13.2.1 auth, plus Obtainium, Joplin, Unciv, Mindustry, SuperTux, Tiny Crate, Ember Quest & more, with open limits documented.',
         'warn'
@@ -353,8 +353,8 @@
         'Packaged downstream across Alpine, postmarketOS, Nix, the AUR and Flatpak.'
       ],
       differs: [
-        'No GTK in Shiraz, so one SDL2 runtime drives Linux, macOS Cocoa, Windows Win32, AppImages, WebRTC streaming, and unkernel in-browser execution.',
-        'Shiraz ships per-app AppImages & Flatpaks, warm ART standby pre-warming on Linux and macOS, default-on 3-OS sandboxing, and native Apple Silicon + Windows ports.'
+        'Shiraz uses SDL2 for native windows, WebRTC for streaming and a WebAssembly guest for local browser execution.',
+        'Shiraz can package AppImages and Flatpaks and keep an ART session warm on Linux and macOS.'
       ],
       learn: ['Its VA-API DRM_PRIME video path, Wayland OSK, and KDE UnifiedPush integration.', 'Its reach on Linux phone distributions.']
     },
@@ -367,7 +367,7 @@
       ],
       differs: [
         'ACL has zero named real-world apps verified, a custom CPU Rasterizer (no Skia/HWUI), and stubbed WebView, MediaCodec, Camera, OpenSL ES, Sensors, Clipboard, and Notifications.',
-        'ACL targets Wayland-only x86-64 Linux; Shiraz uses SDL2 across Linux, macOS and Windows with default-on 3-OS sandboxing, embedded DOM/JS WebView, and per-app AppImages & Flatpaks.'
+        'ACL targets Wayland on x86-64 Linux. Shiraz supports Wayland and X11 and includes a Java WebView and per-app Linux packages.'
       ],
       learn: ['Out-of-sandbox WindowHost split and full Linux PID/network/mount/user namespaces (failing closed).', 'Parallel hot-region LLVM JIT and isolated AOT translation caching.']
     },
@@ -392,7 +392,7 @@
         'Zero-LLVM arm32rc static ARM32→AArch64 Mach-O recompiler.'
       ],
       differs: [
-        'Shiraz runs DEX directly on standalone ART (not dex2jvm) with default-on Seatbelt sandboxing under GPL-3.0-only (no AGPL/CLA) across Linux, macOS (zero-copy Metal/IOSurface + signed .app bundler), and Windows.',
+        'Shiraz runs DEX on standalone ART under GPL-3.0-only. Its experimental Apple Silicon port supports Metal and IOSurface and can package signed Mac apps.',
         'Mac.apk has zero sandboxing, silent stubs (NotificationManager, requestPointerCapture, camera2ndk), CPU Canvas/AGSL readbacks, and requires macOS 26.4+ Apple Silicon only.'
       ],
       learn: ['Public multi-version compatibility table with sound/caveat columns.', 'Real WKWebView, Unreal click-as-finger compatibility heuristic, and notarized installer polish.']
@@ -419,7 +419,7 @@
       ],
       differs: [
         'Requires a 1.16 GB Android image and ~3 s boot, with zero inter-app isolation (single host UID) and zero ARM translation yet (arm64 is CI build-only).',
-        'Linux Wayland Flatpak only (hard kernel floor 5.14); Shiraz spans Linux, macOS, and Windows with app-only warm ART launch.'
+        'Innkeeper targets Wayland Flatpaks on Linux 5.14 and newer. Shiraz supports app-only warm launches on Linux and macOS.'
       ],
       learn: ['PipeWire Camera portal + AIDL V1 HAL, AT-SPI accessibility, and automated e2e CI.', 'Clean zero-AOSP-patch-queue vendor HAL separation.']
     },
@@ -432,7 +432,7 @@
       ],
       differs: [
         'Droidloom is a root-daemon container OS requiring kernel binderfs; its cell has no user namespace (Android root = host root) and runs selinux=permissive with stubbed selinux_compat and no PR_SET_NO_NEW_PRIVS. Shiraz runs rootless without binder and enables OS sandboxing by default on 3 OSes.',
-        'Linux Wayland only (rejects X11), with ARM64-only HALs absent on x86_64; Shiraz runs on Linux (Wayland & X11), macOS, and Windows from one SDL2 codebase.'
+        'Droidloom targets Wayland and lacks ARM64-only HALs on x86-64. Shiraz supports Wayland and X11 on Linux and uses Cocoa on macOS.'
       ],
       learn: ['Teto’s in-APK duplicate-.so fix (36aa301 — query guest linker before extracting APK .so files) directly informs Shiraz’s Digitalis maintenance.', 'ASTC/ETC2 compute decode for desktop GPUs, per-app background toggles, and UnifiedPush bridging.']
     }

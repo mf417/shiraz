@@ -81,3 +81,16 @@ jobs:
           python3 -m pip install -r config/test-requirements.txt
           make products RUST_PROFILE=debug
           python3 -m unittest discover -s tests -p 'test_*.py'
+
+  swift-launcher:
+    # Package.swift targets Swift 6.4 and macOS 27.
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and verify SwiftUI with the Rust CLI
+        run: make launcher-check RUST_PROFILE=debug

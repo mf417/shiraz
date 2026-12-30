@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-12-06",
+  "updated": "2026-12-30",
   "note": "Host backends share the Java API 35 framework and C/C++ NDK layers, while translating OS primitives, graphics, media, services, isolation, and app packaging natively per operating system. Experimental ports do not imply full end-to-end app parity with Linux.",
   "platforms": [
     {
@@ -15,7 +15,7 @@
         "verified": 6,
         "partial": 0,
         "open": 0,
-        "note": "All 6 native host layers active on x86_64 and ARM64, with default-on OS sandboxing across CLI/desktop/daemon/AppImage, Flatpak bubblewrap bundles, bundled libvulkan.so, and --digitalis ARM64-on-x86_64 packaging; end-to-end Vulkan game rendering remains unverified.",
+        "note": "The Rust CLI, WebRTC service and package builders target x86_64 and ARM64. Digitalis can run ARM64 code on an x86_64 Linux host with a prepared runtime. End-to-end Vulkan game rendering remains unverified.",
         "areas": [
           { "name": "Runtime & warm ART daemon", "verified": 1, "partial": 0, "open": 0 },
           { "name": "Graphics, GBM/DMA-BUF & Vulkan", "verified": 1, "partial": 0, "open": 0 },
@@ -105,7 +105,7 @@
       "id": "os-primitives",
       "layer": "OS primitives, IPC & isolation",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
-      "linux": "POSIX memfd/ashmem, epoll ALooper, Unix sockets, default-on Linux Landlock LSM + PR_SET_NO_NEW_PRIVS across CLI/desktop/daemon/AppImage (--no-sandbox opt-out, --no-network/--no-internet seccomp) + Flatpak bubblewrap sandbox.",
+      "linux": "POSIX shared memory, epoll ALooper and Unix sockets. The Rust CLI uses a private root, Landlock and seccomp by default. The AppImage launcher enforces its own Landlock policy. Flatpak uses its own sandbox.",
       "macos": "POSIX/Mach shared memory, kqueue ALooper, CLOCK_UPTIME_RAW/CLOCK_MONOTONIC clocks, POSIX_SPAWN_CLOEXEC_DEFAULT process isolation, FD_CLOEXEC helpers, Mach-O __DATA,__interpose host shims (fopen/stat/lstat/access/open) & guest override tables, SDK SQLite, Unix sockets, App Nap guard, default-on macOS Seatbelt (sandbox-exec) SBPL profile (--no-sandbox opt-out) & App Sandbox bundle entitlements.",
       "windows": "CreateFileMappingW shared memory, WaitForMultipleObjects looper, Named Pipe IPC with peer PID lookup, SetThreadExecutionState, default-on Job Object + Restricted Token sandbox."
     },
@@ -121,9 +121,9 @@
       "id": "packaging-ci",
       "layer": "Packaging & CI",
       "status": { "linux": "ready", "macos": "ready", "windows": "ready" },
-      "linux": "Browser & CLI per-app AppImage and sandboxed Flatpak (.flatpak) builders (with bundled libvulkan.so, default-on Landlock sandbox, and Digitalis ARM64-on-x86_64 bundling support), .deb packages, shiraz install-desktop, Linux x86_64 & ARM64 CI releases.",
+      "linux": "One Rust workspace supplies the CLI, web service and browser builder. Native and WebAssembly writers assemble AppImage and Flatpak packages from checked bases. The Linux CLI can also install desktop entries and use prepared Digitalis runtimes.",
       "macos": "Native Mach-O shiraz-app embedding launcher + signed/notarizable Shiraz.app bundle builder (hardened runtime, allow-jit, Developer ID --timestamp, TeamIdentifier & notarytool flow, optional --sandbox entitlements, @rpath closure, .icns), macOS Browser Base ZIP + browser .app sidecar zip packager (make macos-browser-base-check, leaving signed Shiraz.app untouched), SwiftUI Launcher (default-on Seatbelt + MoltenVK ICD), per-APK install-desktop (~/Applications), in-tree runtime dependency audit (macos-runtime-deps-audit: zero Homebrew refs), headless verification gate (macos-headless-check), macOS ARM64 CI.",
-      "windows": "Portable Shiraz\\ & MSIX AppxManifest.xml bundler (PE32/PE32+ import resolver, .ico generator), Start Menu install-desktop, Windows x64 MinGW-w64 CI (make windows-check, libshiraz-win32-guest.dll, windows-presentation-check & test-win32-guest-elf.exe)."
+      "windows": "CI tests the portable directory and MSIX staging tools with native Win32 binaries. A native Windows APK launcher remains in development."
     }
   ]
 }

@@ -150,6 +150,11 @@ Run `make check` with the complete native prerequisites before committing.
 When CLI arguments change, run `make rust-cmd` to regenerate
 [rust/cmd.txt](../rust/cmd.txt) and [rust/cmd.yml](../rust/cmd.yml).
 
+On macOS 27 with Swift 6.4 or newer, run `make launcher-check` to verify
+the [SwiftUI launcher](../macos/Launcher/README.md). It checks the CLI
+version, imports metadata from a generated APK, exchanges messages with
+the Rust host and verifies the local signature on the app bundle.
+
 Use `make rust-ipc-check` for a focused check of warm pool sockets and
 daemon resource ownership on Linux or macOS. This check needs no ART setup.
 

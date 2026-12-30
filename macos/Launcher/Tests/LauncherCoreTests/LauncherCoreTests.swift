@@ -221,6 +221,28 @@ private let sampleReport = Data("""
 }
 
 @Suite struct RuntimeLocationTests {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["SHIRAZ_LAUNCHER_TEST_APK"] != nil))
+    func inspectsFixtureWithBuiltRustCLI() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let root = URL(filePath: try #require(environment["SHIRAZ_ROOT"]))
+        let apk = URL(filePath: try #require(environment["SHIRAZ_LAUNCHER_TEST_APK"]))
+        try RuntimeLocation.validate(root: root)
+        let tools = RuntimeTools(runtime: RuntimeLocation(root: root))
+        let version = try #require(RuntimeLocation.version(root: root))
+        let output = try await tools.output(["--version"], what: "CLI version")
+        #expect(String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "Shiraz \(version)")
+
+        let report = try await tools.inspect(apk: apk)
+        #expect(report.manifest.package == "org.example.app")
+        #expect(report.manifest.versionName == "2.1")
+        #expect(report.manifest.minSdk == "27")
+        #expect(report.manifest.targetSdk == "32")
+        #expect(report.apkSha256.count == 64)
+        #expect(report.nativeAbis.isEmpty)
+        let label = try await tools.label(apk: apk)
+        #expect(label == "Fixture")
+    }
+
     @Test func validatesCheckoutMarkers() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "rt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
