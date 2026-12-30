@@ -14,8 +14,8 @@ import unittest
 import zipfile
 import zlib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
+sys.path.insert(0, str(Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"))
+sys.path.insert(0, str(Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "tests"))
 
 from shiraz.android_attributes import ANDROID_ATTRIBUTE_NAMES
 from shiraz.apk import Dex as PyDex, FormatError, inspect_apk as py_inspect_apk

@@ -102,8 +102,8 @@ public actor SharedHostClient {
         input = pipe.fileHandleForWriting
         let events = AsyncStream<Event>.makeStream(bufferingPolicy: .bufferingOldest(16))
         do {
-            process = try ProcessRunner.spawn(executable: runtime.python,
-                                              arguments: runtime.arguments(["serve-session", "--registry", registry.path] + (library.map { ["--library", $0.path] } ?? [])),
+            process = try ProcessRunner.spawn(executable: runtime.cli,
+                                              arguments: ["serve-session", "--registry", registry.path] + (library.map { ["--library", $0.path] } ?? []),
                                               environment: runtime.environment, workingDirectory: runtime.root,
                                               standardInput: pipe.fileHandleForReading,
                                               onOutput: { kind, data in

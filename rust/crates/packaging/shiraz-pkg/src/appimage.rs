@@ -1,21 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! AppImage (`SHIRAZ01`) footer codec, overlay assembler, Digitalis metadata, and `liblog.so` guard.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::{Cursor, Read, Write};
+use std::collections::BTreeMap;
+use std::io::Write;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+use crate::payload::ApkPayload;
+pub use crate::payload::{
+    LaunchMetadata as AppImageMetadata, MAX_NATIVE_COUNT, MAX_NATIVE_ENTRY_SIZE,
+    MAX_NATIVE_TOTAL_SIZE, build_launch_properties, extract_apk_native_libs, needs_digitalis,
+    target_abi_and_machine,
+};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
-use shiraz_apk::{application_metadata_from_reader, inspect_apk_bytes};
-use shiraz_types::is_valid_java_name;
-use zip::ZipArchive;
 
 use crate::{
-    PkgError, Result, clean_relative_path, constant_time_eq_32, hex_lower, is_valid_elf_so,
-    is_valid_native_so_name, is_valid_semver, property_escape, sha256_bytes,
+    PkgError, Result, clean_relative_path, constant_time_eq_32, hex_lower, is_valid_semver,
+    sha256_bytes,
 };
 
 /// Byte length of the trailing `SHIRAZ01` footer appended to an AppImage.
@@ -24,13 +27,6 @@ pub const FOOTER_LEN: usize = 48;
 pub const FOOTER_MAGIC: &[u8; 8] = b"SHIRAZ01";
 /// Maximum permitted `SHIRAZ01` overlay payload size (1 GiB).
 pub const MAX_PAYLOAD_SIZE: u64 = 1 << 30;
-/// Maximum permitted single native `.so` entry size (256 MiB).
-pub const MAX_NATIVE_ENTRY_SIZE: u64 = 256 << 20;
-/// Maximum permitted total native payload size (512 MiB).
-pub const MAX_NATIVE_TOTAL_SIZE: u64 = 512 << 20;
-/// Maximum number of native `.so` libraries extracted from an APK.
-pub const MAX_NATIVE_COUNT: usize = 64;
-
 /// Core Shiraz runtime libraries bundled into an AppImage.
 pub const RUNTIME_LIBS: &[&str] = &[
     "jnigraphics",
@@ -119,24 +115,6 @@ impl DigitalisMetadata {
             libraries,
         }
     }
-}
-
-/// AppImage launch/bundle metadata synthesized for an APK overlay.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AppImageMetadata {
-    pub package: String,
-    pub application: String,
-    pub activity: String,
-    pub version: String,
-    pub apk_version: Option<String>,
-    pub apk_sha256: String,
-    pub architecture: String,
-    pub native: bool,
-    pub native_abi: String,
-    pub digitalis: bool,
-    pub aot: bool,
-    pub title: String,
-    pub application_properties: String,
 }
 
 /// Options controlling AppImage assembly from a base image and APK.
@@ -317,14 +295,6 @@ pub fn assemble_appimage_to_writer<W: Write>(
         .ok_or_else(|| PkgError::InvalidFooter("failed to re-decode written footer".to_owned()))
 }
 
-/// Return `true` when an x86_64 host must use Digitalis to run an `arm64-v8a`-only APK.
-pub fn needs_digitalis(native_abis: &[String], architecture: &str) -> bool {
-    architecture == "x86_64"
-        && !native_abis.is_empty()
-        && !native_abis.iter().any(|abi| abi == "x86_64")
-        && native_abis.iter().any(|abi| abi == "arm64-v8a")
-}
-
 /// Canonical library scan order matching commit `1f4f4fc3`: ART's `host/lib64` must precede
 /// Shiraz's NDK `build/` directory so transitive dependencies on runtime libs like `liblog.so`
 /// keep the ART host copy rather than colliding with the NDK stub.
@@ -353,22 +323,6 @@ pub fn is_guest_liblog_collision(soname: &str, resolved_path: &str, host_lib64_d
         || norm_path
             .strip_prefix(host_prefix)
             .is_some_and(|rest| rest.starts_with('/')))
-}
-
-/// Format canonical `usr/share/shiraz/launch.properties` text.
-pub fn build_launch_properties(meta: &AppImageMetadata) -> String {
-    format!(
-        "activity={}\naot={}\napplication={}\ndigitalis={}\nnative={}\nnative_abi={}\npackage={}\nsha256={}\nversion={}\n",
-        property_escape(&meta.activity),
-        meta.aot,
-        property_escape(&meta.application),
-        meta.digitalis,
-        meta.native,
-        property_escape(&meta.native_abi),
-        property_escape(&meta.package),
-        property_escape(&meta.apk_sha256),
-        property_escape(&meta.version),
-    )
 }
 
 /// Format canonical `usr/share/shiraz/bundle.json` provenance metadata.
@@ -419,15 +373,6 @@ pub fn build_files_sha256_json(entries: &BTreeMap<String, String>) -> Result<Str
     let mut text = serde_json::to_string_pretty(entries)?;
     text.push('\n');
     Ok(text)
-}
-
-/// Validate target architecture and return `(android_abi, elf_e_machine)`.
-pub fn target_abi_and_machine(architecture: &str) -> Result<(&'static str, u16)> {
-    match architecture {
-        "x86_64" => Ok(("x86_64", 62)),
-        "aarch64" => Ok(("arm64-v8a", 183)),
-        other => Err(PkgError::UnsupportedArchitecture(other.to_owned())),
-    }
 }
 
 /// Build a deterministic gzip-compressed tar overlay payload for `SHIRAZ01`.
@@ -508,80 +453,16 @@ pub fn build_overlay_tar_gz(
     Ok(gz_bytes)
 }
 
-/// Extract architecture-matching native `.so` libraries from an APK in memory.
-pub fn extract_apk_native_libs(
-    apk_bytes: &[u8],
-    candidate_abi: &str,
-    expected_machine: u16,
-) -> Result<Vec<(String, Vec<u8>)>> {
-    let prefix = format!("lib/{candidate_abi}/");
-    let mut archive = ZipArchive::new(Cursor::new(apk_bytes))?;
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut total_bytes = 0u64;
-
-    for idx in 0..archive.len() {
-        let mut entry = archive.by_index(idx)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let name = entry.name().to_owned();
-        let Some(basename) = name.strip_prefix(&prefix) else {
-            continue;
-        };
-        if basename.contains('/') || !is_valid_native_so_name(basename) {
-            return Err(PkgError::InvalidInput(format!(
-                "unsupported native library name: {basename}"
-            )));
-        }
-        if !seen.insert(basename.to_owned()) {
-            return Err(PkgError::InvalidInput(format!(
-                "duplicate native library: {basename}"
-            )));
-        }
-        if seen.len() > MAX_NATIVE_COUNT {
-            return Err(PkgError::SizeLimit(format!(
-                "native library count exceeds {MAX_NATIVE_COUNT}"
-            )));
-        }
-        if entry.size() > MAX_NATIVE_ENTRY_SIZE {
-            return Err(PkgError::SizeLimit(format!(
-                "native library {basename} exceeds {MAX_NATIVE_ENTRY_SIZE} bytes"
-            )));
-        }
-        let mut data = Vec::with_capacity(entry.size().min(1024 * 1024) as usize);
-        entry
-            .by_ref()
-            .take(MAX_NATIVE_ENTRY_SIZE + 1)
-            .read_to_end(&mut data)?;
-        if data.len() as u64 > MAX_NATIVE_ENTRY_SIZE {
-            return Err(PkgError::SizeLimit(format!(
-                "native library {basename} exceeds {MAX_NATIVE_ENTRY_SIZE} bytes"
-            )));
-        }
-        total_bytes = total_bytes.saturating_add(data.len() as u64);
-        if total_bytes > MAX_NATIVE_TOTAL_SIZE {
-            return Err(PkgError::SizeLimit(format!(
-                "native payload exceeds {MAX_NATIVE_TOTAL_SIZE} bytes"
-            )));
-        }
-        if !is_valid_elf_so(&data, expected_machine) {
-            return Err(PkgError::UnsupportedArchitecture(format!(
-                "native library {basename} does not match ELF machine {expected_machine}"
-            )));
-        }
-        out.push((basename.to_owned(), data));
-    }
-    Ok(out)
-}
-
 /// Inspect an APK and assemble a complete `SHIRAZ01` AppImage byte buffer (`wasm32`-safe).
 pub fn assemble_appimage_from_apk(
     base_image: &[u8],
     apk_bytes: &[u8],
     options: &AppImageBuildOptions,
 ) -> Result<(Vec<u8>, Shiraz01Footer, AppImageMetadata)> {
-    if let Some((arch, version)) = rust_base_identity(base_image)? {
+    let (arch, version) = rust_base_identity(base_image)?.ok_or_else(|| {
+        PkgError::InvalidInput("Missing Rust runtime identity in AppImage base".into())
+    })?;
+    {
         let (_, machine) = target_abi_and_machine(arch)?;
         if arch != options.architecture
             || version != options.version
@@ -593,94 +474,17 @@ pub fn assemble_appimage_from_apk(
             )));
         }
     }
-    if !is_valid_semver(&options.version) {
-        return Err(PkgError::InvalidInput(format!(
-            "invalid semver version: {}",
-            options.version
-        )));
-    }
-    let (abi, machine) = target_abi_and_machine(&options.architecture)?;
-    let report = inspect_apk_bytes(apk_bytes, false, None)?;
-    let manifest = &report.manifest;
-    let package = manifest.package.clone();
-    let application = manifest
-        .application_class
-        .clone()
-        .unwrap_or_else(|| "android.app.Application".to_owned());
-    let activity = manifest
-        .launcher_activities
-        .first()
-        .and_then(|l| l.target.clone())
-        .ok_or_else(|| PkgError::InvalidInput("APK has no enabled launcher".to_owned()))?;
-    if !is_valid_java_name(&package)
-        || !is_valid_java_name(&application)
-        || !is_valid_java_name(&activity)
-    {
-        return Err(PkgError::InvalidInput(
-            "invalid APK component names".to_owned(),
-        ));
-    }
-
-    let use_digitalis =
-        options.digitalis || needs_digitalis(&report.native_abis, &options.architecture);
-    let (selected_abi, selected_machine) =
-        if needs_digitalis(&report.native_abis, &options.architecture) {
-            if !options.digitalis {
-                return Err(PkgError::UnsupportedArchitecture(
-                    "APK has only arm64-v8a native libraries on x86_64; pass --digitalis"
-                        .to_owned(),
-                ));
-            }
-            ("arm64-v8a", 183u16)
-        } else {
-            (abi, machine)
-        };
-
-    let native_libs = if !report.native_abis.is_empty() {
-        let libs = extract_apk_native_libs(apk_bytes, selected_abi, selected_machine)?;
-        if libs.is_empty() {
-            return Err(PkgError::UnsupportedArchitecture(format!(
-                "APK has no {selected_abi} native library candidate"
-            )));
-        }
-        libs
-    } else {
-        Vec::new()
-    };
-
-    let mut cursor = Cursor::new(apk_bytes);
-    let mut props = application_metadata_from_reader(&mut cursor, manifest, "", "")?;
-    props.remove("sourceDir");
-    props.remove("dataDir");
-    let application_properties = shiraz_apk::application_metadata_properties(&props);
-
-    let title = options
-        .name
-        .clone()
-        .or_else(|| manifest.application_label.clone())
-        .unwrap_or_else(|| crate::default_app_title(&package));
-
-    let meta = AppImageMetadata {
-        package,
-        application,
-        activity,
-        version: options.version.clone(),
-        apk_version: manifest.version_name.clone(),
-        apk_sha256: report.apk_sha256,
-        architecture: options.architecture.clone(),
-        native: !native_libs.is_empty(),
-        native_abi: if native_libs.is_empty() {
-            String::new()
-        } else {
-            selected_abi.to_owned()
-        },
-        digitalis: use_digitalis,
-        aot: false,
-        title,
-        application_properties,
-    };
-
-    let lib_dir = if use_digitalis && selected_abi == "arm64-v8a" {
+    let ApkPayload {
+        meta, native_libs, ..
+    } = ApkPayload::prepare(
+        apk_bytes,
+        &options.architecture,
+        &options.version,
+        options.name.as_deref(),
+        options.digitalis,
+    )?;
+    let use_digitalis = meta.digitalis;
+    let lib_dir = if use_digitalis {
         "usr/android-lib-arm64"
     } else {
         "usr/android-lib"
@@ -707,6 +511,14 @@ pub fn assemble_appimage_from_apk(
     Ok((image, footer, meta))
 }
 
+/// Metadata for a completed file. The footer itself only checksums the overlay.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug)]
+pub struct AppImageBuildResult {
+    pub footer: Shiraz01Footer,
+    pub sha256_hex: String,
+}
+
 /// Read `base_path` and `apk_path`, build a `SHIRAZ01` AppImage overlay, and write `output_path`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn build_appimage_from_base(
@@ -714,22 +526,13 @@ pub fn build_appimage_from_base(
     apk_path: &Path,
     output_path: &Path,
     options: &AppImageBuildOptions,
-) -> Result<Shiraz01Footer> {
-    let base_bytes = std::fs::read(base_path)?;
-    let apk_bytes = std::fs::read(apk_path)?;
+) -> Result<AppImageBuildResult> {
+    let base_bytes = crate::files::read_input(base_path, crate::MAX_BASE_BYTES)?;
+    let apk_bytes = crate::files::read_input(apk_path, crate::MAX_APK_BYTES)?;
     let (image, footer, _meta) = assemble_appimage_from_apk(&base_bytes, &apk_bytes, options)?;
-    if let Some(parent) = output_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = output_path.with_extension("AppImage.tmp");
-    std::fs::write(&tmp, &image)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))?;
-    }
-    std::fs::rename(&tmp, output_path)?;
-    Ok(footer)
+    crate::files::write_package(output_path, &image, true)?;
+    Ok(AppImageBuildResult {
+        footer,
+        sha256_hex: crate::sha256_hex(&image),
+    })
 }

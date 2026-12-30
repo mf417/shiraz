@@ -132,8 +132,7 @@ impl JobProcess {
                 }
             },
             service,
-            "job",
-            "shiraz.job_worker",
+            crate::services::WorkerKind::Job,
             None,
             false,
             Some(std::process::id()),

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Binary XML (AXML) and bounded plain XML parser (`src/shiraz/manifest.py`).
+//! Binary XML (AXML) and bounded plain XML parser.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};

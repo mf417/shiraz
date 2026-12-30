@@ -13,9 +13,15 @@ permissions:
 jobs:
   rust:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The optional reference suites read one pinned pre-migration revision.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -26,7 +32,7 @@ jobs:
       - name: Format check
         run: cargo fmt --manifest-path rust/Cargo.toml --all -- --check
       - name: Clippy
-        run: cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets -- -D warnings
+        run: make rust-clippy
       - name: Install audio, headless Mesa and ARM64 test dependencies
         run: |
           sudo apt-get update
@@ -38,26 +44,12 @@ jobs:
         env:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: '1'
-        run: cargo test --manifest-path rust/Cargo.toml --workspace
+        run: make rust-test
       - name: Record synthetic audio from a private PipeWire-Pulse server
         run: python3 scripts/pipewire_smoke.py
       - name: Rust NDK API coverage and binding checks
         run: make rust-ndk-audit
-      - name: WASM target checks
-        run: |
-          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
-            -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree -p shiraz-ndk
-          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
-            --no-default-features -p shiraz-pkg
-          cargo check --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown \
-            --no-default-features -p shiraz-fdroid
-      - name: Differential parity checks
-        shell: bash
-        run: |
-          set -euo pipefail
-          for s in rust/tests/parity/part*.py; do
-            echo "==> $s"
-            python3 "$s"
-          done
-      - name: E2E tests (rust mode)
-        run: python3 -X faulthandler rust/tests/e2e/runner.py --tier all --mode rust --verbose
+      - name: WebAssembly compatibility and Rust product tests
+        run: make rust-wasm-check rust-e2e RUST_PROFILE=debug
+      - name: Compare against the pinned historical fixture
+        run: make rust-parity rust-reference-e2e RUST_PROFILE=debug

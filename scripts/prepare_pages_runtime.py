@@ -14,7 +14,12 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from make_macos_browser_base import verify_macos_browser_base  # noqa: E402
-from package_browser_site import MAX_PAGES_SITE_BYTES, verify_flatpak_base  # noqa: E402
+from package_browser_site import (  # noqa: E402
+    MAX_PAGES_SITE_BYTES,
+    UnmarkedFlatpakBase,
+    verify_appimage_base,
+    verify_flatpak_base,
+)
 
 
 def select_release(releases):
@@ -45,7 +50,6 @@ def _verify_sha256_file(path: Path, suffix: str) -> str:
 
 
 def install_runtime(site, source, version):
-    from build_appimage import require_architecture
 
     bases = {}
     for arch in ('x86_64', 'aarch64'):
@@ -54,7 +58,7 @@ def install_runtime(site, source, version):
         if not path.exists():
             continue
         digest = _verify_sha256_file(path, '.AppImage')
-        require_architecture(path, arch)
+        verify_appimage_base(path, arch, version)
         (site / 'base').mkdir(exist_ok=True)
         shutil.copy2(path, site / 'base' / name)
         appimage_entry = dict(
@@ -66,13 +70,19 @@ def install_runtime(site, source, version):
         fp_path = source / fp_name
         if fp_path.exists():
             fp_digest = _verify_sha256_file(fp_path, '.flatpak-base')
-            verify_flatpak_base(fp_path, arch)
-            shutil.copy2(fp_path, site / 'base' / fp_name)
-            formats['flatpak'] = dict(
-                base_file='base/' + fp_name,
-                base_sha256=fp_digest,
-                base_size=fp_path.stat().st_size,
-            )
+            # Pages can deploy between the code change and the first release
+            # with a marked Flatpak base. Keep the verified AppImage available.
+            try:
+                verify_flatpak_base(fp_path, arch, version)
+            except UnmarkedFlatpakBase as exc:
+                print(f'Skipping incompatible optional base ({exc})')
+            else:
+                shutil.copy2(fp_path, site / 'base' / fp_name)
+                formats['flatpak'] = dict(
+                    base_file='base/' + fp_name,
+                    base_sha256=fp_digest,
+                    base_size=fp_path.stat().st_size,
+                )
 
         if arch == 'aarch64':
             mac_name = f'Shiraz-macOS-Base-{version}-arm64.zip'

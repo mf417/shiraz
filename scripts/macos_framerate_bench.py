@@ -11,7 +11,6 @@ import argparse
 import os
 import re
 import subprocess
-import sys
 import threading
 from pathlib import Path
 
@@ -32,7 +31,6 @@ def main():
     frames = out / 'frames.txt'
     env = {
         **os.environ,
-        'PYTHONPATH': str(ROOT / 'src'),
         'SHIRAZ_FRAME_STATS': str(frames),
         'SHIRAZ_LIVE_INPUT': str(live),
     }
@@ -46,7 +44,7 @@ def main():
     timer.start()
     try:
         result = subprocess.run(
-            [sys.executable, '-m', 'shiraz', 'run', '--timeout', str(args.seconds + 60), args.apk],
+            [str(ROOT / 'bin/shiraz'), 'run', '--timeout', str(args.seconds + 60), args.apk],
             env=env,
             capture_output=True,
             text=True,

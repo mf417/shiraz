@@ -11,11 +11,11 @@ import Testing
                                                            currentDirectory: URL(filePath: #filePath).deletingLastPathComponent()))
         let directory = FileManager.default.temporaryDirectory.appending(path: "host-input-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let runtime = RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython()))
+        let runtime = RuntimeLocation(root: root)
         let pipe = Pipe()
         let events = AsyncStream<Event>.makeStream()
-        let process = try ProcessRunner.spawn(executable: runtime.python,
-                                              arguments: runtime.arguments(["serve-session", "--registry", directory.path]),
+        let process = try ProcessRunner.spawn(executable: runtime.cli,
+                                              arguments: ["serve-session", "--registry", directory.path],
                                               environment: runtime.environment, workingDirectory: root, standardInput: pipe.fileHandleForReading,
                                               onOutput: { kind, data in if kind == .stdout { events.continuation.yield(.output(data)) } },
                                               onExit: { status in events.continuation.yield(.exit(status)); events.continuation.finish() })
@@ -50,7 +50,7 @@ import Testing
         let pipe = Pipe()
         let completion = AsyncStream<LauncherCore.ExitStatus>.makeStream()
         let process = try ProcessRunner.spawn(
-            executable: try #require(RuntimeLocation.detectPython()),
+            executable: URL(filePath: "/usr/bin/python3"),
             arguments: ["-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())", output.path],
             environment: ProcessInfo.processInfo.environment, workingDirectory: root,
             standardInput: pipe.fileHandleForReading,

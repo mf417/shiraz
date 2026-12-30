@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+if ! getent passwd shiraz >/dev/null; then
+    adduser --system --group --home /var/lib/shiraz-web --no-create-home shiraz
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    systemctl enable --now shiraz-web.service
+fi

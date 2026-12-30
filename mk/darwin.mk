@@ -509,7 +509,7 @@ MACOS_FRAMEWORK_OUTPUTS := build/shiraz-framework.jar build/framework/classes/an
 $(MACOS_ART_HOST)/bin/dx $(MACOS_ART_CORE_CLASSES):
 	@$(MACOS_ART_MISSING)
 macos-framework-missing:
-$(MACOS_OUT)/framework.stamp: $(MACOS_FRAMEWORK_SOURCES) scripts/build_framework.py src/shiraz/host_layout.py src/shiraz/android_attributes.py VERSION $(MACOS_ART_HOST)/bin/dx $(MACOS_ART_CORE_CLASSES) $(MACOS_OUT)/.dir $(if $(filter-out $(wildcard $(MACOS_FRAMEWORK_OUTPUTS)),$(MACOS_FRAMEWORK_OUTPUTS)),macos-framework-missing)
+$(MACOS_OUT)/framework.stamp: $(MACOS_FRAMEWORK_SOURCES) scripts/build_framework.py scripts/shiraz_build/layout.py rust/crates/apk/shiraz-apk/src/attributes.rs rust/tools/shiraz-build/src/main.rs VERSION $(MACOS_ART_HOST)/bin/dx $(MACOS_ART_CORE_CLASSES) $(MACOS_OUT)/.dir $(if $(filter-out $(wildcard $(MACOS_FRAMEWORK_OUTPUTS)),$(MACOS_FRAMEWORK_OUTPUTS)),macos-framework-missing) | build-tools
 	python3 scripts/build_framework.py
 	@for output in $(MACOS_FRAMEWORK_OUTPUTS); do test -f $$output || { echo "build_framework.py did not produce $$output"; exit 1; }; done
 	@touch $@
@@ -526,7 +526,7 @@ macos-framework-resources: build/framework-res/framework-res.apk
 # Minimal pure-Java fixture APK (tests/macos-apk) built with host aapt2 and the
 # darwin-x86 dx; the script fails explicitly when dx is missing.
 MACOS_APK_FIXTURE_SOURCES := tests/macos-apk/AndroidManifest.xml $(shell find tests/macos-apk -name '*.java')
-build/macos-apk/minimal.apk: $(MACOS_APK_FIXTURE_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/fixture_images.py src/shiraz/apk.py src/shiraz/host_layout.py $(MACOS_ART_HOST)/bin/dx
+build/macos-apk/minimal.apk: $(MACOS_APK_FIXTURE_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/fixture_images.py scripts/shiraz_build/cli.py scripts/shiraz_build/layout.py $(MACOS_ART_HOST)/bin/dx | cli
 	python3 scripts/build_macos_fixture.py
 macos-apk-fixture: build/macos-apk/minimal.apk
 
@@ -556,7 +556,7 @@ macos-runtime-smoke: $(MACOS_RUNTIME_SMOKE_DEPS)
 	python3 scripts/macos_runtime_smoke.py
 # Same on the Cocoa driver; requires the Metal renderer and opens a window briefly.
 # With ANGLE built, `shiraz run` defaults a Cocoa window to SDL's opengles2
-# renderer (src/shiraz/runtime.py DARWIN_GLES); the window smokes pin metal
+# renderer (shiraz-art); the window smokes pin metal
 # (SDL_RENDER_DRIVER) so the no-ANGLE fallback path keeps a test, and the
 # headless smokes keep SDL's dummy driver and software renderer either way.
 # The frame checks of both window smokes read ActivityRunner's snapshot, the
@@ -674,7 +674,7 @@ macos-check: macos-test macos-smoke macos-smoke-gles2
 # the run with UnsatisfiedLinkError, which the smoke reports.
 .PHONY: macos-apk-graphics-fixture macos-graphics-libs macos-runtime-graphics-smoke macos-runtime-graphics-window-smoke macos-runtime-graphics-gles2-window-smoke macos-runtime-gles2-window-smoke macos-smoke-gles2
 MACOS_APK_GRAPHICS_SOURCES := tests/macos-apk-graphics/AndroidManifest.xml $(shell find tests/macos-apk-graphics -name '*.java')
-build/macos-apk/graphics.apk: $(MACOS_APK_GRAPHICS_SOURCES) scripts/build_macos_fixture.py scripts/macos_graphics_images.py scripts/build_apk_fixture.py scripts/fixture_images.py src/shiraz/apk.py src/shiraz/host_layout.py $(MACOS_ART_HOST)/bin/dx
+build/macos-apk/graphics.apk: $(MACOS_APK_GRAPHICS_SOURCES) scripts/build_macos_fixture.py scripts/macos_graphics_images.py scripts/build_apk_fixture.py scripts/fixture_images.py scripts/shiraz_build/cli.py scripts/shiraz_build/layout.py $(MACOS_ART_HOST)/bin/dx | cli
 	python3 scripts/build_macos_fixture.py --fixture graphics
 macos-apk-graphics-fixture: build/macos-apk/graphics.apk
 MACOS_RUNTIME_GRAPHICS_SMOKE_DEPS := macos-runtime-libs macos-graphics-libs macos-framework macos-framework-resources macos-apk-graphics-fixture
@@ -695,7 +695,7 @@ macos-runtime-graphics-gles2-window-smoke: $(MACOS_RUNTIME_GRAPHICS_SMOKE_DEPS) 
 # presenter's SHIRAZ_FRAME_STATS summary; it fails below 55 presents per second.
 .PHONY: macos-apk-framerate-fixture macos-framerate-bench
 MACOS_APK_FRAMERATE_SOURCES := tests/macos-apk-framerate/AndroidManifest.xml $(shell find tests/macos-apk-framerate -name '*.java')
-build/macos-apk/framerate.apk: $(MACOS_APK_FRAMERATE_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py src/shiraz/apk.py src/shiraz/host_layout.py $(MACOS_ART_HOST)/bin/dx
+build/macos-apk/framerate.apk: $(MACOS_APK_FRAMERATE_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/shiraz_build/cli.py scripts/shiraz_build/layout.py $(MACOS_ART_HOST)/bin/dx | cli
 	python3 scripts/build_macos_fixture.py --fixture framerate
 macos-apk-framerate-fixture: build/macos-apk/framerate.apk
 macos-framerate-bench: macos-runtime-libs macos-graphics-libs macos-framework macos-framework-resources macos-apk-framerate-fixture
@@ -712,7 +712,7 @@ macos-framerate-bench: macos-runtime-libs macos-graphics-libs macos-framework ma
 # libshiraz-gles1/-gles2, ANGLE or the darwin EGL backend are missing.
 .PHONY: macos-apk-gles-fixture macos-runtime-gles-smoke macos-runtime-gles-window-smoke macos-runtime-gles-es2-pair-smoke macos-runtime-gles-es2-pair-window-smoke
 MACOS_APK_GLES_SOURCES := tests/macos-apk-gles/AndroidManifest.xml $(shell find tests/macos-apk-gles -name '*.java')
-build/macos-apk/gles.apk: $(MACOS_APK_GLES_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/fixture_images.py src/shiraz/apk.py src/shiraz/host_layout.py $(MACOS_ART_HOST)/bin/dx
+build/macos-apk/gles.apk: $(MACOS_APK_GLES_SOURCES) scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/fixture_images.py scripts/shiraz_build/cli.py scripts/shiraz_build/layout.py $(MACOS_ART_HOST)/bin/dx | cli
 	python3 scripts/build_macos_fixture.py --fixture gles
 macos-apk-gles-fixture: build/macos-apk/gles.apk
 MACOS_RUNTIME_GLES_SMOKE_DEPS := macos-runtime-libs $(addprefix $(MACOS_OUT)/,$(MACOS_GLES_LIBRARIES)) macos-framework macos-framework-resources macos-apk-gles-fixture
@@ -890,7 +890,7 @@ macos-guest-probe-dex-capture-check: $(MACOS_OUT)/m5/probe-dex-capture-test
 
 .PHONY: macos-guest-diagnostic-check
 macos-guest-diagnostic-check:
-	PYTHONPATH=src uv run --no-project python -m unittest tests.test_guest_diagnostic
+	uv run --no-project python -m unittest tests.test_guest_diagnostic
 $(MACOS_OUT)/m5/isolated-admission-jni.o: tests/darwin/guest/isolated_admission_jni.c
 	mkdir -p $(dir $@)
 	xcrun clang --target=aarch64-linux-android24 -I$(MACOS_GUEST_ART)/libnativehelper/include/nativehelper -ffreestanding -fPIC -fno-stack-protector -O2 -Wall -Wextra -Werror -c $< -o $@
@@ -2644,14 +2644,14 @@ macos-capture-api-smoke: macos-framework macos-jvm-native
 	uv run --no-project python scripts/java_framework_smoke.py DarwinCaptureConsentSmoke --marker DARWIN_CAPTURE_CONSENT_OK
 	uv run --no-project python scripts/java_framework_smoke.py CameraJpegSmoke --marker CAMERA_JPEG_ROTATION_OK
 	uv run --no-project python scripts/java_framework_smoke.py CameraManagerSmoke --marker CAMERA_MANAGER_SMOKE_OK
-	PYTHONPATH=src uv run --no-project python -m unittest discover -s tests -p test_darwin_app.py
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-desktop --test desktop_tests
 
 .PHONY: macos-mterp-smoke
 macos-mterp-smoke: macos-framework
 	uv run --no-project python scripts/java_framework_smoke.py MterpHeapRefSmoke --marker MTERP_HEAP_REF_SMOKE_OK
 macos-check: macos-mterp-smoke
 media-probe-apk:
-	PYTHONPATH=src uv run --no-project python scripts/build_media_probe.py
+	uv run --no-project python scripts/build_media_probe.py
 
 $(MACOS_OUT)/playback.exports: scripts/darwin_jni_exports.py java/shiraz/runtime/NativePlayback.java
 	uv run --no-project python scripts/darwin_jni_exports.py java/shiraz/runtime/NativePlayback.java > $@
@@ -3671,7 +3671,7 @@ $(MACOS_OUT)/test-main-thread-rule: tests/darwin/main_thread_rule_test.cpp $(MAC
 	$(MACOS_CXX) $(MACOS_JNI_CFLAGS) tests/darwin/main_thread_rule_test.cpp -o $@ $(MACOS_OUT)/libshiraz-jni.so $(MACOS_RPATH) -framework CoreFoundation -pthread
 
 .PHONY: macos-embedding-launcher-check
-macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-thread-rule macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/build_macos_app.py
+macos-embedding-launcher-check: cli bundled-framework $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-thread-rule macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/build_macos_app.py
 	@rm -rf $(MACOS_OUT)/launcher-test
 	@mkdir -p $(MACOS_OUT)/launcher-test/main-thread-data/dalvik-cache $(MACOS_OUT)/launcher-test/boot $(MACOS_OUT)/launcher-test/bundled/AppData $(MACOS_OUT)/launcher-test/sidecar/AppData $(MACOS_OUT)/launcher-test/bundled-data $(MACOS_OUT)/launcher-test/sidecar-data
 	$(MACOS_OUT)/test-main-thread-rule \
@@ -3686,7 +3686,8 @@ macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-t
 	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=0 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
 	grep -q 'SHIRAZ_MAIN_THREAD pthread_main_np=1 entry=prepareDisplay' $(MACOS_OUT)/launcher-test/main-thread.err
 	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/launcher-test/boot/$$j"; done
-	uv run --no-project python -c 'import hashlib, pathlib, shutil, sys; sys.path.insert(0, "src"); from shiraz.apk import inspect_apk; from shiraz.runtime import application_metadata, properties_text; apk = pathlib.Path("build/macos-apk/minimal.apk"); rep = inspect_apk(apk); m = rep["manifest"]; pkg = m["package"]; act = m["launcher_activities"][0]["target"]; app = m.get("application_class") or "android.app.Application"; sha = hashlib.sha256(apk.read_bytes()).hexdigest(); ver = pathlib.Path("VERSION").read_text().strip(); props = f"package={pkg}\napplication={app}\nactivity={act}\nsha256={sha}\nversion={ver}\n"; meta = application_metadata(m, apk, pathlib.Path("/unused-data")); meta.pop("sourceDir", None); meta.pop("dataDir", None); meta_text = properties_text(meta); [ (pathlib.Path(d, "launch.properties").write_text(props), pathlib.Path(d, "application.properties").write_text(meta_text), shutil.copyfile(apk, pathlib.Path(d, "original.apk"))) for d in ("$(MACOS_OUT)/launcher-test/bundled/AppData", "$(MACOS_OUT)/launcher-test/sidecar/AppData") ]'
+	python3 scripts/stage_macos_fixture.py build/macos-apk/minimal.apk \
+		"$(MACOS_OUT)/launcher-test/bundled/AppData" "$(MACOS_OUT)/launcher-test/sidecar/AppData"
 	python3 scripts/build_macos_app.py \
 		--executable $(MACOS_OUT)/shiraz-app \
 		--output $(MACOS_OUT)/launcher-test/bundled/ShirazLauncherTest.app \
@@ -3698,7 +3699,7 @@ macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-t
 		--search-dir $(CURDIR)/.local/lib \
 		--search-dir $(CURDIR)/.local/lib/angle \
 		--resource $(MACOS_OUT)/launcher-test/boot \
-		--resource build/shiraz-framework.jar \
+		--resource $(BUNDLED_FRAMEWORK) \
 		--resource build/framework-res/framework-res.apk \
 		--resource .local/share/shiraz/fonts \
 		--resource $(MACOS_OUT)/launcher-test/bundled/AppData
@@ -3721,7 +3722,7 @@ macos-embedding-launcher-check: $(MACOS_OUT)/shiraz-app $(MACOS_OUT)/test-main-t
 		--search-dir $(CURDIR)/.local/lib \
 		--search-dir $(CURDIR)/.local/lib/angle \
 		--resource $(MACOS_OUT)/launcher-test/boot \
-		--resource build/shiraz-framework.jar \
+		--resource $(BUNDLED_FRAMEWORK) \
 		--resource build/framework-res/framework-res.apk \
 		--resource .local/share/shiraz/fonts
 	codesign --verify --deep --strict $(MACOS_OUT)/launcher-test/sidecar/ShirazLauncherTest.app
@@ -3743,7 +3744,7 @@ macos-headless-check:
 	$(MAKE) --no-print-directory macos-runtime-gles-es2-pair-smoke
 	@echo "MACOS_HEADLESS_VERIFICATION_PASS"
 
-macos-browser-base: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources scripts/make_macos_browser_base.py scripts/build_macos_app.py
+macos-browser-base: bundled-framework $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources scripts/make_macos_browser_base.py scripts/build_macos_app.py
 	@rm -rf $(MACOS_OUT)/browser-base-boot && mkdir -p $(MACOS_OUT)/browser-base-boot dist
 	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-boot/$$j"; done
 	python3 scripts/make_macos_browser_base.py \
@@ -3756,11 +3757,11 @@ macos-browser-base: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework m
 		--search-dir $(CURDIR)/.local/lib \
 		--search-dir $(CURDIR)/.local/lib/angle \
 		--resource $(MACOS_OUT)/browser-base-boot \
-		--resource build/shiraz-framework.jar \
+		--resource $(BUNDLED_FRAMEWORK) \
 		--resource build/framework-res/framework-res.apk \
 		--resource .local/share/shiraz/fonts
 
-macos-browser-base-check: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/make_macos_browser_base.py scripts/build_macos_app.py
+macos-browser-base-check: bundled-framework builder $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-framework macos-framework-resources macos-apk-fixture scripts/make_macos_browser_base.py scripts/build_macos_app.py
 	@rm -rf $(MACOS_OUT)/browser-base-test && mkdir -p $(MACOS_OUT)/browser-base-test/boot $(MACOS_OUT)/browser-base-test/unpacked $(MACOS_OUT)/browser-base-test/sidecar-data
 	@for j in $(MACOS_BOOT_JARS); do cp -f "$(MACOS_ART_HOST)/framework/$$j" "$(MACOS_OUT)/browser-base-test/boot/$$j"; done
 	python3 scripts/make_macos_browser_base.py \
@@ -3773,25 +3774,12 @@ macos-browser-base-check: $(MACOS_OUT)/shiraz-app macos-runtime-libs macos-frame
 		--search-dir $(CURDIR)/.local/lib \
 		--search-dir $(CURDIR)/.local/lib/angle \
 		--resource $(MACOS_OUT)/browser-base-test/boot \
-		--resource build/shiraz-framework.jar \
+		--resource $(BUNDLED_FRAMEWORK) \
 		--resource build/framework-res/framework-res.apk \
 		--resource .local/share/shiraz/fonts
-	(cd go-wasm && GOOS=js GOARCH=wasm go build -o "$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" .)
-	@wasm_exec="$$(go env GOROOT)/lib/wasm/wasm_exec.js"; \
-	if command -v node >/dev/null 2>&1; then \
-		node_cmd="node"; \
-	elif command -v fnm >/dev/null 2>&1; then \
-		node_cmd="fnm exec --using=24 node"; \
-	else \
-		echo "node not found for macos-browser-base-check" >&2; exit 1; \
-	fi; \
-	$$node_cmd --max-old-space-size=4096 -e 'const fs=require("node:fs"),c=require("node:crypto"),[b,a,w,x,v,o]=process.argv.slice(1);globalThis.crypto=c.webcrypto;require(x);(async()=>{const g=new Go(),{instance}=await WebAssembly.instantiate(fs.readFileSync(w),g.importObject);g.run(instance);const bb=fs.readFileSync(b),ab=fs.readFileSync(a),r=globalThis.shirazBuildMacAppFromApk(new Uint8Array(bb),new Uint8Array(ab),v,{allowNetwork:true,sandbox:true});if(r.error)throw new Error(r.error);if(!r.bytes||r.bytes.length<=bb.length)throw new Error("missing sidecar payload");fs.writeFileSync(o,Buffer.from(r.bytes));process.exit(0);})().catch(e=>{console.error(e);process.exit(1);});' \
-		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip" \
-		"$(CURDIR)/build/macos-apk/minimal.apk" \
-		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/shiraz-assemble.wasm" \
-		"$$wasm_exec" \
-		"$$(cat VERSION)" \
-		"$(CURDIR)/$(MACOS_OUT)/browser-base-test/sidecar.zip"
+	node --max-old-space-size=4096 landing/scripts/builder.mjs macos \
+		"$(MACOS_OUT)/browser-base-test/Shiraz-macOS-Base-test-arm64.zip" \
+		build/macos-apk/minimal.apk "$$(cat VERSION)" "$(MACOS_OUT)/browser-base-test/sidecar.zip"
 	ditto -x -k "$(MACOS_OUT)/browser-base-test/sidecar.zip" "$(MACOS_OUT)/browser-base-test/unpacked"
 	@app=$$(echo "$(MACOS_OUT)"/browser-base-test/unpacked/*-Shiraz/Shiraz.app); \
 	test -d "$$app" || { echo "Unpacked Shiraz.app not found under sidecar zip" >&2; exit 1; }; \

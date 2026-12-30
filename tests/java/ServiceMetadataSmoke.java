@@ -31,7 +31,9 @@ public final class ServiceMetadataSmoke {
   try{for(;accepted<20;accepted++)payloadQueue.enqueue(large);throw new AssertionError("aggregate launch bytes unbounded");}catch(IllegalStateException expected){}check(accepted>0&&accepted<20,"payload budget before count cap");payloadQueue.poll();payloadQueue.enqueue(large);payloadQueue.close();
   p.setProperty("activity.1.filter.0.priority","10");unsupported(new shiraz.runtime.ActivityLaunchResolver(pkg,new shiraz.runtime.HostPackageManager(p,context)),new Intent("sample.OPEN"));
   p.setProperty("activity.1.process",":separate");check(new shiraz.runtime.ActivityLaunchResolver(pkg,new shiraz.runtime.HostPackageManager(p,context)).resolve(new Intent(explicit).setFlags(0)).processName.equals(pkg+":separate"),"private process canonicalized");
-  p.setProperty("activity.1.process",pkg);p.setProperty("activity.1.launch_mode","3");unsupported(new shiraz.runtime.ActivityLaunchResolver(pkg,new shiraz.runtime.HostPackageManager(p,context)),new Intent(explicit).setFlags(0));
+  p.setProperty("activity.1.process",pkg);p.setProperty("activity.1.launch_mode","3");
+  check(new shiraz.runtime.ActivityLaunchResolver(pkg,new shiraz.runtime.HostPackageManager(p,context)).resolve(new Intent(explicit).setFlags(0)).launchMode==3,"singleInstance mode");
+  p.setProperty("activity.1.launch_mode","4");unsupported(new shiraz.runtime.ActivityLaunchResolver(pkg,new shiraz.runtime.HostPackageManager(p,context)),new Intent(explicit).setFlags(0));
  }
  private static void receiverProviderQueries(Context context,Properties source)throws Exception{
   Properties p=new Properties();p.putAll(source);String pkg=context.getPackageName();

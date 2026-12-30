@@ -382,6 +382,7 @@ fn base64_and_shirazfp_roundtrip_and_malformed_rejection() {
     objects.extend_from_slice(&[0x11u8; 32]);
 
     let index = FlatpakBaseIndex {
+        launcher: "shiraz-appimage-run".to_owned(),
         version: "0.1.0".to_string(),
         architecture: "x86_64".to_string(),
         digitalis: false,

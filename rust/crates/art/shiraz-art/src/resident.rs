@@ -349,19 +349,20 @@ fn preload_path(bridge: &Path) -> Result<&str> {
 /// Source trees install this alongside the other Android libraries.
 /// A Cargo release build also places it next to the executable.
 pub fn bridge_path(root: &Path) -> Result<PathBuf> {
-    const FILE: &str = "libshiraz_warm_pool_jni.so";
+    const FILE: &str = "libshiraz-warm-pool.so";
     let installed = root.join("build").join(FILE);
-    let path = if installed.is_file() {
-        installed
-    } else {
-        std::env::current_exe()?
+    let path =
+        if installed.is_file() {
+            installed
+        } else {
+            std::env::current_exe()?
             .parent()
             .map(|dir| dir.join(FILE))
             .filter(|sibling| sibling.is_file())
             .ok_or_else(|| invalid(
-                "Resident launches require libshiraz_warm_pool_jni.so in build/ or beside the CLI",
+                "Resident launches require libshiraz-warm-pool.so in build/ or beside the CLI",
             ))?
-    };
+        };
     let path = path.canonicalize()?;
     preload_path(&path)?;
     Ok(path)

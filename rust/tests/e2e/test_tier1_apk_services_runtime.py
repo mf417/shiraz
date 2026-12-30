@@ -1429,10 +1429,6 @@ class TestTier1MulticallCli(unittest.TestCase):
                     'job-service-unit',
                     '--registry',
                     str(reg),
-                    '--python',
-                    sys.executable,
-                    '--checkout',
-                    str(adapters.SHIRAZ_ROOT),
                 ],
                 env=ws.env(),
             )

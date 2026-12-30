@@ -17,16 +17,7 @@ from pathlib import Path
 
 from art_smoke import HOST, ROOT
 
-sys.path.insert(0, str(ROOT / "src"))
-from shiraz.apk import Dex, inspect_apk  # noqa: E402
-from shiraz.runtime import (  # noqa: E402
-    application_metadata,
-    art_execution_options,
-    launch_command,
-    package_timestamps,
-    properties_text,
-    runtime_inputs,
-)
+from shiraz_build.cli import inspect_apk, probe, tool
 
 
 def quote(path):
@@ -35,7 +26,28 @@ def quote(path):
 
 def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
     """Read an instruction in an exact, bounded diagnostic method."""
-    dex = Dex(data)
+    try:
+        symbols = json.loads(tool("dex-symbols", data=data))
+    except RuntimeError as err:
+        raise ValueError(f"Invalid DEX for diagnostic lookup: {err}") from err
+
+    def bounds(offset, size):
+        if offset < 0 or size < 0 or offset + size > len(data):
+            raise ValueError("Invalid DEX range")
+
+    def u32(offset):
+        bounds(offset, 4)
+        return struct.unpack_from("<I", data, offset)[0]
+
+    def u16(offset):
+        bounds(offset, 2)
+        return struct.unpack_from("<H", data, offset)[0]
+
+    def symbol(table, offset):
+        if not 0 <= offset < len(table):
+            raise ValueError("Invalid DEX index")
+        return table[offset]
+
     signature = descriptor + "->" + method_signature
     if dex_pc < 0:
         raise ValueError("Negative DEX program counter")
@@ -43,7 +55,7 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
     def read_uleb(pos):
         value = 0
         for shift in range(0, 35, 7):
-            dex.bounds(pos, 1)
+            bounds(pos, 1)
             byte = data[pos]
             pos += 1
             if shift == 28 and byte > 15:
@@ -54,10 +66,12 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
         raise ValueError("Invalid DEX ULEB")
 
     matches = []
-    for entry in dex.table(96, 32):
-        if dex.index(dex.types, dex.u32(entry)) != descriptor:
+    count, start = u32(96), u32(100)
+    bounds(start, count * 32)
+    for entry in range(start, start + count * 32, 32):
+        if symbol(symbols["types"], u32(entry)) != descriptor:
             continue
-        position = dex.u32(entry + 24)
+        position = u32(entry + 24)
         if not position:
             raise ValueError("Diagnostic class has no class data")
         counts = []
@@ -76,20 +90,20 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
                 index += delta
                 _, position = read_uleb(position)
                 code, position = read_uleb(position)
-                if dex.index(dex.methods, index) != signature:
+                if symbol(symbols["methods"], index) != signature:
                     continue
                 if code < 112:
                     raise ValueError("Diagnostic method has no code item")
-                dex.bounds(code, 16)
-                size = dex.u32(code + 12)
-                dex.bounds(code + 16, size * 2)
+                bounds(code, 16)
+                size = u32(code + 12)
+                bounds(code + 16, size * 2)
                 if dex_pc >= size:
                     raise ValueError("DEX program counter outside method")
-                word = dex.u16(code + 16 + dex_pc * 2)
+                word = u16(code + 16 + dex_pc * 2)
                 opcode = word & 255
                 registers = "unavailable"
                 if opcode in (0x93, 0x94, 0x9E, 0x9F) and dex_pc + 1 < size:
-                    operands = dex.u16(code + 16 + (dex_pc + 1) * 2)
+                    operands = u16(code + 16 + (dex_pc + 1) * 2)
                     registers = f"dest={word >> 8},left={operands & 255},right={operands >> 8}"
                 elif opcode in (0xB3, 0xB4, 0xBE, 0xBF):
                     registers = f"dest_left={(word >> 8) & 15},right={word >> 12}"
@@ -126,7 +140,7 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
                     **dict.fromkeys(("k45cc", "k4rcc"), 4),
                     "k51l": 5,
                 }
-                units = [dex.u16(code + 16 + i * 2) for i in range(size)]
+                units = [u16(code + 16 + i * 2) for i in range(size)]
                 instructions = []
                 pc = 0
                 while pc < size:
@@ -174,7 +188,7 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
                             f" dest={instruction >> 8} array={operands & 255} index={operands >> 8}"
                         )
                     elif 0x52 <= instruction & 255 <= 0x5F and width == 2:
-                        field = dex.index(dex.fields, units[address + 1])
+                        field = symbol(symbols["fields"], units[address + 1])
                         allowed = (
                             "->asBinder:",
                             "->notify:",
@@ -192,7 +206,7 @@ def diagnostic_instruction(data, dex_pc, descriptor, method_signature):
                         if -4 <= literal <= 4:
                             detail += f" small_literal={literal}"
                     elif instruction & 255 in (0x6E, 0x6F, 0x70, 0x71, 0x72) and width == 3:
-                        called = dex.index(dex.methods, units[address + 1])
+                        called = symbol(symbols["methods"], units[address + 1])
                         if (
                             called
                             == "Lcom/google/internal/getMeteringPointsAe;->CoroutineDebuggingKt(I)I"
@@ -714,9 +728,6 @@ def main():
     app_lib = ROOT / "build/runs" / report["apk_sha256"] / "app_lib"
     if not app_lib.is_dir() or any(p.is_symlink() for p in app_lib.iterdir()):
         raise SystemExit("Expected an existing non-symlink native library directory")
-    vm, framework, resources, required, _ = runtime_inputs("Darwin", ROOT, HOST, "interpreter")
-    if any(not p.is_file() for p in required):
-        raise SystemExit("Required runtime input missing")
     bridge = ROOT / "build/macos/m5/libshiraz-guest-isolated-app-probe.so"
     if not bridge.is_file():
         raise SystemExit("Isolated NativeBridge is missing")
@@ -732,10 +743,7 @@ def main():
         ):
             directory.mkdir(parents=True, exist_ok=True)
         metadata = work / "application.properties"
-        facts = application_metadata(manifest, apk, data)
-        facts["nativeLibraryDir"] = str(app_lib)
-        facts.update(package_timestamps(data, report["apk_sha256"]))
-        metadata.write_text(properties_text(facts), encoding="utf-8")
+        metadata.write_text(tool("metadata", apk, data, "--native-dir", app_lib), encoding="utf-8")
         safe_env = {
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "HOME": str(work / "home"),
@@ -761,7 +769,7 @@ def main():
             check=True,
             timeout=60,
         )
-        classpath = str(framework) + ":" + str(apk)
+        overlay = None
         if (
             args.trace_application_exact
             or args.observe_interpreter_state
@@ -783,15 +791,10 @@ def main():
                 mock_external=args.mock_external,
                 app_argv_name=args.test_app_argv_name,
             )
-            classpath = str(overlay) + ":" + classpath
-        command, env = launch_command(
-            "Darwin",
-            root=ROOT,
-            host=HOST,
+        command, env, inputs = probe(
+            apk=apk,
             environ=safe_env,
-            vm=vm,
-            classpath=classpath,
-            framework_resources=resources,
+            overlay=overlay,
             work=work,
             data=data,
             app_lib=app_lib,
@@ -802,16 +805,9 @@ def main():
             width=480,
             height=800,
             frames=1,
-            snapshot=None,
-            log_level="WARN",
-            execution_options=art_execution_options("interpreter"),
-            device_profile=None,
-            profile_values={},
-            digitalis=None,
-            version=(ROOT / "VERSION").read_text().strip(),
-            gles=False,
             guest_bridge=bridge,
         )
+        vm, framework, resources = map(Path, inputs)
         env["SHIRAZ_LOCAL_SOCKET_DIR"] = str(work / "sockets")
         env["SHIRAZ_SANDBOX_SENTINEL"] = str(ROOT / "VERSION")
         env["SHIRAZ_GUEST_TRACE_IMAGES"] = "1"

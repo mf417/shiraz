@@ -206,7 +206,7 @@ async function sha256Hex(bytes) {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Compile the browser kernel while Go inspects the APK. The result can be
+// Compile the browser kernel while the Rust worker inspects the APK. The result can be
 // cloned to new workers without downloading or compiling again on restart.
 let kernelCache;
 export function prepareKernel(base, cpuCount, signal, onProgress) {
@@ -431,7 +431,7 @@ async function writeGuestFile(vm, guestPath, bytes) {
 }
 
 /** Probe mounted Shiraz runtime capabilities inside the guest (fast single exec). */
-async function probeGuestRuntimeCapabilities(vm, knownFb) {
+export async function probeGuestRuntimeCapabilities(vm, knownFb) {
   const probe = await vm.exec('sh', [
     '-c',
     `
@@ -441,10 +441,15 @@ if [ -f /opt/shiraz/usr/art/framework/arm64/boot.art ] && [ -f /opt/shiraz/usr/s
 elif [ -f /tmp/shiraz/usr/art/framework/arm64/boot.art ] && [ -f /tmp/shiraz/usr/share/shiraz/oat/arm64/shiraz-framework.odex ]; then
   AOT=1
 fi
-if [ -f /tmp/shiraz/shiraz-browser-features ]; then
-  cat /tmp/shiraz/shiraz-browser-features
+features=/tmp/shiraz/shiraz-browser-features
+# AppImages and earlier Rust disks lack the precomputed launcher flag.
+if ! grep -Fxq RUST=1 "$features" 2>/dev/null &&
+   grep -Fqa 'Shiraz Rust AppImage launcher ' /tmp/shiraz/usr/bin/shiraz-app 2>/dev/null; then
+  echo RUST=1
+fi
+if [ -f "$features" ]; then
+  cat "$features"
 else
-  # Older disks and AppImages predate the build-time feature list.
   if [ "${knownFb ? '1' : '0'}" = 1 ] || grep -Fqa SHIRAZ_PRESENT_FB /tmp/shiraz/usr/lib/libshiraz-jni.so 2>/dev/null; then
     echo FB=1
   fi
@@ -462,13 +467,16 @@ fi
 echo "AOT=$AOT DRI=$DRI"
 `
   ]);
-  const text = probe.stdout || '';
+  const features = new Set((probe.stdout || '').trim().split(/\s+/));
+  if (probe.exitCode !== 0 || !features.has('RUST=1')) {
+    throw new Error('This runtime needs the Rust launcher. Select a current Shiraz browser runtime or AppImage base.');
+  }
   return {
-    hasBootArt: text.includes('AOT=1'),
-    hasDirectFb: text.includes('FB=1'),
-    hasAotLauncher: text.includes('AOT_MODE=1'),
-    hasMesaDri: text.includes('DRI=1'),
-    directConsole: text.includes('CONSOLE=1')
+    hasBootArt: features.has('AOT=1'),
+    hasDirectFb: features.has('FB=1'),
+    hasAotLauncher: features.has('AOT_MODE=1'),
+    hasMesaDri: features.has('DRI=1'),
+    directConsole: features.has('CONSOLE=1')
   };
 }
 
@@ -818,8 +826,6 @@ cd /tmp/work
 /mnt/appimage/base.AppImage --appimage-extract >/dev/null
 if [ "${enableGpu ? '1' : '0'}" != "1" ]; then
   rm -rf /tmp/work/squashfs-root/usr/lib/libLLVM* /tmp/work/squashfs-root/usr/lib/libgallium* /tmp/work/squashfs-root/usr/lib/*dri.so /tmp/work/squashfs-root/usr/lib/libpython*
-else
-  rm -rf /tmp/work/squashfs-root/usr/lib/libpython*
 fi
 ln -sfn /tmp/work/squashfs-root /tmp/shiraz
 `;
@@ -844,20 +850,18 @@ ln -sfn /tmp/work/squashfs-root /tmp/shiraz
         }
         throw new Error(`Runtime mount failed (exit ${mounted.exitCode})${detail ? `: ${detail}` : ''}`);
       }
-
-      // Save an initial clean OPFS snapshot for pure read-only sessions right after mount.
-      if (snapshotFilename && !persistData) {
-        try {
-          const snap = await vm.snapshot({ stop: false, dropCaches: true });
-          const encoded = encodeSnapshot(snap);
-          saveOpfsSnapshot(snapshotFilename, encoded).catch(() => {});
-        } catch {
-          // Snapshot is a pure acceleration cache; ignore failures cleanly.
-        }
-      }
     }
 
+    // Validate cold boots and restored snapshots before saving a VM or staging any APK bytes.
     pool.runtimeCaps = await probeGuestRuntimeCapabilities(vm, useZeroMounts);
+    if (bootKind === 'cold' && snapshotFilename && !persistData) {
+      try {
+        const snap = await vm.snapshot({ stop: false, dropCaches: true });
+        saveOpfsSnapshot(snapshotFilename, encodeSnapshot(snap)).catch(() => {});
+      } catch {
+        // The snapshot is an optional cache.
+      }
+    }
     pool.sessionFs = sessionFs;
     const exited = () => {
       const notify = pool.alive && pool.onExit;

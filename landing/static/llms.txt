@@ -2,7 +2,7 @@
 
 > Shiraz is an open-source (GPL-3.0-only), GTK-free Android compatibility layer that runs supported Android APKs directly on Linux, Apple Silicon macOS (experimental), and Windows (experimental foundation) using standalone ART, SDL2, and native graphics/audio/OS bridges — without booting an Android system image, virtual machine, container, or kernel binder module.
 
-Snapshot version: v0.385.0 (data updated 2026-12-28).
+Snapshot version: v0.385.9 (data updated 2026-12-28).
 
 ## Core Facts
 
@@ -15,7 +15,7 @@ Snapshot version: v0.385.0 (data updated 2026-12-28).
   - **Windows (x64, ARM64 — experimental foundation):** 34 verified, 3 partial, 0 open items (CI-verified Win32 primitives, SDL2 presentation/IME/clipboard/gamepads, live HWND D3D11 swapchain & Per-Monitor V2 DPI smoke closing Graphics & DXGI/Vulkan 7/7, DXGI shared AHB, `libvulkan.dll`, WASAPI AAudio/OpenSL ES, Media Foundation decode + `IMFSourceReader` camera capture, DirectWrite, Platform services 8/8, Job Object/Restricted Token sandbox, portable/MSIX bundler; partial foundations for Win32 ART `NativeBridge` v3 + guest ELF/SysV↔Win64 thunks, pinned `patches/art-win32-build.patch` + `bootstrap_windows.py` ART orchestrator, and live physical webcam capture). Live Win32 `libart.dll` execution remains open.
 - **Recorded apps:** 22 apps (22 Partial, 0 Blocked, 0 Historical) across 8 engines (Android framework, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).
 - **Behavioral API probe:** 220 PASS, 19 SKIPPED, 0 FAIL, 0 UNSUPPORTED, 0 TIMEOUT, 0 NOT_RUN across 239 cataloged assertions (suite 0.371.0; Apple Silicon macOS (M2 Pro, darwin-arm64, Seatbelt + SHIRAZ_GUEST_LOADER=1 + mterp)).
-- **Packaging:** Browser-based Go/WASM Builder produces standalone Linux AppImages, sandboxed Flatpak (`.flatpak`) bundles (with Digitalis ARM64 bundling support), and unmodified signed macOS `.app` sidecar zips locally without uploading the APK; CLI also supports `--digitalis` ARM64-on-x86_64 bundling, builds signed macOS `.app` and Windows portable/MSIX bundles, and runs `shiraz install-desktop`.
+- **Packaging:** Browser-based Rust/Wasm Builder produces standalone Linux AppImages, sandboxed Flatpak (`.flatpak`) bundles (with Digitalis ARM64 bundling support), and unmodified signed macOS `.app` sidecar zips locally without uploading the APK; CLI also supports `--digitalis` ARM64-on-x86_64 bundling, builds signed macOS `.app` and Windows portable/MSIX bundles, and runs `shiraz install-desktop`.
 
 ## Explicit Boundaries (Do Not Misstate)
 
@@ -46,6 +46,6 @@ Snapshot version: v0.385.0 (data updated 2026-12-28).
 - [NDK Libraries Goal](https://github.com/spectre-oss/shiraz/blob/main/docs/ndk_final_goal.md): All 15 tracked API 35 NDK libraries (887 symbols).
 - [macOS Native Goal](https://github.com/spectre-oss/shiraz/blob/main/docs/macos_final_goal.md): Apple Silicon checklist and OsmAnd+ walkthrough notes.
 - [Windows Native Goal](https://github.com/spectre-oss/shiraz/blob/main/docs/windows_final_goal.md): Win32/DXGI/WASAPI/MSIX checklist and CI coverage.
-- [Browser Builder Guide](https://github.com/spectre-oss/shiraz/blob/main/docs/BUILDER.md): Client-side Go/WASM AppImage and Flatpak assembly.
+- [Browser Builder Guide](https://github.com/spectre-oss/shiraz/blob/main/docs/BUILDER.md): Client-side Rust/Wasm AppImage and Flatpak assembly.
 - [Shiraz Web Guide](https://github.com/spectre-oss/shiraz/blob/main/docs/WEB.md): Streaming apps over WebRTC to any browser or Linux phone.
 - [Security Model](https://github.com/spectre-oss/shiraz/blob/main/SECURITY.md): Isolation boundaries and safe testing guidance.

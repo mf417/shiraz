@@ -24,7 +24,6 @@ pub struct DesktopInstallOptions {
     pub applications_dir: Option<PathBuf>,
     pub executable: Option<String>,
     pub extra_prefix_args: Option<Vec<String>>,
-    pub pythonpath: Option<String>,
     pub system: Option<HostOs>,
     pub shiraz_version: Option<String>,
 }
@@ -45,7 +44,6 @@ impl DesktopInstallOptions {
             applications_dir: None,
             executable: None,
             extra_prefix_args: None,
-            pythonpath: None,
             system: None,
             shiraz_version: None,
         }
@@ -246,11 +244,10 @@ fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopIn
     };
     std::fs::create_dir_all(&apps_dir).map_err(|err| DesktopError::io(&apps_dir, err))?;
 
-    let exe = opts
-        .executable
-        .clone()
-        .or_else(|| crate::xdg::standalone_exe(&env).map(str::to_owned))
-        .unwrap_or_else(|| "shiraz-cli".to_owned());
+    let exe = match &opts.executable {
+        Some(exe) => exe.clone(),
+        None => crate::xdg::launcher_exe(&env)?,
+    };
     let prefix = opts
         .extra_prefix_args
         .clone()
@@ -300,12 +297,7 @@ fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopIn
                 installed_icon = Some(target_icon);
             }
 
-            let mut exec_parts: Vec<String> = Vec::new();
-            if let Some(pp) = opts.pythonpath.as_deref().filter(|s| !s.is_empty()) {
-                exec_parts.push("env".to_owned());
-                exec_parts.push(format!("PYTHONPATH={pp}"));
-            }
-            exec_parts.extend(cmd_parts);
+            let exec_parts = cmd_parts;
             let mut quoted_exec = Vec::with_capacity(exec_parts.len());
             for part in &exec_parts {
                 quoted_exec.push(desktop_exec_quote(part)?);
@@ -356,7 +348,6 @@ fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopIn
                 &safe_name,
                 opts.icon_path.as_deref(),
                 &cmd_parts,
-                opts.pythonpath.as_deref(),
                 version,
                 try_icns,
             )?;
@@ -378,7 +369,6 @@ fn install_app(opts: &DesktopInstallOptions, packaged: bool) -> Result<DesktopIn
                 &safe_name,
                 opts.icon_path.as_deref(),
                 &cmd_parts,
-                opts.pythonpath.as_deref(),
                 opts.sandbox,
                 opts.allow_network,
             )?;

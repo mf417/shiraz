@@ -47,6 +47,9 @@ pub struct FlatpakFilesRootIndex {
 /// JSON index stored immediately after the 16-byte `SHIRAZFP` header.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlatpakBaseIndex {
+    /// Runtime family packed by the base producer. Not a signature.
+    #[serde(default)]
+    pub launcher: String,
     pub version: String,
     pub architecture: String,
     #[serde(default, skip_serializing_if = "is_false")]

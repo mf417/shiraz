@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! ART runtime input resolution, command/env builders, and direct activity preparation
-//! (`src/shiraz/runtime.py`).
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
@@ -88,18 +87,6 @@ pub fn art_execution_options(mode: &str) -> Result<Vec<String>> {
     }
 }
 
-// Source checkouts can build both runtimes in the same directory. Keep the
-// legacy library intact for other launchers. Packaged trees already install
-// their chosen implementation under the stable hyphenated name.
-fn process_library(root: &Path) -> &'static str {
-    let rust = "libshiraz_android_process.so";
-    if root.join("build").join(rust).is_file() {
-        rust
-    } else {
-        "libshiraz-android-process.so"
-    }
-}
-
 /// Resolves ART VM, framework JAR/resources, required libs, and optional libs (`runtime.py:935-994`).
 pub fn runtime_inputs(
     system: HostOs,
@@ -165,7 +152,7 @@ pub fn runtime_inputs(
         root.join("build/libshiraz-audio.so"),
         root.join("build/libshiraz-text.so"),
         root.join("build/libshiraz-resources.so"),
-        root.join("build").join(process_library(root)),
+        root.join("build").join("libshiraz-android-process.so"),
         host.join("lib64/libandroidfw.so"),
         root.join("build/libshiraz-host.so"),
         root.join("build/libshiraz-jni.so"),
@@ -271,7 +258,7 @@ pub(crate) fn create_app_data(path: &Path) -> Result<()> {
 
 pub(crate) fn add_android_preloads(root: &Path, env: &mut BTreeMap<String, String>) {
     let names = [
-        process_library(root),
+        "libshiraz-android-process.so",
         "libandroid.so",
         "libshiraz-resources.so",
         "libshiraz-android-fonts.so",

@@ -15,7 +15,7 @@ export const homeFaqs = [
   },
   {
     q: 'How do I convert an Android APK into a Linux AppImage or Flatpak?',
-    a: 'Open Shiraz Builder on this page, pick your CPU architecture (x86_64 or ARM64) and package format (AppImage or sandboxed Flatpak), choose your local APK file, and click Build. Assembly runs locally in your browser using Go WebAssembly against a SHA-256-verified runtime base so your APK never leaves your device. From source, run make appimage APK=/path/to/app.apk or make flatpak APK=/path/to/app.apk.'
+    a: 'Open Shiraz Builder on this page, pick your CPU architecture (x86_64 or ARM64) and package format (AppImage or sandboxed Flatpak), choose your local APK file, and click Build. Assembly runs locally in your browser using Rust WebAssembly against a SHA-256-verified runtime base so your APK never leaves your device. From source, run make appimage APK=/path/to/app.apk or make flatpak APK=/path/to/app.apk.'
   },
   {
     q: 'Which operating systems and CPU architectures does Shiraz support?',
@@ -72,7 +72,7 @@ export const compareFaqs = [
 export const runFaqs = [
   {
     q: 'Does the in-browser APK runner upload my APK or use a backend server?',
-    a: 'No. Everything runs 100% locally in your browser tab with zero backend compute. Shiraz’s Go WebAssembly inspector parses the APK in memory, and unkernel boots a Linux 7.3 kernel compiled to WebAssembly to run Shiraz’s unmodified aarch64 Linux runtime directly on your machine.'
+    a: 'No. Everything runs 100% locally in your browser tab with zero backend compute. Shiraz’s Rust WebAssembly inspector parses the APK in memory, and unkernel boots a Linux 7.3 kernel compiled to WebAssembly to run Shiraz’s unmodified aarch64 Linux runtime directly on your machine.'
   },
   {
     q: 'How does pithings/unkernel power Shiraz in the browser?',
@@ -161,7 +161,7 @@ export function homeJsonLd(version) {
         image: SOCIAL_IMAGE,
         author: { '@id': `${SITE_URL}/#organization` },
         description:
-          'Run supported Android APKs natively on Linux, Apple Silicon macOS, and Windows without a virtual machine, container, or kernel binder module. Includes a local Go/WASM browser builder for Linux AppImages and sandboxed Flatpak bundles.',
+          'Run supported Android APKs natively on Linux, Apple Silicon macOS, and Windows without a virtual machine, container, or kernel binder module. Includes a local Rust/Wasm browser builder for Linux AppImages and sandboxed Flatpak bundles.',
         keywords:
           'Android on Linux, Android compatibility layer, run APK on Linux, APK to AppImage, APK to Flatpak, Android on Apple Silicon macOS, Waydroid alternative, GTK-free Android runtime, standalone ART',
         featureList: [
@@ -169,7 +169,7 @@ export function homeJsonLd(version) {
           'All 4,445 Android 15 / API 35 java framework class surfaces across 49 packages',
           'All 15 tracked API 35 NDK C/C++ libraries (887 audited symbols)',
           'Zero-copy GBM/DMA-BUF graphics on Linux and ANGLE-Metal IOSurface on macOS, plus guest/host Vulkan bridging',
-          'Client-side Go WebAssembly Builder for Linux AppImage and sandboxed Flatpak (.flatpak) bundles (CLI --digitalis ARM64 bundling)',
+          'Client-side Rust WebAssembly Builder for Linux AppImage and sandboxed Flatpak (.flatpak) bundles (CLI --digitalis ARM64 bundling)',
           'WebRTC browser streaming (Shiraz Web) for desktop and Linux phones',
           'GTK-free SDL2 presentation, gamepads, pointer capture, and controller rumble across Linux, macOS, and Windows',
           'Default-on cross-platform OS sandboxing (Landlock/seccomp, Seatbelt, Job Object, and Flatpak bubblewrap)'

@@ -282,13 +282,11 @@ fn test_launch_command_linux_env_and_loader_wrapping() {
     assert!(cmd[4].contains("libshiraz-android-process.so"));
     let host_bridge = root.join("build/digitalis-host");
     fs::create_dir_all(host_bridge.join("rust")).unwrap();
-    fs::write(root.join("build/libshiraz_android_process.so"), b"rust").unwrap();
     let mut arm = spec.clone();
     arm.digitalis = Some(host_bridge.join("libberberis_arm64.so"));
     arm.environ.insert("SHIRAZ_USE_SDK".into(), "33".into());
     let (arm_cmd, arm_env) = launch_command(&arm).unwrap();
-    assert!(arm_cmd[4].contains("libshiraz_android_process.so"));
-    assert!(!arm_cmd[4].contains("libshiraz-android-process.so"));
+    assert!(arm_cmd[4].contains("libshiraz-android-process.so"));
     assert!(arm_cmd[2].starts_with(&format!(
         "/nix/store/core/lib:{0}/rust:{0}:",
         host_bridge.display()

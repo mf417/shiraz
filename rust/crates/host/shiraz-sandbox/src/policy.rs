@@ -343,7 +343,13 @@ pub fn prepare_sandbox_launch(
         SandboxPlan::Linux(linux_plan) => {
             let helper = match options.sandbox_exec_path {
                 Some(p) => p.to_string_lossy().into_owned(),
-                None => default_linux_sandbox_exec(),
+                None => shiraz_platform::paths::HostTool::SandboxExec
+                    .path()?
+                    .into_os_string()
+                    .into_string()
+                    .map_err(|_| {
+                        SandboxError::InvalidArgument("Sandbox executable path is not UTF-8".into())
+                    })?,
             };
             let mut wrapped = Vec::with_capacity(3 + command.len());
             wrapped.push(helper);
@@ -385,16 +391,4 @@ fn json_ensure_ascii(raw: &str) -> String {
         }
     }
     out
-}
-
-fn default_linux_sandbox_exec() -> String {
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let sibling = dir.join("shiraz-sandbox-exec");
-        if sibling.is_file() {
-            return sibling.to_string_lossy().into_owned();
-        }
-    }
-    "shiraz-sandbox-exec".to_owned()
 }

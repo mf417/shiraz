@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Private registered Activity worker entry point (`src/shiraz/app_worker.py`).
+//! Private registered Activity worker entry point.
 
 use std::collections::BTreeMap;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};

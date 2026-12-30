@@ -118,6 +118,53 @@ impl ReadBytesHelper for PathBuf {
 }
 
 #[test]
+fn desktop_entries_ignore_previous_installations_on_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut env = test_env(dir.path());
+    for name in [
+        "shiraz-cli",
+        "shiraz-launch",
+        "shiraz-ctl",
+        "shiraz-daemon",
+        "shiraz-install-apk",
+    ] {
+        let path = dir.path().join(name);
+        fs::write(&path, b"old").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    env.insert("PATH".into(), dir.path().display().to_string());
+    let resolver = ExecResolver::default();
+    let cli = std::env::current_exe()
+        .unwrap()
+        .with_file_name("shiraz-cli");
+    let cmd = desktop_exec_quote(cli.to_str().unwrap()).unwrap();
+    let shortcut = write_desktop_entry_with_resolver(
+        "org.example.app",
+        "Example",
+        None,
+        false,
+        &env,
+        &resolver,
+    )
+    .unwrap();
+    let body = fs::read_to_string(shortcut).unwrap();
+    assert!(body.contains(&format!("Exec={cmd} launch-app org.example.app\n")));
+    assert!(body.contains(&format!("Exec={cmd} ctl stop org.example.app\n")));
+    let handler = ensure_mime_apk_handler_with_resolver(&env, &resolver).unwrap();
+    assert!(
+        fs::read_to_string(handler.installer_desktop)
+            .unwrap()
+            .contains(&format!("Exec={cmd} install-app %f\n"))
+    );
+    let startup = sync_autostart_entry_with_resolver(true, &env, &resolver).unwrap();
+    assert!(
+        fs::read_to_string(startup)
+            .unwrap()
+            .contains(&format!("Exec={cmd} daemon\n"))
+    );
+}
+
+#[test]
 fn standalone_desktop_entries_use_the_copy_outside_the_cache() {
     let dir = tempfile::tempdir().unwrap();
     let mut env = test_env(dir.path());
@@ -283,16 +330,12 @@ fn test_cross_platform_installers_and_validation() {
     linux_opts.icon_path = Some(icon.clone());
     linux_opts.allow_network = false;
     linux_opts.applications_dir = Some(linux_apps.clone());
-    linux_opts.executable = Some("/usr/bin/python3".to_owned());
-    linux_opts.extra_prefix_args = Some(vec![
-        "-m".to_owned(),
-        "shiraz.cli".to_owned(),
-        "run".to_owned(),
-    ]);
+    linux_opts.executable = Some("/opt/Shiraz/bin/shiraz-cli".to_owned());
     linux_opts.system = Some(HostOs::Linux);
     let linux_res = install_desktop_app(&linux_opts).unwrap();
     assert_eq!(linux_res.os, "linux");
     let ltxt = fs::read_to_string(&linux_res.launcher).unwrap();
+    assert!(ltxt.contains("Exec=\"/opt/Shiraz/bin/shiraz-cli\" \"run\" "));
     assert!(ltxt.contains("X-Shiraz-Package=org.example.map"));
     assert!(ltxt.contains("StartupWMClass=org.example.map.Shiraz"));
     assert!(ltxt.contains("\"--sandbox\" \"--no-network\""));
@@ -309,12 +352,7 @@ fn test_cross_platform_installers_and_validation() {
     darwin_opts.icon_path = Some(icon.clone());
     darwin_opts.allow_network = false;
     darwin_opts.applications_dir = Some(darwin_apps.clone());
-    darwin_opts.executable = Some("/usr/bin/python3".to_owned());
-    darwin_opts.extra_prefix_args = Some(vec![
-        "-m".to_owned(),
-        "shiraz.cli".to_owned(),
-        "run".to_owned(),
-    ]);
+    darwin_opts.executable = Some("/opt/Shiraz/bin/shiraz-cli".to_owned());
     darwin_opts.system = Some(HostOs::Darwin);
     darwin_opts.shiraz_version = Some("0.363.2".to_owned());
     let darwin_res = install_desktop_app(&darwin_opts).unwrap();
@@ -358,12 +396,7 @@ fn test_cross_platform_installers_and_validation() {
     let mut win_opts = DesktopInstallOptions::new(&apk, "org.example.reader", "Book Reader");
     win_opts.icon_path = Some(icon);
     win_opts.applications_dir = Some(win_apps.clone());
-    win_opts.executable = Some("C:\\Python312\\python.exe".to_owned());
-    win_opts.extra_prefix_args = Some(vec![
-        "-m".to_owned(),
-        "shiraz.cli".to_owned(),
-        "run".to_owned(),
-    ]);
+    win_opts.executable = Some("C:\\Shiraz\\shiraz-cli.exe".to_owned());
     win_opts.system = Some(HostOs::Windows);
     let win_res = install_desktop_app(&win_opts).unwrap();
     assert_eq!(win_res.os, "windows");

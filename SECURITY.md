@@ -3,7 +3,8 @@
 ## Linux APK isolation
 
 The Linux standalone CLI runs APKs in a new user and mount namespace by default.
-The Python development launcher uses the same helper built by `make build`.
+Source builds use the Rust CLI and its adjacent `shiraz-sandbox-exec` helper.
+Shiraz Web invokes its adjacent `shiraz-cli` and leaves the sandbox enabled.
 A private tmpfs holds the directory tree. The helper mounts an allowlist, switches
 to the new root, detaches the old root and drops its capabilities before running
 ART. It applies [Landlock](https://docs.kernel.org/userspace-api/landlock.html),

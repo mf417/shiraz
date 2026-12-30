@@ -83,7 +83,7 @@ fn watch_parent(parent_pid: i32) -> Result<()> {
     Ok(())
 }
 
-/// Native Rust `service-worker` entry point mirroring `src/shiraz/service_worker.py`.
+/// Native Rust `service-worker` entry point.
 pub fn run_service_worker(
     args: &[String],
     env_in: &BTreeMap<String, String>,
@@ -139,7 +139,7 @@ pub fn run_service_worker(
     })?)
 }
 
-/// Native Rust `receiver-worker` entry point mirroring `src/shiraz/receiver_worker.py`.
+/// Native Rust `receiver-worker` entry point.
 pub fn run_receiver_worker(
     args: &[String],
     env_in: &BTreeMap<String, String>,
@@ -193,7 +193,7 @@ pub fn run_receiver_worker(
     })?)
 }
 
-/// Native Rust `job-worker` entry point mirroring `src/shiraz/job_worker.py`.
+/// Native Rust `job-worker` entry point.
 pub fn run_job_worker(
     args: &[String],
     env_in: &BTreeMap<String, String>,
@@ -314,35 +314,10 @@ pub(crate) fn resolve_worker_cli(
     root: Option<&Path>,
     env: &BTreeMap<String, String>,
 ) -> Option<PathBuf> {
-    if let Some(env_cli) = env
-        .get("SHIRAZ_WORKER_CLI")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
+    if let Ok(cli) = shiraz_platform::paths::HostTool::Cli.path()
+        && cli.is_file()
     {
-        return Some(env_cli);
-    }
-    if let Some(proc_cli) = std::env::var_os("SHIRAZ_WORKER_CLI")
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_file())
-    {
-        return Some(proc_cli);
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(sib) = exe.parent().map(|d| d.join("shiraz-cli"))
-            && sib.is_file()
-        {
-            return Some(sib);
-        }
-        if let Some(parent_sib) = exe
-            .parent()
-            .and_then(|d| d.parent())
-            .map(|d| d.join("shiraz-cli"))
-            && parent_sib.is_file()
-        {
-            return Some(parent_sib);
-        }
+        return Some(cli);
     }
     // When invoked via an explicit dynamic loader (e.g. NixOS ld-linux-*.so.*),
     // current_exe() points to the loader rather than shiraz-daemon; resolve relative
@@ -352,8 +327,8 @@ pub(crate) fn resolve_worker_cli(
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
     });
-    if let Some(root) = root_cand {
-        for rel in ["bin-rust/shiraz-cli", "bin/shiraz-cli"] {
+    if let Some(root) = root_cand.filter(|root| root.is_absolute()) {
+        for rel in ["build/bin/shiraz-cli", "bin/shiraz-cli"] {
             let cand = root.join(rel);
             if cand.is_file() {
                 return Some(cand);
@@ -427,15 +402,6 @@ impl WorkerHandle for RustChildWorkerHandle {
     }
 }
 
-fn subcommand_for_spec(spec: &WorkerSpawnSpec) -> Option<&'static str> {
-    match (spec.worker_kind.as_str(), spec.worker_module.as_str()) {
-        ("service", _) | (_, "shiraz.service_worker") => Some("service-worker"),
-        ("receiver", _) | (_, "shiraz.receiver_worker") => Some("receiver-worker"),
-        ("job", _) | (_, "shiraz.job_worker") => Some("job-worker"),
-        _ => None,
-    }
-}
-
 impl WorkerSpawner for RustWorkerSpawner {
     fn spawn(&self, spec: WorkerSpawnSpec) -> BrokerResult<Box<dyn WorkerHandle>> {
         let Some(cli_path) = self.resolve_cli_bin() else {
@@ -443,12 +409,7 @@ impl WorkerSpawner for RustWorkerSpawner {
                 "Rust worker requires shiraz-cli".into(),
             ));
         };
-        let Some(subcmd) = subcommand_for_spec(&spec) else {
-            return Err(BrokerError::Runtime(format!(
-                "Unsupported worker kind: {}",
-                spec.worker_kind
-            )));
-        };
+        let subcmd = spec.worker_kind.subcommand();
 
         ensure_private_dir(&self.work_base).map_err(|e| BrokerError::Runtime(e.to_string()))?;
         let log_dir = self
@@ -617,13 +578,13 @@ mod tests {
         let enabled = BTreeMap::from([(POLICY_VAR.to_owned(), "1".into())]);
         spawner.env = enabled.clone();
         let digest = "f".repeat(64);
-        let spawn = |kind: &str, package: &str, sha: &str| {
+        use shiraz_broker::WorkerKind::{Job, Receiver, Service};
+        let spawn = |kind, package: &str, sha: &str| {
             let (_ctrl, ctrl) = UnixStream::pair().unwrap();
             let (_sess, sess) = UnixStream::pair().unwrap();
             spawner
                 .spawn(WorkerSpawnSpec {
-                    worker_kind: kind.into(),
-                    worker_module: String::new(),
+                    worker_kind: kind,
                     registry_root: temp.path().to_owned(),
                     package: package.into(),
                     apk_sha256: sha.into(),
@@ -638,7 +599,7 @@ mod tests {
                 .unwrap()
                 .unwrap()
         };
-        assert_eq!(spawn("service", "app", &digest), 10);
+        assert_eq!(spawn(Service, "app", &digest), 10);
         let grant = spawner
             .play
             .acquire(
@@ -649,12 +610,12 @@ mod tests {
                 &mut BTreeMap::new(),
             )
             .unwrap();
-        for kind in ["service", "receiver", "job"] {
+        for kind in [Service, Receiver, Job] {
             assert_eq!(spawn(kind, "app", &digest), 11);
             assert_eq!(spawn(kind, "other", &digest), 10);
             assert_eq!(spawn(kind, "app", &"e".repeat(64)), 10);
         }
         drop(grant);
-        assert_eq!(spawn("receiver", "app", &digest), 10);
+        assert_eq!(spawn(Receiver, "app", &digest), 10);
     }
 }

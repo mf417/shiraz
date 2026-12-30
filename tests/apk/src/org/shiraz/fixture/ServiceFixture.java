@@ -24,7 +24,7 @@ public final class ServiceFixture {
   context.startService(new Intent(context,Sample.class));context.startService(new Intent(context,Legacy.class));context.startService(new Intent(context,Persistent.class));
   check(context.startService(new Intent(context,ServiceFixture.class))==null&&!context.stopService(new Intent(context,ServiceFixture.class)),"undeclared service");check(context.startService(new Intent(context,Disabled.class))==null,"disabled service");
   try{context.startService(new Intent("implicit"));throw new AssertionError("implicit service accepted");}catch(UnsupportedOperationException expected){}
-  try{context.startService(new Intent(context,Separate.class));throw new AssertionError("separate process accepted");}catch(UnsupportedOperationException expected){}
+  check(context.startService(new Intent(context,Separate.class))==null,"separate service started without a broker");
   check(context.startForegroundService(new Intent(context,ServiceFixture.class))==null,"undeclared foreground service");
  }
  public static void verify(Context context){check(creates==1&&starts==2&&destroys==1&&legacyStarts==1&&persistentStarts==1&&persistentDestroys==0,"started-service lifecycle");check(!context.stopService(new Intent(context,Sample.class)),"stopped service absent");System.out.println("SHIRAZ_FIXTURE_STARTED_SERVICES_OK");}

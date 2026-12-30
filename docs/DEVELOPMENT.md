@@ -14,12 +14,14 @@ personal files or sensitive host resources. Keep APKs and app data out of Git.
 | --- | --- |
 | `native/`, `include/` | C++ runtime adapters, JNI, windows, graphics, input, and native APIs. |
 | `java/android/`, `java/shiraz/` | Android framework compatibility and runtime integration. |
-| `src/shiraz/` | Python APK inspection, packaging, and launch tooling. |
-| `go-wasm/` | Browser builder: packages an APK with a prepared runtime into an AppImage. |
-| `go-server/` | Web runner: executes apps on a Linux host and streams their screen and controls to a browser. |
+| `rust/apps/` | CLI, daemon, sandbox helper, WebRTC server, AppImage launcher, standalone loader and browser WASM module. |
+| `rust/crates/` | Shared APK inspection, host, ART, services, sandbox and packaging code. |
+| `rust/tools/`, `mk/products.mk` | Source build adapters, Cargo profiles, executable placement and verification. |
+| `landing/` | SvelteKit frontend, browser worker and offline builder assets. |
 | `scripts/`, `tests/` | Dependency preparation, build helpers, regression tests, and fixtures. |
 
-Builder and Web share the core runtime. Packaging an APK successfully does not
+See the [workspace guide](RUST.md) for product commands and dependency boundaries.
+Packaging an APK successfully does not
 mean its Android APIs or native libraries are supported.
 
 ## Prepare a build environment
@@ -43,7 +45,7 @@ Then prepare fonts, SDL, standalone ART, and the runtime:
 python3 scripts/bootstrap_fonts.py
 make deps
 make runtime-art
-make build
+make runtime
 ```
 
 On x86-64 or ARM64 Linux, build the Rust workspace with the locked Nix inputs.
@@ -65,7 +67,7 @@ compiler built from pinned Debian packages.
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' develop .#rust \
-  --no-update-lock-file --command make rust-build CARGO='cargo --locked'
+  --no-update-lock-file --command make rust-build
 ```
 
 On Linux, run parity checks in the Rust shell with `shiraz-test-env`.
@@ -90,7 +92,7 @@ mode or `rust-release` to keep the release build cache for development.
 
 ```sh
 nix --extra-experimental-features 'nix-command flakes' develop .#rust \
-  --no-update-lock-file --command make rust-release-clean CARGO='cargo --locked'
+  --no-update-lock-file --command make rust-release-clean
 rust/target/release/shiraz-cli --version
 ```
 
@@ -116,7 +118,7 @@ build output to locate the resulting artifact; do not commit it or its source AP
 For the other interfaces:
 
 - **Builder:** follow the [browser builder guide](BUILDER.md) to prepare a
-  reusable base AppImage and build the Go/WASM frontend. Packaging happens in the
+  reusable runtime base and the Rust WebAssembly module. Packaging happens in the
   browser; the generated application runs on Linux.
 - **Web:** follow the [web runner guide](WEB.md) for installation or
   source setup. It requires a prepared runtime and FFmpeg with VP8 encoding.
@@ -154,28 +156,20 @@ incompatible proxy ABI.
 
 ```sh
 export DIGITALIS_GUEST_SYSTEM=/absolute/path/to/prebuilts/digitalis/system
-make build framework
+make runtime
 make runtime-digitalis
-make digitalis-platform-proxies build/libjnigraphics.so \
-  build/libnativewindow.so build/libEGL.so build/libGLESv3.so
+make digitalis-platform-proxies
 make digitalis-platform-smoke DIGITALIS_GUEST_SYSTEM="$DIGITALIS_GUEST_SYSTEM"
-
-cargo build --manifest-path rust/Cargo.toml --release --locked \
-  -p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec \
-  -p shiraz-digitalis-libc -p shiraz-digitalis-jnigraphics
-make rust-launch-bridges
-install -d build/digitalis-host/rust
-install -m 755 rust/target/release/libberberis_proxy_libc.so \
-  rust/target/release/libberberis_proxy_libjnigraphics.so build/digitalis-host/rust/
-test -e build/libOpenSLES.so || ln -s libOpenSLES.so.1 build/libOpenSLES.so
-test -e build/libGLESv2.so || ln -s libGLESv3.so build/libGLESv2.so
 ```
 
-Reinstall the two Rust proxies after rebuilding Digitalis. The Rust libc
-adapter chains the original `build/digitalis-host/libberberis_proxy_libc.so`.
-Leave the original in place. The underscore-named process library supplies
-the selected native SDK properties while allowing other launchers to keep
-their existing library. The guest Vulkan loader is exposed only with its
+`make digitalis-platform-proxies` also runs `make rust-digitalis-proxies`.
+Run the latter alone to update just the Rust libc and JNI graphics adapters
+after a rebuild. The target uses the active Cargo profile and installs
+both libraries under `build/digitalis-host/rust/`. The Rust libc adapter
+chains the original `build/digitalis-host/libberberis_proxy_libc.so`.
+Leave the original in place. The process library
+`build/libshiraz-android-process.so` supplies the selected SDK properties.
+The guest Vulkan loader is exposed only with its
 matching proxy. Without it, translated apps can select GLES.
 
 Some builds, including the tested Instagram APK, also reference the optional
@@ -191,7 +185,7 @@ Use configuration APKs from the same package and release. Omit
 `--resource-split` for each required language and density.
 
 ```sh
-cli=rust/target/release/shiraz-cli
+cli=./bin/shiraz
 "$cli" inspect base.apk --use-sdk 32
 "$cli" run base.apk --use-sdk 32 --digitalis-system "$DIGITALIS_GUEST_SYSTEM" \
   --native-split config.arm64_v8a.apk --resource-split config.mdpi.apk \
@@ -288,8 +282,8 @@ guarantee it has appeared on the display.
 
 The standalone ART motion probe uses AAPT2 and the public
 `.deps/android-sdk/android.jar` to compile test animations. It runs on SDK
-27, 32 and 33. Build `libshiraz_warm_pool_jni.so` first to exercise the
-optional bridge on SDK 32.
+27, 32 and 33. Run `make rust-launch-bridges` first to exercise the
+optional `build/libshiraz-warm-pool.so` bridge on SDK 32.
 
 ### Platform resources
 
@@ -434,7 +428,7 @@ base and split files shown below. Close each app before running the next
 command. The examples require the Linux Digitalis setup above.
 
 ```sh
-cli=rust/target/release/shiraz-cli
+cli=./bin/shiraz
 apks=/path/to/apks
 x="$apks/com.twitter.android"
 ig="$apks/com.instagram.android"
@@ -484,7 +478,7 @@ and IP access.
    make check
    ```
 
-4. For Go changes, also run `go test ./...` from the affected Go module directory.
+4. Run `make rust-fmt rust-clippy` and the relevant [product checks](RUST.md#verification).
 5. For app compatibility changes, verify the actual app: rendering, input, the
    affected interaction, and whether it survives repeated use. A passing fixture
    alone does not establish app compatibility. Record remaining limitations.
@@ -666,8 +660,8 @@ with `make api-probe-apk compatibility-apks`, then choose Refresh. Launch starts
 one APK at a time using the existing live screen, normal input controls, Stop,
 and Live logs. You can still upload another APK. App data persists between runs.
 The library is local; it does not claim that listed apps are compatible.
-Requires Go, Task (`task`), the built Shiraz runtime, and FFmpeg with libvpx
-for the live screen. `cd go-server && go run . -root ..` also starts it directly.
+This starts `make web-run` and requires FFmpeg with libvpx. See the [Web
+guide](WEB.md) for a packaged installation and a local streaming test.
 
 ## Networking on macOS
 
@@ -753,11 +747,11 @@ real-app UI acceptance are separate evidence.
 Run `make init` after cloning. It installs pinned Ruff and Clang tools in
 `.local/lint/venv`, downloads checksum-verified PMD into `.local/lint`, and registers
 the existing `.githooks` through Git's local `core.hooksPath`. Python 3 with `venv`
-and pip (or uv), Java 17+, and Go are prerequisites. Downloads require network
+and pip (or uv) and Java 17+ are required for lint setup. Downloads require network
 access. Repeating `make init` is supported; it does not build the runtime.
 
 The pre-commit hook retains the staged-content and version guards, then checks an
-isolated snapshot of staged Python, C/C++, Java and Go files. Partially staged
+isolated snapshot of staged Python, C/C++, Java and Swift files. Partially staged
 files and configurations are read from the index. Checks never rewrite or stage
 files; missing tools fail with setup instructions. Run `make lint-staged` to
 repeat the check, `make lint` for all tracked source, or
@@ -765,14 +759,13 @@ repeat the check, `make lint` for all tracked source, or
 
 Configurations live in `.clang-format`, `.clang-tidy`, `ruff.toml` and
 `config/pmd.xml`; Python tool versions are pinned in `config/lint-requirements.txt`.
-Python formatting uses Ruff, C/C++ formatting uses Clang, Go formatting uses
-gofmt, and Java uses PMD correctness checks. Vendored dependencies and local
+Ruff formats Python, Clang formats C/C++ and PMD checks Java. The Rust workflow
+checks rustfmt and Clippy. Vendored dependencies and local
 build/data trees are excluded. Existing files are not reformatted en masse:
 changed files must pass, while `make lint` also reports legacy violations.
 
 The Code quality workflow checks changed files on pull requests and main pushes,
-runs Python unit tests, Go vet/tests (including the JS/WASM target), and Svelte
-checks. It also analyzes two dependency-free Linux native test targets with a
+runs source tool tests, exercises the WebRTC server in Chromium and checks Svelte. It also analyzes two dependency-free Linux native test targets with a
 real compilation database. For broader native analysis, capture your platform's
 build using Bear and run `make lint-cpp COMPILE_DB=<directory>`. Darwin-specific
 code requires a macOS compilation database and tools; Linux CI does not validate it.

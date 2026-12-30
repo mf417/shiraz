@@ -16,7 +16,7 @@ fn launch(root: &Path) -> RunActivityOptions {
     let apk = root.join("base.apk");
     build_test_apk(&apk, "test.app", &[]);
     fs::create_dir(root.join("build")).unwrap();
-    fs::write(root.join("build/libshiraz_warm_pool_jni.so"), []).unwrap();
+    fs::write(root.join("build/libshiraz-warm-pool.so"), []).unwrap();
     let env = BTreeMap::from([
         (
             "XDG_RUNTIME_DIR".into(),

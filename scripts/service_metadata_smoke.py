@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Exercise compiled component metadata and styled attributes on OpenJDK and ART."""
+
 import fcntl
 import json
-import sys
 from pathlib import Path
 import shutil
 import struct
 import subprocess
 import zipfile
 from art_smoke import environment, HOST, JARS
+from shiraz_build.cli import tool
+
 ROOT = Path(__file__).resolve().parents[1]
 work = ROOT / 'build/service-metadata-smoke'
 work.mkdir(exist_ok=True)
@@ -24,41 +26,111 @@ if classes.exists():
     shutil.rmtree(classes)
 classes.mkdir()
 framework = ROOT / 'build/framework/classes'
-core = ROOT / 'context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar'
+core = (
+    ROOT
+    / 'context/art_standalone/out/host/common/obj/JAVA_LIBRARIES/core-libart-hostdex_intermediates/classes.jar'
+)
 classpath = str(framework) + ':' + str(core)
-subprocess.run(['javac', '--release', '8', '-cp', str(ROOT / '.deps/android-sdk/android.jar'), '-d', str(classes), str(ROOT / 'tests/apk/src/org/shiraz/fixture/ServiceFixture.java'), str(ROOT / 'tests/apk/src/org/shiraz/fixture/ServiceMetadataFixture.java'), str(ROOT / 'tests/apk/src/org/shiraz/fixture/ActivityInfoFixture.java'), str(ROOT / 'tests/apk/src/org/shiraz/fixture/StyledAttributesFixture.java'), str(ROOT / 'build/apk-fixture/generated/org/shiraz/fixture/R.java')], check=True)
-subprocess.run(['javac', '--release', '8', '-cp', str(classes)+':'+classpath, '-d', str(classes), str(ROOT / 'tests/java/ServiceMetadataSmoke.java')], check=True)
-commands = [('openjdk', ['java', '-Xcheck:jni', '-Djava.library.path=' + str(ROOT / 'build'), '-cp', str(classes) + ':' + classpath, 'ServiceMetadataSmoke'])]
+subprocess.run(
+    [
+        'javac',
+        '--release',
+        '8',
+        '-cp',
+        str(ROOT / '.deps/android-sdk/android.jar'),
+        '-d',
+        str(classes),
+        str(ROOT / 'tests/apk/src/org/shiraz/fixture/ServiceFixture.java'),
+        str(ROOT / 'tests/apk/src/org/shiraz/fixture/ServiceMetadataFixture.java'),
+        str(ROOT / 'tests/apk/src/org/shiraz/fixture/ActivityInfoFixture.java'),
+        str(ROOT / 'tests/apk/src/org/shiraz/fixture/StyledAttributesFixture.java'),
+        str(ROOT / 'build/apk-fixture/generated/org/shiraz/fixture/R.java'),
+    ],
+    check=True,
+)
+subprocess.run(
+    [
+        'javac',
+        '--release',
+        '8',
+        '-cp',
+        str(classes) + ':' + classpath,
+        '-d',
+        str(classes),
+        str(ROOT / 'tests/java/ServiceMetadataSmoke.java'),
+    ],
+    check=True,
+)
+commands = [
+    (
+        'openjdk',
+        [
+            'java',
+            '-Xcheck:jni',
+            '-Djava.library.path=' + str(ROOT / 'build'),
+            '-cp',
+            str(classes) + ':' + classpath,
+            'ServiceMetadataSmoke',
+        ],
+    )
+]
 dex = work / 'classes.dex'
-subprocess.run([str(HOST / 'bin/dx'), '--dex', '--min-sdk-version=27', '--output=' + str(dex), str(classes)], env=environment(work), check=True)
+subprocess.run(
+    [str(HOST / 'bin/dx'), '--dex', '--min-sdk-version=27', '--output=' + str(dex), str(classes)],
+    env=environment(work),
+    check=True,
+)
 jar = work / 'smoke.jar'
 with zipfile.ZipFile(jar, 'w') as archive:
     entry = zipfile.ZipInfo('classes.dex')
     padding = (-(30 + len(entry.filename) + 4)) % 4
-    entry.extra = struct.pack('<HH', 0xffff, padding) + b'\0' * padding
+    entry.extra = struct.pack('<HH', 0xFFFF, padding) + b'\0' * padding
     archive.writestr(entry, dex.read_bytes())
 vm = HOST / 'bin/dalvikvm64'
 if not vm.is_file():
     vm = HOST / 'bin/dalvikvm'
-commands.append(('art', [str(vm), '-Xbootclasspath:' + ':'.join(str(HOST / 'framework' / name) for name in JARS),
-                        '-Xcheck:jni', '-Xusejit:false', '-Xint', '-Xnoimage-dex2oat', '-Xcompiler:' + str(HOST / 'bin/dex2oat'),
-                        '-Djava.library.path=' + str(ROOT / 'build'), '-cp', str(ROOT / 'build/shiraz-framework.jar') + ':' + str(jar), 'ServiceMetadataSmoke']))
-sys.path.insert(0, str(ROOT / 'src'))
-from shiraz.manifest import inspect_manifest
-from shiraz.runtime import application_metadata, properties_text
+commands.append(
+    (
+        'art',
+        [
+            str(vm),
+            '-Xbootclasspath:' + ':'.join(str(HOST / 'framework' / name) for name in JARS),
+            '-Xcheck:jni',
+            '-Xusejit:false',
+            '-Xint',
+            '-Xnoimage-dex2oat',
+            '-Xcompiler:' + str(HOST / 'bin/dex2oat'),
+            '-Djava.library.path=' + str(ROOT / 'build'),
+            '-cp',
+            str(ROOT / 'build/shiraz-framework.jar') + ':' + str(jar),
+            'ServiceMetadataSmoke',
+        ],
+    )
+)
 apk = ROOT / 'build/apk-fixture/fixture.apk'
-with zipfile.ZipFile(apk) as archive:
-    manifest = inspect_manifest(archive.read('AndroidManifest.xml'))
 metadata = work / 'application.properties'
-metadata.write_text(properties_text(application_metadata(manifest, apk, work)), encoding='utf-8')
+metadata.write_text(tool('metadata', apk, work), encoding='utf-8')
 marker = 'SERVICE_METADATA_TYPES_AND_QUERY_FLAGS_OK'
 for runtime, command in commands:
-    command.insert(1, "-Dshiraz.frameworkResources="+str(ROOT / "build/framework-res/framework-res.apk"))
+    command.insert(
+        1, "-Dshiraz.frameworkResources=" + str(ROOT / "build/framework-res/framework-res.apk")
+    )
     command.extend([str(apk), str(metadata)])
-    result = subprocess.run(command, env=environment(work), capture_output=True, text=True, timeout=30)
+    result = subprocess.run(
+        command, env=environment(work), capture_output=True, text=True, timeout=30
+    )
     (work / (runtime + '-stdout.log')).write_text(result.stdout)
     (work / (runtime + '-stderr.log')).write_text(result.stderr)
     if result.returncode or marker not in result.stdout.splitlines():
-        raise SystemExit('Service metadata smoke failed in ' + runtime + '; inspect build/service-metadata-smoke/' + runtime + '-stderr.log')
+        raise SystemExit(
+            'Service metadata smoke failed in '
+            + runtime
+            + '; inspect build/service-metadata-smoke/'
+            + runtime
+            + '-stderr.log'
+        )
     print('SERVICE_METADATA_OK ' + runtime)
-(work / 'result.json').write_text(json.dumps({'runtimes': ['openjdk', 'art'], 'marker': marker, 'component_only': True}, indent=2) + '\n')
+(work / 'result.json').write_text(
+    json.dumps({'runtimes': ['openjdk', 'art'], 'marker': marker, 'component_only': True}, indent=2)
+    + '\n'
+)

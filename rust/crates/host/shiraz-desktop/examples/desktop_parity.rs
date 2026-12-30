@@ -151,7 +151,6 @@ fn handle_request(req: &Value) -> Result<Value, String> {
                             .filter_map(|v| v.as_str().map(str::to_owned))
                             .collect()
                     });
-            opts.pythonpath = opt_str(obj, "pythonpath").map(str::to_owned);
             opts.system = Some(system);
             opts.shiraz_version = opt_str(obj, "version").map(str::to_owned);
             let res = install_desktop_app(&opts).map_err(|e| e.to_string())?;

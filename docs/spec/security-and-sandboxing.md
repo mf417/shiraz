@@ -1,5 +1,8 @@
 # Shiraz Security Model & Sandboxing Specification
 
+> This versioned specification records the original design. Removed files link
+> to the pre-migration revision. For current work see [security policy](../../SECURITY.md), [sandbox](../../rust/crates/host/shiraz-sandbox), [pre-exec helper](../../rust/apps/shiraz-sandbox-exec) and the [workspace guide](../RUST.md).
+
 **Version:** `0.363.2` · **Repository:** `shiraz-core` · **Scope:** Process confinement, AppImage/Flatpak isolation, TLS/trust & cleartext network policy, software keystore, capture consent, and repository commit guards.
 
 Shiraz applies default-on OS-level process confinement across `shiraz run`, `shiraz install-desktop`, `shiraz daemon`, and standalone Linux AppImages, paired with an in-JVM Android security surface (`HostTlsProvider`, `HostTrustProvider`, `ApplicationTrustManager`, `HostNetworkPolicy`, `HostKeyStoreProvider`, `CapturePermissions`). **This architecture is not equivalent to Android's per-UID/SELinux sandbox:** host shared-library, font, and graphics-driver read paths remain accessible, network access is permitted unless explicitly denied (`--no-network` / `--no-internet`), and framework permission/storage checks inside ART do not prevent arbitrary native or Java code from bypassing framework APIs except where the host OS sandbox restricts syscalls or paths.
@@ -43,25 +46,25 @@ flowchart TD
 | Relative Path | Role | Key Entrypoints / Symbols |
 | :--- | :--- | :--- |
 | [SECURITY.md](../../SECURITY.md) | Top-level security policy & boundary statement | Policy rules for sandboxing, permissions, TLS, licensing, logs |
-| [src/shiraz/sandbox.py](../../src/shiraz/sandbox.py) | Cross-platform policy model, plan generators, Win32 Job observer | `SandboxPolicy`, `SandboxLaunch`, `resolve_sandbox_backend`, `sandbox_plan`, `prepare_sandbox_launch`, `windows_sandbox_observer`, `is_process_in_windows_job` |
-| [src/shiraz/sandbox_exec.py](../../src/shiraz/sandbox_exec.py) | Linux child-side Landlock + seccomp-BPF wrapper | `apply_linux_landlock`, `apply_linux_seccomp_no_network`, `main` |
-| [src/shiraz/launch_settings.py](../../src/shiraz/launch_settings.py) | Shared worker launch validation & embed path checks | `normalize_settings`, `_embed_paths` |
-| [src/shiraz/runtime.py](../../src/shiraz/runtime.py) | Wires `SandboxPolicy`, `launch_command`, APK SHA-256 verification | `run_activity`, `prepare_direct_activity`, `launch_command` |
-| [src/shiraz/cli.py](../../src/shiraz/cli.py) | CLI flags (`--sandbox`, `--no-sandbox`, `--no-network`) | `main` (`run`, `install-desktop`, `daemon`) |
-| [src/shiraz/desktop_install.py](../../src/shiraz/desktop_install.py) | Per-OS desktop launcher generation preserving sandbox flags | `install_desktop_app`, `uninstall_desktop_app`, `_build_run_args` |
-| [src/shiraz/spectre_daemon.py](../../src/shiraz/spectre_daemon.py) | Persistent warm daemon defaulting `sandbox=True` | `ShirazDaemon`, `_launch_package`, `control_socket_path` |
-| [src/shiraz/darwin_app.py](../../src/shiraz/darwin_app.py) | Per-APK `.app` wrapper with macOS privacy usage plists | `prepare_app_bundle`, `badged_icon` |
+| [src/shiraz/sandbox.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox.py) | Cross-platform policy model, plan generators, Win32 Job observer | `SandboxPolicy`, `SandboxLaunch`, `resolve_sandbox_backend`, `sandbox_plan`, `prepare_sandbox_launch`, `windows_sandbox_observer`, `is_process_in_windows_job` |
+| [src/shiraz/sandbox_exec.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox_exec.py) | Linux child-side Landlock + seccomp-BPF wrapper | `apply_linux_landlock`, `apply_linux_seccomp_no_network`, `main` |
+| [src/shiraz/launch_settings.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/launch_settings.py) | Shared worker launch validation & embed path checks | `normalize_settings`, `_embed_paths` |
+| [src/shiraz/runtime.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/runtime.py) | Wires `SandboxPolicy`, `launch_command`, APK SHA-256 verification | `run_activity`, `prepare_direct_activity`, `launch_command` |
+| [src/shiraz/cli.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/cli.py) | CLI flags (`--sandbox`, `--no-sandbox`, `--no-network`) | `main` (`run`, `install-desktop`, `daemon`) |
+| [src/shiraz/desktop_install.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/desktop_install.py) | Per-OS desktop launcher generation preserving sandbox flags | `install_desktop_app`, `uninstall_desktop_app`, `_build_run_args` |
+| [src/shiraz/spectre_daemon.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/spectre_daemon.py) | Persistent warm daemon defaulting `sandbox=True` | `ShirazDaemon`, `_launch_package`, `control_socket_path` |
+| [src/shiraz/darwin_app.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/darwin_app.py) | Per-APK `.app` wrapper with macOS privacy usage plists | `prepare_app_bundle`, `badged_icon` |
 | [include/shiraz/sandbox.hpp](../../include/shiraz/sandbox.hpp) | C ABI header for Linux Landlock enforcement | `shiraz_sandbox_landlock_abi_version`, `shiraz_sandbox_apply_landlock` |
 | [native/sandbox_linux.cpp](../../native/sandbox_linux.cpp) | Direct-syscall Landlock implementation (`PR_SET_NO_NEW_PRIVS`) | `shiraz_sandbox_landlock_abi_version`, `shiraz_sandbox_apply_landlock` |
 | [native/win32/sandbox.cpp](../../native/win32/sandbox.cpp) | Win32 Job Object + `CreateRestrictedToken` C exports | `shiraz_win32_sandbox_create_job`, `shiraz_win32_sandbox_create_restricted_token`, `shiraz_win32_sandbox_close` |
 | [native/win32/process_spawn.cpp](../../native/win32/process_spawn.cpp) | Win32 child spawning with `KILL_ON_JOB_CLOSE` Job Object | `shiraz_win32_spawn_process`, `shiraz_win32_wait_process`, `shiraz_win32_close_process` |
-| [packaging/app_run.cpp](../../packaging/app_run.cpp) | AppImage native C++ launcher applying Landlock & offline mode | `applyAppImageSandbox`, `main` (`--sandbox`, `--no-sandbox`, `--no-internet`) |
-| [packaging/offline.h](../../packaging/offline.h) | AppImage seccomp-BPF network deny + socket fd scrubber | `restrictInternet` |
+| [packaging/app_run.cpp](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/packaging/app_run.cpp) | AppImage native C++ launcher applying Landlock & offline mode | `applyAppImageSandbox`, `main` (`--sandbox`, `--no-sandbox`, `--no-internet`) |
+| [packaging/offline.h](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/packaging/offline.h) | AppImage seccomp-BPF network deny + socket fd scrubber | `restrictInternet` |
 | [packaging/AppRun](../../packaging/AppRun) | AppDir POSIX entrypoint invoking bundled loader + `shiraz-app` | `exec "$appdir/usr/lib/$loader" ...` |
 | [packaging/BuildTrustStore.java](../../packaging/BuildTrustStore.java) | Build-time PEM -> JKS converter for Mozilla CA bundle | `BuildTrustStore.main` |
 | [scripts/build_appimage.py](../../scripts/build_appimage.py) | Pinned SHA-256 AppImage builder & provenance generator | `DOWNLOADS`, `ARM64_DOWNLOADS`, `Libraries`, `build` |
 | [scripts/build_flatpak.py](../../scripts/build_flatpak.py) | Flatpak single-file bundle builder (`--no-internet`) | `build`, `PLATFORM_PROVIDED_LIBS` |
-| [scripts/ostree_bundle.py](../../scripts/ostree_bundle.py) | Flatpak `/metadata` INI sandbox permissions & OSTree encoder | `flatpak_metadata_ini`, `build_flatpak_bundle_from_tree` |
+| [scripts/ostree_bundle.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/scripts/ostree_bundle.py) | Flatpak `/metadata` INI sandbox permissions & OSTree encoder | `flatpak_metadata_ini`, `build_flatpak_bundle_from_tree` |
 | [scripts/build_macos_app.py](../../scripts/build_macos_app.py) | macOS `.app` signer, Info.plist, and entitlements builder | `build_entitlements_plist`, `sign_bundle`, `build_macos_app` |
 | [scripts/build_windows_app.py](../../scripts/build_windows_app.py) | Windows MSIX `AppxManifest.xml` full-trust packager | `build_appx_manifest` |
 | [java/shiraz/runtime/HostTlsProvider.java](../../java/shiraz/runtime/HostTlsProvider.java) | `ShirazTLS` JCA provider bridging Android TLS to `wolfJSSE` | `HostTlsProvider.install`, `Context`, `NoResumptionContext` |
@@ -98,7 +101,7 @@ flowchart TD
 
 ### 3.1 `SandboxPolicy` Schema, Validation & Plan Materialization
 
-Defined as a frozen dataclass in [src/shiraz/sandbox.py](../../src/shiraz/sandbox.py):
+Defined as a frozen dataclass in [src/shiraz/sandbox.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox.py):
 
 | Field | Type | Default | Validation / Invariant |
 | :--- | :--- | :--- | :--- |
@@ -123,7 +126,7 @@ Writes `<work_dir>/sandbox-plan.json` (sorted, indented JSON) and sets environme
 - `SHIRAZ_SANDBOX_NETWORK`: `'1'` if `policy.allow_network` else `'0'`
 
 **CLI / Python defaults and invariants:**
-- `shiraz run`, `shiraz install-desktop`, and `shiraz daemon` default to `sandbox=True` (`--sandbox` explicit, `--no-sandbox` opt-out). Combining `--no-sandbox` with `--sandbox` or `--no-network` fails validation in [src/shiraz/cli.py](../../src/shiraz/cli.py), [src/shiraz/launch_settings.py](../../src/shiraz/launch_settings.py), [src/shiraz/desktop_install.py](../../src/shiraz/desktop_install.py), and [src/shiraz/runtime.py](../../src/shiraz/runtime.py).
+- `shiraz run`, `shiraz install-desktop`, and `shiraz daemon` default to `sandbox=True` (`--sandbox` explicit, `--no-sandbox` opt-out). Combining `--no-sandbox` with `--sandbox` or `--no-network` fails validation in [src/shiraz/cli.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/cli.py), [src/shiraz/launch_settings.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/launch_settings.py), [src/shiraz/desktop_install.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/desktop_install.py), and [src/shiraz/runtime.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/runtime.py).
 - **Important nuance:** Direct Python calls to `run_activity(..., sandbox=False)` and `normalize_settings()` default `sandbox=False` unless `sandbox=True` is supplied. Additionally, `HostSession._start` disables `SHIRAZ_DIRECT_LAUNCH` / warm-pool direct dispatch whenever `settings.get('sandbox')` is `True`, routing sandboxed runs through `shiraz.app_worker` -> `run_activity`.
 - In `run_activity`, `SandboxPolicy` is populated with `read_only_paths=(ROOT, apk.parent, [SHIRAZ_LIVE_INPUT parent])`, `extra_read_write_paths=(work, [snapshot parent], [SHIRAZ_PRESENT_SNAPSHOT parent], [darwin fontconfig/user cache or Linux XDG_RUNTIME_DIR])`, and `allow_jit = (execution_mode != 'interpreter') or (darwin and SHIRAZ_GUEST_LOADER == '1')`.
 
@@ -140,7 +143,7 @@ Writes `<work_dir>/sandbox-plan.json` (sorted, indented JSON) and sets environme
 *(Note: `sandbox_exec.py` currently does **not** invoke `setrlimit` for `rlimit_as_bytes` or `rlimit_nproc`; those keys are emitted into `sandbox-plan.json` only.)*
 
 #### Landlock Enforcement (`sandbox_exec.py` & `native/sandbox_linux.cpp`)
-Both the Python `ctypes` executor ([src/shiraz/sandbox_exec.py](../../src/shiraz/sandbox_exec.py)) and the C++ library ([native/sandbox_linux.cpp](../../native/sandbox_linux.cpp)) invoke Landlock via raw syscalls (`__NR_landlock_create_ruleset=444`, `__NR_landlock_add_rule=445`, `__NR_landlock_restrict_self=446`) so builds do not depend on recent UAPI headers:
+Both the Python `ctypes` executor ([src/shiraz/sandbox_exec.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox_exec.py)) and the C++ library ([native/sandbox_linux.cpp](../../native/sandbox_linux.cpp)) invoke Landlock via raw syscalls (`__NR_landlock_create_ruleset=444`, `__NR_landlock_add_rule=445`, `__NR_landlock_restrict_self=446`) so builds do not depend on recent UAPI headers:
 
 1. Query ABI version via `landlock_create_ruleset(NULL, 0, LANDLOCK_CREATE_RULESET_VERSION=1)`. Returns `-ENOSYS` if `<= 0`.
 2. Compute `handled_access_fs` bitmask:
@@ -272,7 +275,7 @@ When `allow_network=False` (or `--no-internet` in AppImage `shiraz-app`), a clas
 ## 5. Refactoring & Rust Migration Notes
 
 ### Current Coupling & Pain Points
-- **Duplicated policy/BPF logic:** Linux Landlock ruleset construction and seccomp-BPF bytecode are duplicated across [src/shiraz/sandbox_exec.py](../../src/shiraz/sandbox_exec.py), [native/sandbox_linux.cpp](../../native/sandbox_linux.cpp), and [packaging/offline.h](../../packaging/offline.h); Windows Job Object constants/flags differ subtly between [src/shiraz/sandbox.py](../../src/shiraz/sandbox.py) (`PROCESS_MEMORY`, `DISPLAYSETTINGS`) and [native/win32/sandbox.cpp](../../native/win32/sandbox.cpp) (`JOB_MEMORY`, `WRITECLIPBOARD`).
+- **Duplicated policy/BPF logic:** Linux Landlock ruleset construction and seccomp-BPF bytecode are duplicated across [src/shiraz/sandbox_exec.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox_exec.py), [native/sandbox_linux.cpp](../../native/sandbox_linux.cpp), and [packaging/offline.h](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/packaging/offline.h); Windows Job Object constants/flags differ subtly between [src/shiraz/sandbox.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sandbox.py) (`PROCESS_MEMORY`, `DISPLAYSETTINGS`) and [native/win32/sandbox.cpp](../../native/win32/sandbox.cpp) (`JOB_MEMORY`, `WRITECLIPBOARD`).
 - **Default drift:** `cli.py` and `desktop_install.py` default to `sandbox=True`, whereas `run_activity()` and `launch_settings.normalize_settings()` default to `sandbox=False`, requiring callers to pass `sandbox=True` explicitly.
 - **Unenforced plan fields:** `rlimit_as_bytes` and `rlimit_nproc` (Linux), `restricted_token`, `writable_directories`, and `allow_network` (Windows) are serialized into `sandbox-plan.json` without runtime enforcement in the corresponding launchers.
 
@@ -288,9 +291,9 @@ When `allow_network=False` (or `--no-internet` in AppImage `shiraz-app`), a clas
    - Pure-Rust binary-XML `<network-security-config>` parser/validator and X.509/SPKI pin matcher (replacing `NetworkSecurityConfig.java` parsing logic via JNI if desired) + native host CA reader (`native/linux/trust.cpp`, `native/darwin/trust.cpp`, plus Windows `CertOpenSystemStoreW` parity).
 
 ### Existing Test Suites Serving as Parity Oracles
-- **Cross-platform sandbox plans & live enforcement:** [tests/test_sandbox.py](../../tests/test_sandbox.py) (policy validation, plan schemas for all 3 OSes, live macOS `sandbox-exec` write denial, live Linux Landlock + `ENETUNREACH` seccomp probe, live Windows Job Object attachment).
+- **Cross-platform sandbox plans & live enforcement:** [tests/test_sandbox.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/tests/test_sandbox.py) (policy validation, plan schemas for all 3 OSes, live macOS `sandbox-exec` write denial, live Linux Landlock + `ENETUNREACH` seccomp probe, live Windows Job Object attachment).
 - **Native Landlock C++ ABI:** [tests/sandbox_linux.cpp](../../tests/sandbox_linux.cpp) (`-EINVAL`, `-ENOSYS`, forked `EACCES` enforcement).
 - **AppImage seccomp & launcher safety:** [tests/test_appimage_launcher.py](../../tests/test_appimage_launcher.py) (`test_offline_blocks_native_network_and_children_but_keeps_unix_ipc`, `test_sandbox_default_and_opt_out_diagnostics`, symlink escape, session lock) and [tests/test_appimage.py](../../tests/test_appimage.py) (hash verification, arch validation).
 - **Win32 sandbox & DPAPI:** [tests/win32/platform_test.cpp](../../tests/win32/platform_test.cpp) (`shiraz_win32_sandbox_*`, `shiraz_win32_spawn_process`, `shiraz_win32_dpapi_*`).
-- **TLS, trust & network policy:** [tests/test_network_policy.py](../../tests/test_network_policy.py), [tests/native/linux_trust.cpp](../../tests/native/linux_trust.cpp), [tests/java/AndroidTlsSmoke.java](../../tests/java/AndroidTlsSmoke.java), [tests/java/ApplicationTrustSmoke.java](../../tests/java/ApplicationTrustSmoke.java), [tests/java/NetworkPolicySmoke.java](../../tests/java/NetworkPolicySmoke.java), and [tests/java/NetworkConfigSmoke.java](../../tests/java/NetworkConfigSmoke.java).
+- **TLS, trust & network policy:** [tests/test_network_policy.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/tests/test_network_policy.py), [tests/native/linux_trust.cpp](../../tests/native/linux_trust.cpp), [tests/java/AndroidTlsSmoke.java](../../tests/java/AndroidTlsSmoke.java), [tests/java/ApplicationTrustSmoke.java](../../tests/java/ApplicationTrustSmoke.java), [tests/java/NetworkPolicySmoke.java](../../tests/java/NetworkPolicySmoke.java), and [tests/java/NetworkConfigSmoke.java](../../tests/java/NetworkConfigSmoke.java).
 - **Capture consent & commit guards:** [tests/java/CaptureSmoke.java](../../tests/java/CaptureSmoke.java), [tests/test_workflow.py](../../tests/test_workflow.py), and [tests/test_darwin_linux_guard.py](../../tests/test_darwin_linux_guard.py).

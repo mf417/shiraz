@@ -18,8 +18,8 @@ import zlib
 TESTS_DIR = Path(__file__).resolve().parent
 RUST_ROOT = TESTS_DIR.parent.parent
 REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
+SRC_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"
+PY_TESTS_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "tests"
 E2E_DIR = RUST_ROOT / "tests"
 
 # Resolve the in-tree reference modules before importing them.
@@ -633,7 +633,6 @@ class DesktopParityTests(unittest.TestCase):
             apk.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
             icon = root / "icon.png"
             icon.write_bytes(fixtures.build_png(4, 4))
-            py_src = str(SRC_DIR)
             ver = desktop_install._shiraz_version()
 
             for os_name, label, py_exe in [
@@ -666,7 +665,6 @@ class DesktopParityTests(unittest.TestCase):
                         "applications_dir": str(rs_dir),
                         "executable": py_exe,
                         "extra_prefix_args": ["-m", "shiraz.cli", "run"],
-                        "pythonpath": py_src,
                         "system": os_name,
                         "version": ver,
                     }
@@ -686,6 +684,7 @@ class DesktopParityTests(unittest.TestCase):
                         "\nStartupWMClass=org.example.app\n",
                         f"\nStartupWMClass={launcher.stem}\n",
                     )
+                    expected = expected.replace(f'"env" "PYTHONPATH={SRC_DIR}" ', '')
                     actual = launcher.read_text()
                     self.assertIn(f"StartupWMClass={launcher.stem}", actual.splitlines())
                     self.assertEqual(actual, expected)
@@ -699,11 +698,22 @@ class DesktopParityTests(unittest.TestCase):
                     self.assertEqual(rs_plist, py_plist)
                     self.assertEqual(
                         (Path(r["launcher"]) / "Contents/MacOS/launch").read_text(),
-                        (py_res.launcher_path / "Contents/MacOS/launch").read_text(),
+                        "".join(
+                            line
+                            for line in (py_res.launcher_path / "Contents/MacOS/launch")
+                            .read_text()
+                            .splitlines(True)
+                            if "PYTHONPATH" not in line
+                        ),
                     )
                 else:
                     self.assertEqual(
-                        Path(r["launcher"]).read_bytes(), py_res.launcher_path.read_bytes()
+                        Path(r["launcher"]).read_bytes(),
+                        b"".join(
+                            line
+                            for line in py_res.launcher_path.read_bytes().splitlines(True)
+                            if b"PYTHONPATH" not in line
+                        ),
                     )
 
                 py_un = desktop_install.uninstall_desktop_app(

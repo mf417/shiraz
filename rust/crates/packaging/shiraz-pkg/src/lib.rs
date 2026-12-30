@@ -1,19 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Unified packager for AppImage (`SHIRAZ01`), Flatpak, macOS `.app`, Windows portable/MSIX, and `.deb`.
 //!
-//! All core archive builders and manifest generators are pure Rust and `wasm32`-safe when built
-//! with `--no-default-features` (which disables optional `shiraz-platform` / `shiraz-desktop`
-//! host dependencies).
+//! Archive builders and manifest generators are shared between the CLI and
+//! WebAssembly. File-system adapters are compiled only for native targets.
 
 #![forbid(unsafe_code)]
 
 pub mod appimage;
 pub mod deb;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod files;
 pub mod flatpak;
 pub mod macos_bundle;
+pub mod payload;
 pub mod windows_msix;
 
 use sha2::{Digest, Sha256};
+
+/// Shared by the native and WebAssembly input adapters.
+pub const MAX_BASE_BYTES: usize = 768 << 20;
+pub const MAX_APK_BYTES: usize = 512 << 20;
 
 /// Reserved Android NDK / host SONAMEs that must never be bundled from an untrusted APK.
 pub const RESERVED_NATIVE_LIBS: &[&str] = &[

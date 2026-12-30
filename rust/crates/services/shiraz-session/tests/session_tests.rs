@@ -1236,7 +1236,7 @@ fn test_retire_quiesce_stop_error_propagation_and_rust_activity_worker() {
     host.close().expect("close");
 
     let worker_root = root.join("worker-root");
-    let bin = worker_root.join("bin-rust");
+    let bin = worker_root.join("build/bin");
     fs::create_dir_all(&bin).unwrap();
     let cli = bin.join("shiraz-cli");
     fs::write(&cli, "#!/bin/sh\ntest \"$1\" = app-worker\n").unwrap();
@@ -1246,10 +1246,7 @@ fn test_retire_quiesce_stop_error_propagation_and_rust_activity_worker() {
         HostSessionOptions {
             shiraz_root: Some(worker_root),
             env_overlay: Some(BTreeMap::from([
-                (
-                    "SHIRAZ_WORKER_CLI".into(),
-                    cli.to_string_lossy().into_owned(),
-                ),
+                ("SHIRAZ_WORKER_CLI".into(), "/bin/false".into()),
                 ("SHIRAZ_RUNTIME_LOADER".into(), String::new()),
             ])),
             ..HostSessionOptions::default()
@@ -1323,8 +1320,7 @@ print("WORKER_STDOUT")
 
     let mut handle = spawner
         .spawn(WorkerSpawnSpec {
-            worker_kind: "service".to_owned(),
-            worker_module: "shiraz.service_worker".to_owned(),
+            worker_kind: shiraz_broker::WorkerKind::Service,
             registry_root: reg_dir.clone(),
             package: "org.demo.svc".to_owned(),
             apk_sha256: "a".repeat(64),

@@ -1,0 +1,30 @@
+[Unit]
+Description=Shiraz APK web portal
+After=network.target
+
+[Service]
+Type=simple
+User=shiraz
+Group=shiraz
+StateDirectory=shiraz-web
+StateDirectoryMode=0700
+CacheDirectory=shiraz-web
+CacheDirectoryMode=0700
+RuntimeDirectory=shiraz-web
+RuntimeDirectoryMode=0700
+WorkingDirectory=/var/lib/shiraz-web
+Environment=HOME=/var/lib/shiraz-web
+Environment=XDG_STATE_HOME=/var/lib/shiraz-web/state
+Environment=XDG_DATA_HOME=/var/lib/shiraz-web/data
+Environment=XDG_CACHE_HOME=/var/cache/shiraz-web
+Environment=XDG_RUNTIME_DIR=/run/shiraz-web
+ExecStart=/usr/bin/shiraz-web --root /var/lib/shiraz-web --listen 127.0.0.1:8080
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

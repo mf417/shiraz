@@ -12,7 +12,7 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -24,10 +24,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/setup-go@v6
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: go-server/go.mod
-          cache: false
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - run: make init
       - name: Check changed source files
         env:
@@ -43,12 +45,20 @@ jobs:
             base=$(git hash-object -t tree /dev/null)
           fi
           make lint-ci BASE="$base"
-      - name: Python tests
+      - name: Build current products and check the source tools
         env:
-          PYTHONPATH: src
+          PYTHONPATH: scripts
         run: |
           python3 -m pip install -r config/test-requirements.txt
+          make products appimage-launcher rust-launch-bridges RUST_PROFILE=debug
           python3 -m unittest discover -s tests -p 'test_*.py'
+      - name: Exercise local WebRTC video and input
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          npm ci --prefix landing
+          landing/node_modules/.bin/playwright install --with-deps --only-shell chromium
+          make web-check RUST_PROFILE=debug
       - name: Native analysis of dependency-free host targets
         run: |
           sudo apt-get update
@@ -77,39 +87,6 @@ jobs:
           print(f'Kept {len(kept)} of {len(entries)} compile database entries')
           PY
           make lint-cpp
-
-  go:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [go-server, go-wasm, go-wasm/launcher]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go-server/go.mod
-          cache: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Vet and test module
-        working-directory: ${{ matrix.module }}
-        shell: bash
-        run: |
-          if [ "$PWD" = "$GITHUB_WORKSPACE/go-wasm" ]; then
-            export GOOS=js GOARCH=wasm
-            export SHIRAZ_WASM_GOROOT="$(go env GOROOT)"
-            go vet ./...
-            go test -exec="python3 ../scripts/run_wasm_test.py" ./...
-          else
-            go vet ./...
-            go test ./...
-          fi
 
   web:
     runs-on: ubuntu-24.04

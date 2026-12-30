@@ -4,8 +4,8 @@
 version: 1
 blueprint: shiraz-cli
 progress:
-  total: 72
-  done: 72
+  total: 75
+  done: 75
   in_progress: 0
   pending: 0
 global_options:
@@ -116,9 +116,10 @@ groups:
         status: done
         options:
           - "--use-sdk <level>"
-      - command: "shiraz run <apk> [--use-sdk <level>] [--warm <prepare|open|hide|status|stop>] [--digitalis-system <directory>] [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network | --allow-network [--network-check <https-origin>]] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]"
+      - command: "shiraz run <apk> [--activity <component>] [--use-sdk <level>] [--warm <prepare|open|hide|status|stop>] [--digitalis-system <directory>] [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network | --allow-network [--network-check <https-origin>]] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]"
         status: done
         options:
+          - "--activity <component>"
           - "--use-sdk <level>"
           - "--warm <prepare|open|hide|status|stop>"
           - "--digitalis-system <directory>"
@@ -169,12 +170,10 @@ groups:
         status: done
         options:
           - "--registry <dir>"
-      - command: "shiraz job-service-unit --registry <dir> (--python <path> [--checkout <dir>] | --rust-bin <path>)"
+      - command: "shiraz job-service-unit --registry <dir> [--rust-bin <path>]"
         status: done
         options:
           - "--registry <dir>"
-          - "--python <path>"
-          - "--checkout <dir>"
           - "--rust-bin <path>"
 
   - name: "Daemon & Control"
@@ -323,22 +322,50 @@ groups:
         status: done
 
   - name: "F-Droid"
-    progress: "2/2"
+    progress: "3/3"
     commands:
       - command: "shiraz fdroid sync --cache <dir> [--max-age <seconds>]"
         status: done
         options:
           - "--cache <dir>"
           - "--max-age <seconds>"
+      - command: "shiraz fdroid install <package> --cache <dir> [--use-sdk <level>] [--registry <dir>] [--no-aot] [--strict-abi]"
+        status: done
+        options:
+          - "--cache <dir>"
+          - "--use-sdk <level>"
+          - "--registry <dir>"
+          - "--no-aot"
+          - "--strict-abi"
       - command: "shiraz fdroid fetch <package> --cache <dir> --output <file>"
         status: done
         options:
           - "--cache <dir>"
           - "--output <file>"
 
-  - name: "Linux Packaging"
-    progress: "3/3"
+  - name: "Packaging"
+    progress: "5/5"
     commands:
+      - command: "shiraz pkg prepare --apk <apk> [--arch <arch>] [--name <name>] [--version <version>] [--runtime-api <api>] [--digitalis] [--aot] [--native-dir <dir>]"
+        status: done
+        options:
+          - "--apk <apk>"
+          - "--arch <arch>"
+          - "--name <name>"
+          - "--version <version>"
+          - "--runtime-api <api>"
+          - "--digitalis"
+          - "--aot"
+          - "--native-dir <dir>"
+      - command: "shiraz pkg macos --base <file> --apk <apk> --output <file> [--version <version>] [--no-internet] [--no-sandbox]"
+        status: done
+        options:
+          - "--base <file>"
+          - "--apk <apk>"
+          - "--output <file>"
+          - "--version <version>"
+          - "--no-internet"
+          - "--no-sandbox"
       - command: "shiraz pkg appimage --base <file> --apk <apk> --output <file> [--digitalis] [--arch <arch>] [--name <name>] [--version <version>]"
         status: done
         options:

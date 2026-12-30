@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Multi-app `HostSession` sharing one `ServiceBroker`, `PackageRegistry`, and optional
-//! `WarmArtPool` (`src/shiraz/host_session.py`).
+//! `WarmArtPool`.
 
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};

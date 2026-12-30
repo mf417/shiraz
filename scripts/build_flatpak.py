@@ -16,7 +16,6 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-sys.path.insert(0, str(ROOT / 'src'))
 
 from build_appimage import (  # noqa: E402
     DOWNLOADS,
@@ -24,34 +23,22 @@ from build_appimage import (  # noqa: E402
     Libraries,
     bundle_digitalis,
     copy_file,
-    elf,
     fetch,
-    needs_digitalis,
+    framework_builder,
     notices,
     package_bionic_libc,
     remove_staging_tree,
-    require_rust_launcher,
     resolve_digitalis_dir,
     sha256,
     validate_bundle_architectures,
-    validate_report,
     validate_unwind_abi,
-)
-from ostree_bundle import (  # noqa: E402
-    DEFAULT_RUNTIME_BRANCH,
-    DEFAULT_RUNTIME_REPO,
-    build_flatpak_bundle_from_tree,
-    flatpak_app_id,
-    flatpak_desktop_entry,
-    flatpak_metadata_ini,
-    flatpak_metainfo_xml,
 )
 from package_aot import compile_package  # noqa: E402
 from package_desktop import package_desktop  # noqa: E402
-from package_native import extract_native  # noqa: E402
 
-from shiraz.apk import FormatError, inspect_apk  # noqa: E402
-from shiraz.runtime import HOST, JARS, application_metadata, properties_text  # noqa: E402
+from shiraz_build.cli import flatpak, prepare, write_properties  # noqa: E402
+from shiraz_build.elf import elf, require_rust_launcher  # noqa: E402
+from shiraz_build.layout import HOST, JARS  # noqa: E402
 
 # Core C/C++, GL/DRM, Wayland/X11, and audio protocol SONAMEs supplied by
 # org.freedesktop.Platform//24.08 so hardware GPU/Mesa/DMA-BUF and host audio
@@ -127,6 +114,11 @@ def _write_dex2oat_wrapper(path: Path, architecture: str) -> None:
 
 
 def build(args):
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as scratch:
+        return _build(args, Path(scratch) / 'android-lib')
+
+
+def _build(args, native_dir):
     patchelf = shutil.which('patchelf') or ROOT / '.local/bin/patchelf'
     if not Path(patchelf).is_file():
         raise RuntimeError('Packaging requires patchelf; run make packaging-tools')
@@ -135,38 +127,40 @@ def build(args):
         raise RuntimeError('Flatpak packaging supports Linux x86_64 and aarch64 only')
     multiarch = 'aarch64-linux-gnu' if architecture == 'aarch64' else 'x86_64-linux-gnu'
     apk = args.apk.resolve()
-    report = inspect_apk(apk)
+    version = (ROOT / 'VERSION').read_text().strip()
+    sdk_tool, runtime_api = framework_builder(architecture, version)
+    report = prepare(
+        apk, architecture, version, runtime_api, native_dir, aot=not args.no_aot, name=args.name
+    )
     digitalis_requested = bool(
         getattr(args, 'digitalis', False) or getattr(args, 'digitalis_dir', None)
     )
-    use_digitalis = needs_digitalis(report, architecture)
+    use_digitalis = report['digitalis']
     digitalis_dir = None
     if use_digitalis:
         digitalis_dir = resolve_digitalis_dir(
             getattr(args, 'digitalis_dir', None), required=digitalis_requested
         )
         if digitalis_dir is None:
-            raise FormatError(
+            raise RuntimeError(
                 'APK has only arm64-v8a native libraries on x86_64; build Digitalis with '
                 '`make runtime-digitalis` and pass --digitalis'
             )
     elif digitalis_requested:
         digitalis_dir = resolve_digitalis_dir(getattr(args, 'digitalis_dir', None), required=True)
-    package, application, activity = validate_report(
-        report, architecture, allow_digitalis=use_digitalis
+    package = report['package']
+    title = report['title']
+    layout = flatpak(
+        'layout',
+        architecture,
+        package=package,
+        title=title,
+        app_id=args.app_id,
+        no_network=args.no_internet,
+        runtime_branch=args.runtime_branch,
+        runtime_repo=args.runtime_repo,
     )
-    version = (ROOT / 'VERSION').read_text().strip()
-    title = args.name or (
-        'OsmAnd'
-        if package.startswith('net.osmand')
-        else package.rsplit('.', 1)[-1].replace('_', ' ').title()
-    )
-    app_id = args.app_id or flatpak_app_id(package)
-    if (
-        not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_-]*){2,}', app_id)
-        or len(app_id) > 255
-    ):
-        raise RuntimeError('Invalid Flatpak App ID: ' + app_id)
+    app_id = layout['app_id']
     slug = re.sub(r'[^A-Za-z0-9._-]+', '-', title).strip('-.') or 'App'
 
     work = args.work_dir.resolve() if args.work_dir else ROOT / 'build/flatpak'
@@ -231,9 +225,13 @@ def build(args):
         copy_file(HOST / 'framework' / name, files_dir / 'usr/art/framework' / name)
     _write_dex2oat_wrapper(binaries / 'dex2oat', architecture)
 
+    subprocess.run(
+        [sdk_tool, ROOT / 'build/shiraz-framework.jar', share / 'shiraz-framework.jar'],
+        check=True,
+        timeout=120,
+    )
     for source, name in [
         (apk, 'original.apk'),
-        (ROOT / 'build/shiraz-framework.jar', 'shiraz-framework.jar'),
         (ROOT / 'build/framework-res/framework-res.apk', 'framework-res.apk'),
         (ROOT / 'VERSION', 'VERSION'),
     ]:
@@ -246,10 +244,8 @@ def build(args):
     ]:
         shutil.copytree(source, share / name, symlinks=False)
     copy_file(ROOT / 'packaging/android-fonts.xml', share / 'fonts/android-fonts.xml')
-    native_arch = 'aarch64' if use_digitalis else architecture
-    native_payload = extract_native(
-        share / 'original.apk', files_dir / 'usr/android-lib', native_arch
-    )
+    shutil.move(native_dir, files_dir / 'usr/android-lib')
+    native_payload = report['native_payload']
     digitalis_meta = (
         bundle_digitalis(files_dir, libraries, digitalis_dir) if use_digitalis else None
     )
@@ -299,25 +295,7 @@ def build(args):
         if args.no_aot
         else compile_package(files_dir, work / 'aot-logs', HOST, JARS, ROOT / '.local')
     )
-    facts = application_metadata(report['manifest'], share / 'original.apk', Path('/unused-data'))
-    for key in ('sourceDir', 'dataDir'):
-        facts.pop(key)
-    (share / 'application.properties').write_text(properties_text(facts))
-    (share / 'launch.properties').write_text(
-        properties_text(
-            dict(
-                package=package,
-                application=application,
-                activity=activity,
-                sha256=report['apk_sha256'],
-                version=version,
-                aot='true' if aot else 'false',
-                native='true' if native_payload else 'false',
-                digitalis='true' if use_digitalis else 'false',
-            )
-        )
-    )
-
+    write_properties(share, report)
     # Always ship our EGL shim for Android guest libraries; Platform supplies host libEGL.so.1.
     shim = files_dir / 'usr/lib/libEGL_shiraz.so.1'
     copy_file(ROOT / 'build/libEGL_shim.so', shim)
@@ -350,32 +328,24 @@ def build(args):
             apps_dir.mkdir(parents=True, exist_ok=True)
             icons_dir.mkdir(parents=True, exist_ok=True)
             meta_dir.mkdir(parents=True, exist_ok=True)
-            (apps_dir / f'{app_id}.desktop').write_text(
-                flatpak_desktop_entry(app_id, title), encoding='utf-8'
-            )
+            (apps_dir / f'{app_id}.desktop').write_text(layout['desktop'], encoding='utf-8')
             copy_file(rendered_icon, icons_dir / f'{app_id}.png')
-            (meta_dir / f'{app_id}.metainfo.xml').write_text(
-                flatpak_metainfo_xml(app_id, title, package, version), encoding='utf-8'
-            )
+            (meta_dir / f'{app_id}.metainfo.xml').write_text(layout['metainfo'], encoding='utf-8')
 
-    metadata_text = flatpak_metadata_ini(
-        app_id=app_id,
-        architecture=architecture,
-        runtime_branch=args.runtime_branch,
-        allow_network=not args.no_internet,
-    )
-    (stage / 'metadata').write_text(metadata_text, encoding='utf-8')
+    (stage / 'metadata').write_text(layout['metadata'], encoding='utf-8')
 
     provenance = {
         'format': 'Shiraz Flatpak v1',
+        'launcher': 'shiraz-appimage-run',
+        'runtime_api': runtime_api,
         'app_id': app_id,
-        'runtime': f'org.freedesktop.Platform/{architecture}/{args.runtime_branch}',
-        'runtime_repo': args.runtime_repo,
+        'runtime': f"org.freedesktop.Platform/{architecture}/{layout['runtime_branch']}",
+        'runtime_repo': layout['runtime_repo'],
         'allow_network': not args.no_internet,
         'version': version,
         'apk_sha256': report['apk_sha256'],
         'package': package,
-        'apk_version': report['manifest'].get('version_name'),
+        'apk_version': report['apk_version'],
         'architecture': architecture,
         'native_payload': native_payload,
         'digitalis': digitalis_meta,
@@ -422,48 +392,14 @@ def build(args):
     if not output.is_relative_to((ROOT / 'dist').resolve()) or output.suffix != '.flatpak':
         raise RuntimeError('Flatpak outputs must be under dist/ and end in .flatpak')
     output.parent.mkdir(parents=True, exist_ok=True)
-    temporary = output.with_suffix('.flatpak.tmp')
-
-    flatpak_bin = None if args.pure_python else shutil.which('flatpak')
-    if flatpak_bin:
-        with tempfile.TemporaryDirectory(prefix='shiraz-flatpak-repo-', dir=work) as repo_tmp:
-            repo_dir = Path(repo_tmp) / 'repo'
-            subprocess.run(
-                [
-                    flatpak_bin,
-                    'build-export',
-                    f'--arch={architecture}',
-                    '--no-update-summary',
-                    str(repo_dir),
-                    str(stage),
-                    'stable',
-                ],
-                check=True,
-            )
-            bundle_cmd = [
-                flatpak_bin,
-                'build-bundle',
-                f'--arch={architecture}',
-                str(repo_dir),
-                str(temporary),
-                app_id,
-                'stable',
-            ]
-            if args.runtime_repo:
-                bundle_cmd.insert(3, f'--runtime-repo={args.runtime_repo}')
-            subprocess.run(bundle_cmd, check=True)
-    else:
-        bundle_bytes = build_flatpak_bundle_from_tree(
-            stage_dir=stage,
-            app_id=app_id,
-            architecture=architecture,
-            branch='stable',
-            runtime_repo=args.runtime_repo,
-            compress=True,
-        )
-        temporary.write_bytes(bundle_bytes)
-
-    temporary.replace(output)
+    flatpak(
+        'bundle',
+        architecture,
+        stage=stage,
+        app_id=app_id,
+        runtime_repo=layout['runtime_repo'],
+        output=output,
+    )
     output.with_suffix('.flatpak.sha256').write_text(sha256(output) + '  ' + output.name + '\n')
     print('FLATPAK_READY ' + str(output))
     print('FLATPAK_APP_ID ' + app_id)
@@ -481,8 +417,8 @@ def main():
     )
     parser.add_argument('--name', help='Display name; defaults to the last package segment')
     parser.add_argument('--app-id', help='Explicit reverse-DNS Flatpak App ID override')
-    parser.add_argument('--runtime-branch', default=DEFAULT_RUNTIME_BRANCH)
-    parser.add_argument('--runtime-repo', default=DEFAULT_RUNTIME_REPO)
+    parser.add_argument('--runtime-branch')
+    parser.add_argument('--runtime-repo')
     parser.add_argument(
         '--no-aot', action='store_true', help='Build a smaller JIT-only Flatpak without AOT'
     )
@@ -493,11 +429,6 @@ def main():
         '--bundle-system-libs',
         action='store_true',
         help='Keep host glibc/Mesa/display libs inside /app/usr/lib instead of using org.freedesktop.Platform libs',
-    )
-    parser.add_argument(
-        '--pure-python',
-        action='store_true',
-        help='Emit the OSTree static-delta .flatpak bundle with scripts/ostree_bundle.py directly',
     )
     parser.add_argument(
         '--digitalis',
@@ -512,7 +443,7 @@ def main():
     args = parser.parse_args()
     try:
         build(args)
-    except (OSError, RuntimeError, FormatError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit('Flatpak build failed: ' + str(error))
 
 

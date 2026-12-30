@@ -1,5 +1,7 @@
 # Shiraz Incremental Rust Refactor Blueprint & Folder Structure
 
+> Historical document. The paths, commands and status below describe the revision reviewed at the time. See the [current Rust workspace and tooling](../RUST.md) for the active implementation.
+
 > **Status:** Master Refactor Plan (Step 2) · **Baseline:** Shiraz `0.363.2` · **Strategy:** Isolated `rust/` Workspace + Part-by-Part Rewrite (Existing Files Untouched)
 
 This document defines the folder structure and part-by-part plan for rewriting Shiraz in Rust inside a **single self-contained folder (`codes/shiraz-core/rust/`)** without modifying or moving any existing repository files (`src/`, `native/`, `java/`, `Makefile`, `go-wasm/`, `packaging/`, `scripts/`, `tests/`) until every rewritten part is built, parity-verified, and explicitly approved for cutover.

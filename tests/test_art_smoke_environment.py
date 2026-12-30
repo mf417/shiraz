@@ -72,9 +72,7 @@ class ArtSmokeEnvironmentTests(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch.dict(os.environ, {'SHIRAZ_LIBUNWIND_SO8': '/missing/libunwind.so.8'}, clear=True),
             patch.object(art_smoke, 'DARWIN', True),
-            patch.object(
-                art_smoke.host_layout, 'darwin_socket_directory', return_value=Path(directory)
-            ),
+            patch.object(art_smoke, 'darwin_socket_directory', return_value=Path(directory)),
         ):
             env = art_smoke.environment(Path(directory))
             self.assertNotIn('LD_LIBRARY_PATH', env)

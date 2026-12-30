@@ -827,7 +827,6 @@ def main():
         ('SHIRAZ_RENDERER', 'SHIRAZ_CANVAS', 'SHIRAZ_PRESENT_SNAPSHOT') if gles or gpu else ()
     )
     env = {key: value for key, value in os.environ.items() if key not in inherited}
-    env['PYTHONPATH'] = str(ROOT / 'src')
     env.pop('SHIRAZ_TEST_GLES_LOWER', None)
     if gles and args.gles_lower != 'es1':
         env['SHIRAZ_TEST_GLES_LOWER'] = args.gles_lower
@@ -844,9 +843,7 @@ def main():
             }
         )
     command = [
-        sys.executable,
-        '-m',
-        'shiraz',
+        str(ROOT / 'bin/shiraz'),
         'run',
         str(apk),
         '--frames',

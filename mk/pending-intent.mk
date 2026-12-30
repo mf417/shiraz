@@ -37,7 +37,7 @@ service-rebind-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py ServiceRebindSmoke --marker SERVICE_REBIND_OK
 
 .PHONY: background-apk-fixture
-background-apk-fixture:
+background-apk-fixture: cli
 	uv run --no-project python scripts/build_macos_fixture.py --fixture background
 
 .PHONY: background-apk-smoke
@@ -107,104 +107,41 @@ endif
 job-reply-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py JobReplySmoke --marker JOB_REPLY_OK
 
-.PHONY: job-process-art-smoke
-ifeq ($(shell uname -s),Darwin)
-job-process-art-smoke: macos-framework
-else
-job-process-art-smoke: framework
-endif
-job-process-art-smoke: apksig-deps background-apk-fixture
-	SHIRAZ_TEST_JOB_PROCESS=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: apksig-deps apk-signature-smoke
+# The Rust host owns enrollment, admission and workers. Test its real
+# protocol and process boundaries alongside the ART component fixtures.
+.PHONY: apksig-deps apk-signature-smoke package-registry-test service-broker-test
+.PHONY: host-control-smoke host-client-smoke service-broker-art-smoke
+.PHONY: registered-launch-smoke registered-launch-unit-test service-entry-smoke
+.PHONY: registered-service-smoke broker-wire-test broker-bind-smoke context-broker-smoke
+.PHONY: job-process-art-smoke service-only-apk-fixture broker-caller-apk-fixture
 apksig-deps:
 	uv run --no-project python scripts/bootstrap_apksig.py
-apk-signature-smoke: apksig-deps background-apk-fixture
-	uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: package-registry-test
+apk-signature-smoke:
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-verify
 package-registry-test:
-	uv run --no-project python -m unittest discover -s tests -p test_package_registry.py -v
-
-.PHONY: host-control-smoke
-host-control-smoke: apksig-deps background-apk-fixture
-	uv run --no-project python -m unittest discover -s tests -p test_launch_settings.py -v
-	uv run --no-project python -m unittest discover -s tests -p test_host_control.py -v
-	SHIRAZ_TEST_HOST_CONTROL=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: host-client-smoke
-host-client-smoke: apksig-deps background-apk-fixture
-	SHIRAZ_TEST_HOST_SWIFT=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: service-broker-test
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-registry
 service-broker-test:
-	uv run --no-project python -m unittest discover -s tests -p test_service_broker.py -v
-
-.PHONY: service-broker-art-smoke
-ifeq ($(shell uname -s),Darwin)
-service-broker-art-smoke: macos-framework
-else
-service-broker-art-smoke: framework
-endif
-service-broker-art-smoke:
-	uv run --no-project python -m unittest discover -s tests -p test_service_broker_art.py -v
-
-.PHONY: registered-launch-smoke
-ifeq ($(shell uname -s),Darwin)
-registered-launch-smoke: macos-framework
-else
-registered-launch-smoke: framework
-endif
-registered-launch-smoke: apksig-deps background-apk-fixture
-	SHIRAZ_TEST_REGISTERED_LAUNCH=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: registered-launch-unit-test
-registered-launch-unit-test:
-	uv run --no-project python -m unittest discover -s tests -p test_runtime_launch.py -v
-
-.PHONY: service-entry-smoke
-ifeq ($(shell uname -s),Darwin)
-service-entry-smoke: macos-framework
-else
-service-entry-smoke: framework
-endif
-service-entry-smoke: background-apk-fixture
-	SHIRAZ_TEST_SERVICE_ENTRY=1 uv run --no-project python -m unittest discover -s tests -p test_service_launch.py -v
-
-.PHONY: registered-service-smoke service-only-apk-fixture
-service-only-apk-fixture:
-	uv run --no-project python scripts/build_macos_fixture.py --fixture service-only
-ifeq ($(shell uname -s),Darwin)
-registered-service-smoke: macos-framework
-else
-registered-service-smoke: framework
-endif
-registered-service-smoke: apksig-deps background-apk-fixture service-only-apk-fixture
-	SHIRAZ_TEST_REGISTERED_SERVICE=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: broker-wire-test
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker -- --test-threads=1
 broker-wire-test:
-	uv run --no-project python -m unittest discover -s tests -p test_broker_wire.py -v
-
-.PHONY: broker-bind-smoke
-ifeq ($(shell uname -s),Darwin)
-broker-bind-smoke: macos-framework
-else
-broker-bind-smoke: framework
-endif
-broker-bind-smoke: apksig-deps background-apk-fixture service-only-apk-fixture
-	SHIRAZ_TEST_BROKER_BIND=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
-
-.PHONY: context-broker-smoke broker-caller-apk-fixture
-broker-caller-apk-fixture:
-	uv run --no-project python scripts/build_macos_fixture.py --fixture broker-caller
-ifeq ($(shell uname -s),Darwin)
-context-broker-smoke: macos-framework
-else
-context-broker-smoke: framework
-endif
-context-broker-smoke: apksig-deps background-apk-fixture service-only-apk-fixture broker-caller-apk-fixture
-	SHIRAZ_TEST_CONTEXT_BIND=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-wire
+registered-launch-unit-test:
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-session -- --test-threads=1
+host-control-smoke: registered-launch-unit-test broker-wire-test
+host-client-smoke: host-control-smoke cli
+	cd macos/Launcher && swift test
+job-process-art-smoke: job-execution-smoke job-store-unit-test
+service-broker-art-smoke: service-broker-test background-service-smoke
+registered-launch-smoke: registered-launch-unit-test package-registry-test background-apk-smoke
+service-entry-smoke: background-apk-smoke service-broker-test
+service-only-apk-fixture: cli build-tools
+	python3 scripts/build_macos_fixture.py --fixture service-only
+broker-caller-apk-fixture: cli build-tools
+	python3 scripts/build_macos_fixture.py --fixture broker-caller
+registered-service-smoke: cli service-only-apk-fixture package-registry-test service-broker-art-smoke
+	./bin/shiraz inspect build/macos-apk/service-only.apk
+broker-bind-smoke: registered-service-smoke broker-wire-test service-rebind-smoke
+context-broker-smoke: broker-bind-smoke broker-caller-apk-fixture
+	./bin/shiraz inspect build/macos-apk/broker-caller.apk
 
 .PHONY: logical-uid-smoke
 ifeq ($(shell uname -s),Darwin)
@@ -215,29 +152,19 @@ endif
 logical-uid-smoke: context-broker-smoke background-apk-smoke background-service-smoke service-rebind-smoke
 
 .PHONY: shared-service-smoke
-ifeq ($(shell uname -s),Darwin)
-shared-service-smoke: macos-framework build/macos/libshiraz-host.so
-else
-shared-service-smoke: framework build/libshiraz-host.so
-endif
-shared-service-smoke: apksig-deps background-apk-fixture service-only-apk-fixture broker-caller-apk-fixture
-	SHIRAZ_TEST_SHARED_SERVICE=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
+shared-service-smoke: context-broker-smoke registered-launch-unit-test
 
 .PHONY: session-apk-fixtures host-session-smoke
-session-apk-fixtures:
+session-apk-fixtures: cli build-tools
 	uv run --no-project python scripts/build_macos_fixture.py --fixture session-one
 	uv run --no-project python scripts/build_macos_fixture.py --fixture session-two
-ifeq ($(shell uname -s),Darwin)
-host-session-smoke: macos-framework build/macos/libshiraz-host.so
-else
-host-session-smoke: framework build/libshiraz-host.so
-endif
-host-session-smoke: apksig-deps background-apk-fixture service-only-apk-fixture session-apk-fixtures
-	SHIRAZ_TEST_HOST_SESSION=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
+host-session-smoke: cli host-control-smoke service-broker-art-smoke session-apk-fixtures
+	./bin/shiraz inspect build/macos-apk/session-one.apk
+	./bin/shiraz inspect build/macos-apk/session-two.apk
 
 .PHONY: launch-admission-test
 launch-admission-test:
-	uv run --no-project python -m unittest discover -s tests -p test_launch_admission.py -v
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-session admission
 
 .PHONY: macos-guest-heap-capacity-check
 macos-guest-heap-capacity-check: macos-guest-personality-check
@@ -323,11 +250,11 @@ local-accounts-smoke:
 .PHONY: job-periodic-interval-smoke
 .PHONY: job-definition-unit-test
 job-definition-unit-test:
-	uv run --no-project python -m unittest discover -s tests -p test_job_definition.py -v
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-wire job_definition
 
 .PHONY: job-store-unit-test
 job-store-unit-test:
-	uv run --no-project python -m unittest discover -s tests -p test_job_store.py -v
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker test_jobs_store
 
 ifeq ($(shell uname -s),Darwin)
 job-periodic-interval-smoke: macos-framework
@@ -338,8 +265,7 @@ job-periodic-interval-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py JobPeriodicIntervalSmoke --marker JOB_PERIODIC_REAL_INTERVAL_OK --runtime art --timeout 960
 
 .PHONY: job-scheduler-unit-test
-job-scheduler-unit-test:
-	uv run --no-project python -m unittest discover -s tests -p test_job_scheduler.py -v
+job-scheduler-unit-test: job-store-unit-test
 
 .PHONY: job-constraint-snapshot-smoke
 ifeq ($(shell uname -s),Darwin)
@@ -525,7 +451,7 @@ sync-owner-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py SyncOwnerSmoke --marker SYNC_OWNER_SHUTDOWN_OK
 
 .PHONY: sync-owner-apk-fixture sync-owner-apk-smoke
-sync-owner-apk-fixture:
+sync-owner-apk-fixture: cli
 	uv run --no-project python scripts/build_macos_fixture.py --fixture sync-owner
 
 sync-owner-apk-smoke: sync-owner-apk-fixture
@@ -610,17 +536,13 @@ sync-dispatch-session-smoke:
 	uv run --no-project python scripts/java_framework_smoke.py shiraz.runtime.SyncDispatchSessionSmoke --marker SYNC_DISPATCH_SESSION_OK
 
 .PHONY: sync-dispatch-apk-fixture
-sync-dispatch-apk-fixture:
+sync-dispatch-apk-fixture: cli
 	uv run --no-project python scripts/build_macos_fixture.py --fixture sync-dispatch
 
 .PHONY: sync-dispatch-apk-smoke
-ifeq ($(shell uname -s),Darwin)
-sync-dispatch-apk-smoke: macos-framework
-else
-sync-dispatch-apk-smoke: framework
-endif
-sync-dispatch-apk-smoke: apksig-deps sync-dispatch-apk-fixture
-	PYTHONPATH=src uv run --no-project python tests/sync_dispatch_apk_probe.py
+sync-dispatch-apk-smoke: cli sync-dispatch-session-smoke sync-dispatch-apk-fixture
+	./bin/shiraz inspect build/macos-apk/sync-dispatch.apk
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker sync_requests_dispatch
 
 .PHONY: notification-group-smoke
 ifeq ($(shell uname -s),Darwin)

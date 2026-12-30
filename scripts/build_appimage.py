@@ -13,10 +13,9 @@ import platform
 import re
 import shutil
 import socket
-import struct
 import subprocess
 import sys
-import sysconfig
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -24,14 +23,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-sys.path.insert(0, str(ROOT / 'src'))
 from package_aot import compile_package  # noqa: E402
 from package_desktop import package_desktop  # noqa: E402
 from standalone_notices import rust_notices  # noqa: E402
 from retain_appimages import prune  # noqa: E402
 
-from shiraz.apk import FormatError, inspect_apk  # noqa: E402
-from shiraz.runtime import HOST, JARS, NAME, application_metadata, properties_text  # noqa: E402
+from shiraz_build.cli import prepare, write_properties  # noqa: E402
+from shiraz_build.elf import elf, require_architecture, require_rust_launcher  # noqa: E402
+from shiraz_build.layout import HOST, JARS  # noqa: E402
 
 DOWNLOADS = {
     'appimagetool': (
@@ -171,11 +170,6 @@ def fetch(name, cache, architecture="x86_64"):
     return dest
 
 
-def needs_digitalis(report, architecture='x86_64'):
-    abis = report.get('native_abis') or []
-    return architecture == 'x86_64' and bool(abis) and 'x86_64' not in abis and 'arm64-v8a' in abis
-
-
 def resolve_digitalis_dir(explicit_dir=None, *, root=ROOT, required=False):
     candidates = []
     if explicit_dir is not None:
@@ -210,31 +204,6 @@ def resolve_digitalis_dir(explicit_dir=None, *, root=ROOT, required=False):
             or 'Digitalis ARM64 bridge not found; build it with `make runtime-digitalis` or pass --digitalis-dir'
         )
     return None
-
-
-def validate_report(report, architecture='x86_64', *, allow_digitalis=False, runtime_api=27):
-    m = report['manifest']
-    minimum = str(m.get('min_sdk') or '1')
-    if not re.fullmatch(r'[0-9]{1,5}', minimum) or int(minimum) > runtime_api:
-        raise FormatError(f'Current Shiraz runtime requires APK minSdk <= {runtime_api}')
-    launchers = m.get('launcher_activities', [])
-    if m.get('application_enabled') == 'false' or not launchers:
-        raise FormatError('APK has no enabled launcher')
-    values = [
-        m.get('package'),
-        m.get('application_class') or 'android.app.Application',
-        launchers[0].get('target'),
-    ]
-    if not all(isinstance(v, str) and NAME.fullmatch(v) for v in values):
-        raise FormatError('Invalid APK component names')
-    if architecture not in ('x86_64', 'aarch64'):
-        raise FormatError('Unsupported package architecture')
-    abi = 'arm64-v8a' if architecture == 'aarch64' else 'x86_64'
-    if report['native_abis'] and abi not in report['native_abis']:
-        if allow_digitalis and needs_digitalis(report, architecture):
-            return values
-        raise FormatError('APK has no ' + abi + '/managed runtime candidate')
-    return values
 
 
 def bundle_digitalis(root_dir, libraries, digitalis_dir, *, scan_dependencies=True, root=ROOT):
@@ -292,34 +261,6 @@ def validate_bundle_architectures(root_dir, architecture, *, digitalis_enabled=F
             require_architecture(binary, 'aarch64')
         else:
             require_architecture(binary, architecture)
-
-
-def elf(path):
-    try:
-        with path.open('rb') as f:
-            return f.read(4) == b'\x7fELF'
-    except OSError:
-        return False
-
-
-def require_architecture(path, architecture):
-    expected = {'x86_64': 62, 'aarch64': 183}[architecture]
-    with Path(path).open('rb') as source:
-        header = source.read(64)
-    if (
-        len(header) < 64
-        or header[:6] != b'\x7fELF\x02\x01'
-        or struct.unpack_from('<H', header, 18)[0] != expected
-    ):
-        raise RuntimeError('Package ELF architecture mismatch: ' + str(path))
-
-
-def require_rust_launcher(path, architecture, version):
-    """Validate the build ID without running a binary from a template."""
-    require_architecture(path, architecture)
-    marker = f'Shiraz Rust AppImage launcher {version}\n'.encode('ascii')
-    if path.stat().st_size > 64 << 20 or marker not in path.read_bytes():
-        raise RuntimeError(f'Rebuild the Rust AppImage launcher for Shiraz {version}')
 
 
 def framework_builder(architecture, version):
@@ -615,9 +556,6 @@ def notices(share, libraries, *, standalone_cli=False):
     (dest / 'README.txt').write_text(text)
 
 
-from package_native import extract_native  # noqa: E402
-
-
 def select_unwind(libraries, multiarch):
     # The bridge is compiled with the flake's libunwind headers. Select the
     # matching shared library before transitive scanning can pick Ubuntu's
@@ -760,6 +698,11 @@ def package_trust_store(work, share, ca):
 
 
 def build(args):
+    with tempfile.TemporaryDirectory(dir=ROOT / 'build') as scratch:
+        return _build(args, Path(scratch) / 'android-lib')
+
+
+def _build(args, native_dir):
     patchelf = shutil.which('patchelf') or ROOT / '.local/bin/patchelf'
     if not Path(patchelf).is_file():
         raise RuntimeError('Packaging requires patchelf; run make packaging-tools')
@@ -768,33 +711,29 @@ def build(args):
         raise RuntimeError('Packaging supports Linux x86_64 and aarch64 only')
     loader = 'ld-linux-aarch64.so.1' if architecture == 'aarch64' else 'ld-linux-x86-64.so.2'
     apk = args.apk.resolve()
-    report = inspect_apk(apk)
+    version = (ROOT / 'VERSION').read_text().strip()
+    sdk_tool, runtime_api = framework_builder(architecture, version)
+    report = prepare(
+        apk, architecture, version, runtime_api, native_dir, aot=not args.no_aot, name=args.name
+    )
     digitalis_requested = bool(
         getattr(args, 'digitalis', False) or getattr(args, 'digitalis_dir', None)
     )
-    use_digitalis = needs_digitalis(report, architecture)
+    use_digitalis = report['digitalis']
     digitalis_dir = None
     if use_digitalis:
         digitalis_dir = resolve_digitalis_dir(
             getattr(args, 'digitalis_dir', None), required=digitalis_requested
         )
         if digitalis_dir is None:
-            raise FormatError(
+            raise RuntimeError(
                 'APK has only arm64-v8a native libraries on x86_64; build Digitalis with '
                 '`make runtime-digitalis` and pass --digitalis'
             )
     elif digitalis_requested:
         digitalis_dir = resolve_digitalis_dir(getattr(args, 'digitalis_dir', None), required=True)
-    version = (ROOT / 'VERSION').read_text().strip()
-    sdk_tool, runtime_api = framework_builder(architecture, version)
-    package, application, activity = validate_report(
-        report, architecture, allow_digitalis=use_digitalis, runtime_api=runtime_api
-    )
-    title = args.name or (
-        'OsmAnd'
-        if package.startswith('net.osmand')
-        else package.rsplit('.', 1)[-1].replace('_', ' ').title()
-    )
+    package = report['package']
+    title = report['title']
     slug = re.sub(r'[^A-Za-z0-9._-]+', '-', title).strip('-.') or 'App'
     work = ROOT / 'build/appimage'
     work.mkdir(parents=True, exist_ok=True)
@@ -871,8 +810,8 @@ def build(args):
     ]:
         shutil.copytree(source, share / name, symlinks=False)
     copy_file(ROOT / 'packaging/android-fonts.xml', share / 'fonts/android-fonts.xml')
-    native_arch = 'aarch64' if use_digitalis else architecture
-    native_payload = extract_native(share / 'original.apk', appdir / 'usr/android-lib', native_arch)
+    shutil.move(native_dir, appdir / 'usr/android-lib')
+    native_payload = report['native_payload']
     digitalis_meta = bundle_digitalis(appdir, libraries, digitalis_dir) if use_digitalis else None
     package_bionic_config(share)
     (appdir / 'usr/lib/libandroid.so.0').symlink_to('libandroid.so')
@@ -884,24 +823,7 @@ def build(args):
         if args.no_aot
         else compile_package(appdir, work / 'aot-logs', HOST, JARS, ROOT / '.local')
     )
-    facts = application_metadata(report['manifest'], share / 'original.apk', Path('/unused-data'))
-    for key in ('sourceDir', 'dataDir'):
-        facts.pop(key)
-    (share / 'application.properties').write_text(properties_text(facts))
-    (share / 'launch.properties').write_text(
-        properties_text(
-            dict(
-                package=package,
-                application=application,
-                activity=activity,
-                sha256=report['apk_sha256'],
-                version=version,
-                aot='true' if aot else 'false',
-                native='true' if native_payload else 'false',
-                digitalis='true' if use_digitalis else 'false',
-            )
-        )
-    )
+    write_properties(share, report)
     package_desktop(apk, appdir, title, package)
     egl = appdir / 'usr/lib/libEGL.so.1'
     shim = appdir / 'usr/lib/libEGL_shiraz.so.1'
@@ -913,43 +835,6 @@ def build(args):
             'source': 'build/libEGL_shim.so',
             'sha256': sha256(shim),
         }
-    # Ship the temporary installer with its own Python and conversion tools.
-    installer = share / 'installer'
-    installer.mkdir()
-    copy_file(Path(sys.executable).resolve(), installer / 'python')
-    libraries.scan(installer / 'python')
-    stdlib = Path(sysconfig.get_path('stdlib'))
-    pythonlib = installer / 'lib' / stdlib.name
-    shutil.copytree(
-        stdlib,
-        pythonlib,
-        ignore=shutil.ignore_patterns(
-            'site-packages',
-            '__pycache__',
-            'config-*',
-            '*.a',
-            '*.o',
-            'test',
-            'tests',
-            'tkinter',
-            'idlelib',
-            'turtledemo',
-            'ensurepip',
-        ),
-    )
-    writable_staging_tree(pythonlib)
-    for extension in pythonlib.rglob('*.so'):
-        if extension.name.startswith('_tkinter'):
-            extension.unlink()
-        else:
-            libraries.scan(extension)
-    shutil.copytree(
-        ROOT / 'src/shiraz', installer / 'shiraz', ignore=shutil.ignore_patterns('__pycache__')
-    )
-    copy_file(ROOT / 'scripts/package_native.py', installer / 'package_native.py')
-    copy_file(ROOT / 'packaging/shiraz-app.svg', installer / 'fallback-icon.svg')
-    copy_file(tool, installer / 'appimagetool')
-    copy_file(runtime, installer / 'runtime')
     package_bionic_libc(libraries)
     notices(share, libraries)
     rust_notices(
@@ -965,7 +850,7 @@ def build(args):
         'version': version,
         'apk_sha256': report['apk_sha256'],
         'package': package,
-        'apk_version': report['manifest'].get('version_name'),
+        'apk_version': report['apk_version'],
         'architecture': architecture,
         'tools': {
             k: {'url': v[0], 'sha256': v[1]}
@@ -998,7 +883,6 @@ def build(args):
             and not binary.is_symlink()
             and binary.suffix not in ('.oat', '.odex')
             and not binary.is_relative_to(appdir / 'usr/android-lib')
-            and binary not in (installer / 'appimagetool', installer / 'runtime')
             and elf(binary)
         ):
             # Copies from immutable package stores may be read-only. Keep all
@@ -1057,7 +941,7 @@ def main():
     args = parser.parse_args()
     try:
         build(args)
-    except (OSError, RuntimeError, FormatError, subprocess.CalledProcessError) as error:
+    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit('AppImage build failed: ' + str(error))
 
 

@@ -7,7 +7,7 @@ import tarfile
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from shiraz.framework_resources import ResourceIndex, parse
+from shiraz_build.framework_resources import ResourceIndex, parse
 
 
 class FrameworkResourceTests(unittest.TestCase):

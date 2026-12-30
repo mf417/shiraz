@@ -73,12 +73,7 @@ public final class HostAppInstaller {
  private static void remove(Context context,String pkg)throws IOException{
   if(usesSystemInstaller()){requestSystemRemoval(context,pkg);return;}
   if(LauncherInbox.active()){LauncherInbox.remove(pkg,context.getPackageName());return;}
-  String root=System.getenv("SHIRAZ_APPDIR");if(root==null)throw new IOException("Uninstall requires packaged runtime");
-  File template=new File(root),tools=new File(template,"usr/share/shiraz/installer"),state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");state.mkdirs();
-  String loader=System.getProperty("os.arch","").contains("aarch64")?"ld-linux-aarch64.so.1":"ld-linux-x86-64.so.2";
-  ProcessBuilder builder=new ProcessBuilder(new File(template,"usr/lib/"+loader).getPath(),"--library-path",new File(template,"usr/lib").getPath(),new File(tools,"python").getPath(),"-s","-m","shiraz.installed","--uninstall",pkg,"--installer",context.getPackageName());
-  cleanEnvironment(builder.environment());builder.environment().put("PYTHONHOME",tools.getPath());builder.environment().put("PYTHONPATH",tools.getPath());builder.environment().put("PYTHONDONTWRITEBYTECODE","1");builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(state,"install-build.log")));
-  try{Process process=builder.start();if(!process.waitFor(60,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("Uninstall timed out");}if(process.exitValue()!=0)throw new IOException("Uninstall failed");}catch(InterruptedException error){Thread.currentThread().interrupt();throw new IOException(error);}
+  throw new IOException("Removal requires a registered Shiraz session or the launcher");
  }
  public static boolean usesSystemInstaller(){
   return RuntimeBroker.client()!=null&&!HostOs.darwin()&&System.getenv("SHIRAZ_APPDIR")==null;
@@ -136,23 +131,10 @@ public final class HostAppInstaller {
  public static String install(Context context,File apk,String expected)throws IOException {
   if(apk==null)throw new IOException("Missing APK");
   if(usesSystemInstaller())return changeWithBroker(context,apk,expected);
-  if(HostOs.darwin()){
-   if(!LauncherInbox.active())throw new IOException("Installing apps needs the Shiraz launcher");
-   String pkg=LauncherInbox.install(apk,expected,context.getPackageName(),15*60*1000L);
-   if(metadata(pkg)==null)throw new IOException("The launcher did not add "+pkg+" to the library");
-   context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false));return pkg;
-  }
-  String root=System.getenv("SHIRAZ_APPDIR");if(root==null)throw new IOException("Install from the packaged Shiraz AppImage");
-  File template=new File(root),tools=new File(template,"usr/share/shiraz/installer"),result=File.createTempFile("install-result-",".properties",context.getCacheDir());
-  File state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");if(!state.isDirectory()&&!state.mkdirs())throw new IOException("Cannot create install history directory");
-  String loader=System.getProperty("os.arch").contains("aarch64")?"ld-linux-aarch64.so.1":"ld-linux-x86-64.so.2";
-  ProcessBuilder builder=new ProcessBuilder(new File(template,"usr/lib/"+loader).getPath(),"--library-path",new File(template,"usr/lib").getPath(),new File(tools,"python").getPath(),"-s","-m","shiraz.installed","--template",root,"--apk",apk.getPath(),"--expected",expected==null?"":expected,"--installer",context.getPackageName(),"--result",result.getPath());
-  cleanEnvironment(builder.environment());builder.environment().put("PYTHONHOME",tools.getPath());builder.environment().put("PYTHONPATH",tools.getPath());builder.environment().put("PYTHONDONTWRITEBYTECODE","1");
-  builder.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(new File(state,"install-build.log")));
-  try{Process process=builder.start();if(!process.waitFor(700,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("AppImage build timed out");}
-   if(process.exitValue()!=0)throw new IOException("AppImage build failed; see "+new File(state,"install-build.log"));
-   Properties values=new Properties();try(Reader in=new FileReader(result)){values.load(in);}String pkg=values.getProperty("package");if(metadata(pkg)==null)throw new IOException("Installer did not publish a package");
-   context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false));return pkg;
-  }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}finally{result.delete();}
+  if(!LauncherInbox.active())throw new IOException("Installation requires a registered Shiraz session or the launcher");
+  String pkg=LauncherInbox.install(apk,expected,context.getPackageName(),15*60*1000L);
+  if(metadata(pkg)==null)throw new IOException("The launcher did not add "+pkg+" to the library");
+  context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false));
+  return pkg;
  }
 }

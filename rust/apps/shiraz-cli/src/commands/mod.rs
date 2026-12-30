@@ -267,7 +267,7 @@ pub enum Commands {
     ListApps(app::ListAppsArgs),
     #[command(
         name = "pkg",
-        about = "Build AppImage (SHIRAZ01), Flatpak, and Debian (.deb) packages"
+        about = "Prepare APKs and build AppImage, Flatpak, macOS and Debian packages"
     )]
     Pkg(pkg::PkgArgs),
 }

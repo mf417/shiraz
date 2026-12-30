@@ -28,7 +28,7 @@ import Testing
                                                            currentDirectory: URL(filePath: #filePath).deletingLastPathComponent()))
         let directory = FileManager.default.temporaryDirectory.appending(path: "verified-real-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let tools = RuntimeTools(runtime: RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython())))
+        let tools = RuntimeTools(runtime: RuntimeLocation(root: root))
         let store = LibraryStore(directory: directory)
         let report = try await tools.inspect(apk: apk)
         let entry = try await tools.add(apk: apk, to: store)
@@ -45,9 +45,10 @@ import Testing
     func rejectsUnverifiedReplacementAndPreservesInstalledAPK(_ failure: String) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "verified-import-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let module = root.appending(path: "src/shiraz")
+        let module = root.appending(path: "build/bin")
         try FileManager.default.createDirectory(at: module, withIntermediateDirectories: true)
         try """
+        #!/usr/bin/env python3
         import hashlib, json, pathlib, sys
         command, path = sys.argv[1:3]
         data = pathlib.Path(path).read_bytes()
@@ -73,8 +74,10 @@ import Testing
             print('metadataVersion=2')
             if '--installer' in sys.argv:
                 print('installer=' + sys.argv[sys.argv.index('--installer') + 1])
-        """.write(to: module.appending(path: "__main__.py"), atomically: true, encoding: .utf8)
-        let tools = RuntimeTools(runtime: RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython())))
+        """.write(to: module.appending(path: "shiraz-cli"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                              ofItemAtPath: module.appending(path: "shiraz-cli").path)
+        let tools = RuntimeTools(runtime: RuntimeLocation(root: root))
         let store = LibraryStore(directory: root.appending(path: "library"))
         let candidate = root.appending(path: "input.apk")
         let original = Data([0x50, 0x4b, 0x03, 0x04]) + Data(repeating: 0, count: 32) + Data("first".utf8)

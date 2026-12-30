@@ -5,7 +5,7 @@ let
   desktop = with pkgs; [ wayland libxkbcommon libx11 libxext libxcursor libxi libxfixes libxrandr systemd libglvnd ];
   libraries = (with pkgs; [ cairo fontconfig libsndfile libogg libopus libvorbis dbus SDL2 libbsd libmd libunwind vixl elfutils valgrind icu openssl expat lz4 xz libcap zlib alsa-lib pipewire sqlite freetype harfbuzz libpng libjpeg_turbo libwebp ]) ++ desktop;
 in pkgs.mkShell ({
-  packages = with pkgs; [ gcc gnumake git ripgrep patchelf gettext python3 jdk17 meson ninja pkg-config autoconf automake libtool cmake zip unzip patch which bison flex perl rsync curl cacert wayland-scanner ];
+  packages = with pkgs; [ gcc gnumake git nodejs_24 ripgrep patchelf gettext python3 jdk17 meson ninja pkg-config autoconf automake libtool cmake zip unzip patch which bison flex perl rsync curl cacert wayland-scanner ];
   nativeBuildInputs = [ pkgs.gn pkgs.uv ] ++ (if rust == null then [ pkgs.cargo pkgs.rustc ] else [ rust ]);
   buildInputs = libraries ++ [ pkgs.libgbm ];
   SHIRAZ_REQUIRE_WAYLAND = "1";

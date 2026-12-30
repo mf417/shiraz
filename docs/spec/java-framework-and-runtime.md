@@ -1,5 +1,8 @@
 # Shiraz Java Runtime & Android Framework Specification
 
+> This versioned specification records the original design. Removed files link
+> to the pre-migration revision. For current work see [Java framework](../../java), [ART integration](../../rust/crates/art/shiraz-art) and the [workspace guide](../RUST.md).
+
 **Version:** `0.363.2` · **Target Baseline:** Android 15 / API 35 (`platform-35_r02.zip`, `minSdkVersion=27`)  
 **Primary Artifacts:** `build/shiraz-framework.jar` (multi-DEX), `build/shiraz-legacy-http.jar` (optional)
 

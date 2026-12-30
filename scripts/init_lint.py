@@ -92,7 +92,7 @@ def main():
         archive.unlink()
         (pmd / "bin/pmd").chmod(0o755)
     install_swiftformat(local)
-    print("Lint tools ready. Java 17+ and Go are required for Java/Go checks.")
+    print("Lint tools ready. Java checks require Java 17 or newer.")
 
 
 if __name__ == "__main__":

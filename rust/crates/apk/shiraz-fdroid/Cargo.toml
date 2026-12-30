@@ -15,7 +15,6 @@ http = ["dep:ureq"]
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-shiraz-apk.workspace = true
 shiraz-types.workspace = true
 shiraz-verify.workspace = true
 thiserror.workspace = true

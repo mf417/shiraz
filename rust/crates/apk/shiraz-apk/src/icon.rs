@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Launcher icon extraction (`src/shiraz/app_icon.py`, `wasm32`-safe core).
+//! Launcher icon extraction (`wasm32`-safe core).
 
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};

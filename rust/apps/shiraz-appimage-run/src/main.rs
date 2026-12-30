@@ -409,24 +409,20 @@ fn resolve_appdir(explicit: Option<&Path>) -> Result<(PathBuf, bool), String> {
 }
 
 fn properties_escape(value: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
+    use std::fmt::Write;
     let mut out = String::with_capacity(value.len());
-    for b in value.bytes() {
-        match b {
-            b'\\' | b' ' | b'=' | b':' | b'#' | b'!' => {
+    for ch in value.chars() {
+        match ch {
+            '\\' | ' ' | '=' | ':' | '#' | '!' => {
                 out.push('\\');
-                out.push(b as char);
+                out.push(ch);
             }
-            b'\n' => out.push_str("\\n"),
-            b'\r' => out.push_str("\\r"),
-            b'\t' => out.push_str("\\t"),
-            b'\x0c' => out.push_str("\\f"),
-            0..=31 => {
-                out.push_str("\\u00");
-                out.push(HEX[usize::from(b >> 4)] as char);
-                out.push(HEX[usize::from(b & 15)] as char);
-            }
-            _ => out.push(b as char),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\x0c' => out.push_str("\\f"),
+            '\0'..='\x1f' => write!(out, "\\u{:04x}", ch as u32).unwrap(),
+            _ => out.push(ch),
         }
     }
     out
@@ -546,7 +542,9 @@ fn run_diagnose(root: &Path, packaged_layout: bool, opts: &CliOptions) -> Result
     let launch_props_path = share.join("launch.properties");
     let (launch_properties_present, facts) = if launch_props_path.is_file() {
         let text = read_limited_text(&launch_props_path, 16_384)?;
-        (true, Some(parse_launch_properties(&text)?))
+        let facts = parse_launch_properties(&text)?;
+        validate_payload(root, root, &facts)?;
+        (true, Some(facts))
     } else {
         (false, None)
     };
@@ -710,13 +708,13 @@ fn run_diagnose(root: &Path, packaged_layout: bool, opts: &CliOptions) -> Result
         println!("Java initial heap MiB: {init}");
     }
     if let Some(ref d) = report.data_dir {
-        println!("Data: {d}");
+        println!("Data: {d:?}");
     }
     if let Some(ref c) = report.cache_dir {
-        println!("Cache: {c}");
+        println!("Cache: {c:?}");
     }
     if let Some(ref logs) = report.log_dir {
-        println!("Logs: {logs}");
+        println!("Logs: {logs:?}");
     }
     fn fmt_opt(v: &Option<String>) -> &str {
         v.as_deref().unwrap_or("absent")
@@ -1359,6 +1357,98 @@ fn configure_runtime_env(
     Ok(())
 }
 
+/// Diagnose and launch must agree on every file required by the selected APK.
+fn validate_payload(
+    root: &Path,
+    payload_root: &Path,
+    facts: &LaunchFacts,
+) -> Result<PathBuf, String> {
+    let usr = root.join("usr");
+    let share = usr.join("share/shiraz");
+    let lib = usr.join("lib");
+    let art = usr.join("art");
+    let digitalis_dir = lib.join("digitalis");
+    let digitalis_bridge = digitalis_dir.join("libberberis_arm64.so");
+    let native_dir = if facts.digitalis && payload_root.join("usr/android-lib-arm64").is_dir() {
+        payload_root.join("usr/android-lib-arm64")
+    } else {
+        payload_root.join("usr/android-lib")
+    };
+    if facts.aot {
+        for (idx, jar) in BOOT_JARS.iter().enumerate() {
+            let stem = if idx == 0 {
+                "boot".to_owned()
+            } else {
+                let base = Path::new(jar)
+                    .file_stem()
+                    .and_then(OsStr::to_str)
+                    .unwrap_or(jar);
+                format!("boot-{base}")
+            };
+            for ext in [".art", ".oat", ".vdex"] {
+                require_file(
+                    &art.join("framework")
+                        .join(arch::ART_ISA)
+                        .join(format!("{stem}{ext}")),
+                )?;
+            }
+        }
+        for stem in ["shiraz-framework", "original"] {
+            for ext in [".odex", ".vdex"] {
+                require_file(
+                    &share
+                        .join("oat")
+                        .join(arch::ART_ISA)
+                        .join(format!("{stem}{ext}")),
+                )?;
+            }
+        }
+    }
+    if facts.digitalis && !cfg!(target_arch = "x86_64") {
+        return Err("Packaged Digitalis ARM64 translation requires an x86_64 host".to_owned());
+    }
+    if facts.digitalis {
+        let android_lib = &native_dir;
+        if !android_lib.is_dir()
+            || fs::read_dir(android_lib)
+                .map_err(|err| format!("Cannot read android-lib: {err}"))?
+                .next()
+                .is_none()
+        {
+            return Err("Missing Android ARM64 native libraries for Digitalis".to_owned());
+        }
+        for req in [
+            digitalis_bridge,
+            digitalis_dir.join("libberberis_proxy_libc.so"),
+            digitalis_dir.join("libberberis_proxy_libm.so"),
+        ] {
+            require_file(&req)?;
+        }
+    } else if facts.native {
+        let android_lib = &native_dir;
+        if !android_lib.is_dir()
+            || fs::read_dir(android_lib)
+                .map_err(|err| format!("Cannot read android-lib: {err}"))?
+                .next()
+                .is_none()
+        {
+            return Err("Missing Android native libraries".to_owned());
+        }
+        for req in [
+            lib.join("libshiraz-android-fonts.so"),
+            lib.join("libshiraz-android-process.so"),
+            lib.join("libjnigraphics.so"),
+            share.join("fonts/android-fonts.xml"),
+            share.join("bionic_translation/cfg.d/bionic_translation.cfg"),
+            share.join("bionic_translation/cfg.d/shiraz-host.cfg"),
+        ] {
+            require_file(&req)?;
+        }
+    }
+
+    Ok(native_dir)
+}
+
 fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(), String> {
     if root.to_string_lossy().contains(':') || payload_root.to_string_lossy().contains(':') {
         return Err("AppDir path cannot contain a colon (Java classpath separator)".to_owned());
@@ -1371,11 +1461,7 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
     let app = payload_root.join("usr/share/shiraz");
     let facts_text = read_limited_text(&app.join("launch.properties"), 16_384)?;
     let facts = parse_launch_properties(&facts_text)?;
-    let native_dir = if facts.digitalis && payload_root.join("usr/android-lib-arm64").is_dir() {
-        payload_root.join("usr/android-lib-arm64")
-    } else {
-        payload_root.join("usr/android-lib")
-    };
+    let native_dir = validate_payload(root, payload_root, &facts)?;
     let version = share.join("VERSION");
     if version.is_file() && read_limited_text(&version, 64)?.trim() != facts.version {
         return Err(
@@ -1444,82 +1530,10 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
     if mode == "jit" {
         require_file(&lib.join("libart-compiler.so"))?;
     }
-    if facts.aot {
-        for (idx, jar) in BOOT_JARS.iter().enumerate() {
-            let stem = if idx == 0 {
-                "boot".to_owned()
-            } else {
-                let base = Path::new(jar)
-                    .file_stem()
-                    .and_then(OsStr::to_str)
-                    .unwrap_or(jar);
-                format!("boot-{base}")
-            };
-            for ext in [".art", ".oat", ".vdex"] {
-                require_file(
-                    &art.join("framework")
-                        .join(arch::ART_ISA)
-                        .join(format!("{stem}{ext}")),
-                )?;
-            }
-        }
-        for stem in ["shiraz-framework", "original"] {
-            for ext in [".odex", ".vdex"] {
-                require_file(
-                    &share
-                        .join("oat")
-                        .join(arch::ART_ISA)
-                        .join(format!("{stem}{ext}")),
-                )?;
-            }
-        }
-    }
     let runtime_base_aot = !facts.aot && check_runtime_base_aot(&art, &share);
 
     let digitalis_dir = lib.join("digitalis");
     let digitalis_bridge = digitalis_dir.join("libberberis_arm64.so");
-    if facts.digitalis && !cfg!(target_arch = "x86_64") {
-        return Err("Packaged Digitalis ARM64 translation requires an x86_64 host".to_owned());
-    }
-    if facts.digitalis {
-        let android_lib = &native_dir;
-        if !android_lib.is_dir()
-            || fs::read_dir(android_lib)
-                .map_err(|err| format!("Cannot read android-lib: {err}"))?
-                .next()
-                .is_none()
-        {
-            return Err("Missing Android ARM64 native libraries for Digitalis".to_owned());
-        }
-        for req in [
-            digitalis_bridge.clone(),
-            digitalis_dir.join("libberberis_proxy_libc.so"),
-            digitalis_dir.join("libberberis_proxy_libm.so"),
-        ] {
-            require_file(&req)?;
-        }
-    } else if facts.native {
-        let android_lib = &native_dir;
-        if !android_lib.is_dir()
-            || fs::read_dir(android_lib)
-                .map_err(|err| format!("Cannot read android-lib: {err}"))?
-                .next()
-                .is_none()
-        {
-            return Err("Missing Android native libraries".to_owned());
-        }
-        for req in [
-            lib.join("libshiraz-android-fonts.so"),
-            lib.join("libshiraz-android-process.so"),
-            lib.join("libjnigraphics.so"),
-            share.join("fonts/android-fonts.xml"),
-            share.join("bionic_translation/cfg.d/bionic_translation.cfg"),
-            share.join("bionic_translation/cfg.d/shiraz-host.cfg"),
-        ] {
-            require_file(&req)?;
-        }
-    }
-
     #[cfg(target_os = "linux")]
     let host_mesa = if !in_flatpak
         && std::env::var_os("SHIRAZ_FORCE_SOFTWARE_GL").as_deref() != Some(OsStr::new("1"))
@@ -1787,16 +1801,14 @@ fn launch_app(root: &Path, payload_root: &Path, opts: &CliOptions) -> Result<(),
     ]);
 
     eprintln!(
-        "Launching {} with Shiraz {}\nApp data: {}\nCache: {}\nLogs: {}",
-        facts.package,
-        facts.version,
-        data.display(),
-        cache.display(),
-        logs.display()
+        "Launching {} with Shiraz {}\nApp data: {data:?}\nCache: {cache:?}",
+        facts.package, facts.version
     );
-
-    #[cfg(unix)]
-    if !browser_runtime {
+    if browser_runtime {
+        eprintln!("Browser runtime console");
+    } else {
+        eprintln!("Logs: {logs:?}");
+        #[cfg(unix)]
         redirect_stdio_to_logs(&logs)?;
     }
 

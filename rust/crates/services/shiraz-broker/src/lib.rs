@@ -18,6 +18,6 @@ pub use error::{BrokerError, Result};
 pub use ipc::Identity;
 pub use server::{ActivityLauncher, BrokerOptions, ProcessTerminator, ServiceBroker};
 pub use services::{
-    CommandWorkerSpawner, WorkerHandle, WorkerSpawnSpec, WorkerSpawner,
+    CommandWorkerSpawner, WorkerHandle, WorkerKind, WorkerSpawnSpec, WorkerSpawner,
     isolated_service_process_name, resolve_service_process_name,
 };

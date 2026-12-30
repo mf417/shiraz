@@ -52,11 +52,11 @@ runtime, capture a baseline using the same APK and settings for each comparison:
 
 ```sh
 mkdir -p build/repro
-export PYTHONPATH="$PWD/src"
+make cli
 git rev-parse HEAD > build/repro/commit.txt
-python3 -m shiraz --version > build/repro/version.txt
-python3 -m shiraz inspect /path/to/application.apk > build/repro/inspection.json
-python3 -m shiraz run /path/to/application.apk \
+./bin/shiraz --version > build/repro/version.txt
+./bin/shiraz inspect /path/to/application.apk > build/repro/inspection.json
+./bin/shiraz run /path/to/application.apk \
   --log-level DEBUG --timeout 120 --snapshot build/repro/startup.ppm \
   > build/repro/launch.log 2>&1
 result=$?

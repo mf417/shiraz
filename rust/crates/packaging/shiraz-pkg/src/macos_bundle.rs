@@ -99,7 +99,7 @@ pub struct MacOsSidecarManifest {
     pub sandbox: bool,
 }
 
-/// Derive a safe bundle stem (max 64 chars) matching `go-wasm/macos_app.go`.
+/// Derive a safe bundle stem (max 64 chars).
 pub fn safe_bundle_stem(package: &str) -> String {
     let mut cleaned = String::with_capacity(package.len());
     let mut in_bad_run = false;
@@ -237,7 +237,7 @@ pub fn build_sidecar_manifest_json(manifest: &MacOsSidecarManifest) -> Result<St
     Ok(text)
 }
 
-/// Format `AppData/launch.properties` matching `go-wasm/macos_app.go`.
+/// Format `AppData/launch.properties`.
 pub fn build_sidecar_launch_properties(manifest: &MacOsSidecarManifest) -> String {
     format!(
         "activity={}\nallow_network={}\naot=false\napplication={}\nnative={}\nnative_abi={}\npackage={}\nsandbox={}\nsha256={}\nversion={}\n",
@@ -251,6 +251,34 @@ pub fn build_sidecar_launch_properties(manifest: &MacOsSidecarManifest) -> Strin
         property_escape(&manifest.apk_sha256),
         property_escape(&manifest.version),
     )
+}
+
+/// Build an Apple Silicon sidecar from the same checked APK as the Linux builders.
+pub fn assemble_macos_from_apk(
+    base: &[u8],
+    apk: &[u8],
+    version: &str,
+    allow_network: bool,
+    sandbox: bool,
+) -> Result<(Vec<u8>, MacOsSidecarManifest)> {
+    let meta = crate::payload::ApkPayload::prepare(apk, "aarch64", version, None, false)?.meta;
+    let manifest = MacOsSidecarManifest {
+        format: SIDECAR_FORMAT.into(),
+        architecture: "arm64".into(),
+        app_bundle_untouched: true,
+        package: meta.package,
+        label: meta.title,
+        activity: meta.activity,
+        application: meta.application,
+        version: meta.version,
+        apk_sha256: meta.apk_sha256,
+        native: meta.native,
+        native_abi: meta.native.then_some(meta.native_abi),
+        allow_network,
+        sandbox,
+    };
+    let bytes = assemble_macos_sidecar_zip(base, apk, &manifest, &meta.application_properties)?;
+    Ok((bytes, manifest))
 }
 
 /// Build a `shiraz-macos-sidecar-v1` ZIP preserving every `Shiraz.app/` entry untouched.

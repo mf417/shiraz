@@ -4,13 +4,11 @@
 
 from pathlib import Path
 import subprocess
-import sys
 import zipfile
 from build_apk_fixture import tools, TOOLS
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from shiraz.host_layout import host_out_dir  # noqa: E402
+from shiraz_build.layout import host_out_dir  # noqa: E402
 
 
 def main():

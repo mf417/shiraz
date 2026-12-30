@@ -6,9 +6,9 @@
 //! `access`, `open64`).
 //!
 //! Variadic `open64` C entry point lives in `src/variadic_open.c`
-//! (`shiraz_c_open64`) so optional `mode_t` arguments are extracted via `va_arg`
+//! (`shiraz_process_c_open64`) so optional `mode_t` arguments are extracted via `va_arg`
 //! only when `O_CREAT` or `O_TMPFILE` is set, then forwarded to
-//! `shiraz_rust_open64`. A zero-overhead naked tail-call trampoline exports the
+//! `shiraz_process_rust_open64`. A zero-overhead naked tail-call trampoline exports the
 //! `open64` symbol through rustc's `cdylib` version script on both `lld` and GNU `ld`.
 //!
 //! Deliberately does NOT export `bionic_malloc` / `bionic_calloc` / `bionic_realloc` /
@@ -339,28 +339,28 @@ mod linux_interpose {
     }
 
     unsafe extern "C" {
-        fn shiraz_c_open64(path: *const c_char, flags: c_int, ...) -> c_int;
+        fn shiraz_process_c_open64(path: *const c_char, flags: c_int, ...) -> c_int;
     }
 
-    /// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open64`.
+    /// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_process_c_open64`.
     #[cfg(target_arch = "x86_64")]
     #[unsafe(naked)]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn open64() {
-        std::arch::naked_asm!("jmp {}", sym shiraz_c_open64);
+        std::arch::naked_asm!("jmp {}", sym shiraz_process_c_open64);
     }
 
-    /// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open64`.
+    /// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_process_c_open64`.
     #[cfg(target_arch = "aarch64")]
     #[unsafe(naked)]
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn open64() {
-        std::arch::naked_asm!("b {}", sym shiraz_c_open64);
+        std::arch::naked_asm!("b {}", sym shiraz_process_c_open64);
     }
 
-    /// Target invoked by the variadic C wrapper `shiraz_c_open64()` in `src/variadic_open.c`.
+    /// Target invoked by the variadic C wrapper `shiraz_process_c_open64()` in `src/variadic_open.c`.
     #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn shiraz_rust_open64(
+    pub unsafe extern "C" fn shiraz_process_rust_open64(
         path: *const c_char,
         flags: c_int,
         mode: libc::mode_t,
@@ -550,7 +550,7 @@ mod tests {
 
             *libc::__errno_location() = 0;
             assert_eq!(
-                linux_interpose::shiraz_rust_open64(
+                linux_interpose::shiraz_process_rust_open64(
                     c"/sys/fs/selinux/enforce".as_ptr(),
                     libc::O_WRONLY,
                     0
@@ -561,7 +561,7 @@ mod tests {
 
             *libc::__errno_location() = 0;
             assert_eq!(
-                linux_interpose::shiraz_rust_open64(
+                linux_interpose::shiraz_process_rust_open64(
                     c"/sys/fs/selinux/enforce".as_ptr(),
                     libc::O_RDONLY | libc::O_CREAT,
                     0o644

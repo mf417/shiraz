@@ -1,145 +1,188 @@
-# Shiraz browser AppImage & Flatpak builder
+# Build an app from an APK
 
-Each generic x86_64 or ARM64 (aarch64) base contains the Shiraz runtime but no APK:
-- **AppImage base (`Shiraz-Browser-Base-<ver>-<arch>.AppImage`)** includes the Rust launcher, framework and ART runtime from the same release. The WebAssembly builder and `shiraz pkg appimage` both append the APK and its launch metadata. The Rust launcher verifies the payload and opens it with the bundled Linux loader.
-- **Flatpak base (`Shiraz-Flatpak-Base-<ver>-<arch>.flatpak-base`)**: contains a pre-compressed OSTree static-delta runtime part (`Part 0`) and subtree checksum index for `org.freedesktop.Platform/<arch>/24.08`. The Go/WASM module hashes only the APK, native libraries, desktop entry, icon, and Flatpak metadata into an uncompressed overlay part (`Part 1`) and emits a standard single-file `.flatpak` bundle installable with `flatpak install --user`.
+The [website builder](https://shiraz.foo/#builder) reads the APK in a
+browser worker. It downloads the selected runtime base, checks the published
+size and SHA-256, then calls the same Rust packaging code as `shiraz pkg`.
+Your APK stays in the browser. The separate [WebRTC service](WEB.md)
+executes uploaded APKs on the server.
 
-## Build the bases once on Linux
+## Choose a format
 
-From the Shiraz repository root, first build any supported APK with `AOT=0` so
-the prebuilt runtime components exist.
+| Output | Target CPU | Required input |
+| --- | --- | --- |
+| AppImage | Linux x86_64 or aarch64 | `Shiraz-Browser-Base-VERSION-ARCH.AppImage` |
+| Flatpak | Linux x86_64 or aarch64 | `Shiraz-Flatpak-Base-VERSION-ARCH.flatpak-base` |
+| Sidecar ZIP | Apple Silicon | `Shiraz-macOS-Base-VERSION-arm64.zip` |
 
-For an **AppImage** base:
+Select the format, target architecture and APK, then build. The target CPU
+belongs to the machine that will run the app. A local base can replace
+the published download. Verify its checksum against a trusted release
+before selecting it. Changing a filename cannot change an ELF architecture.
+Use a current base. Rust rejects Linux bases that lack the launcher marker,
+contain an incompatible architecture or conflict with the selected release.
+
+The bundled framework selects Android 12L, API 32. Both the native and
+browser assemblers check `minSdkVersion` against that level before extracting
+libraries. A newer `targetSdkVersion` alone does not disqualify an app.
+For an APK requiring API 33, use `./bin/shiraz run app.apk --use-sdk 33`
+with the local runtime and check its required APIs separately.
+
+The AppImage contains a `SHIRAZ01` overlay. The launcher checks its
+hash before reading the APK and launch metadata. Flatpak uses a compressed
+OSTree runtime part and a per-app overlay. It derives the app ID from the
+package name. Its network toggle changes the Flatpak permissions.
+The macOS ZIP keeps the signed `Shiraz.app` intact next to `AppData/`.
+Extract the whole directory and keep the two together. A sidecar build
+does not sign the app or the APK.
+
+## Build with the CLI
+
+From the repository root, use a trusted APK and matching release bases.
+A native runtime installation is optional for these assembly commands.
 
 ```sh
-make appimage APK=/path/to/app.apk AOT=0
-python3 scripts/make_runtime_template.py build/appimage/PACKAGE.AppDir build/runtime-template.tar.gz
-python3 scripts/make_browser_base.py build/runtime-template.tar.gz dist/Shiraz-Browser-Base-$(cat VERSION)-$(uname -m).AppImage
+make cli
+version=$(cat VERSION)
+arch=$(uname -m)
+apk=/path/to/app.apk
+./bin/shiraz pkg prepare --apk "$apk" --arch "$arch" --runtime-api 32
+./bin/shiraz pkg appimage --apk "$apk" \
+  --base "dist/Shiraz-Browser-Base-$version-$arch.AppImage" --output dist/Example.AppImage
+./bin/shiraz pkg flatpak --apk "$apk" \
+  --base "dist/Shiraz-Flatpak-Base-$version-$arch.flatpak-base" --output dist/Example.flatpak
 ```
 
-Rebuild the template after updating Shiraz. The base builder rejects a launcher
-or framework from another version. The Rust CLI reads the bundled CPU and
-release from the base, even when your checkout has received another update.
-Choose the latest base for your target CPU. A conflicting `--version` or
-`--arch` stops packaging before the output changes.
+`pkg prepare` prints the selected components, ABI, native payload
+and launch properties as JSON. `--runtime-api` lets you check the APK
+against a different runtime level. It defaults to 32. This option only
+checks compatibility and leaves the SDK in an existing base unchanged.
+Pass `--native-dir` with a **new** path to stage selected libraries.
+The CLI prints a SHA-256 for the complete package. For AppImage it also
+prints `overlay_sha256` for the embedded payload.
+
+For a signed Apple Silicon base use the macOS writer. The sandbox is enabled
+by default. `--no-internet` can be used with the macOS and Flatpak writers.
 
 ```sh
-shiraz pkg appimage --base "dist/Shiraz-Browser-Base-$(cat VERSION)-$(uname -m).AppImage" \
-  --apk /path/to/app.apk --output dist/Example.AppImage
-dist/Example.AppImage --launcher-version
+./bin/shiraz pkg macos --apk "$apk" \
+  --base "dist/Shiraz-macOS-Base-$version-arm64.zip" --output dist/Example.zip
+```
+
+On Linux, use the appropriate command for the downloaded file. Pass
+`--version` to the launcher for a first check. Running the app itself
+requires separate compatibility and sandbox checks.
+
+```sh
+chmod +x dist/Example.AppImage
 dist/Example.AppImage --version
+flatpak install --user ./dist/Example.flatpak
+flatpak run io.github.spectre_oss.shiraz.org_example_app --version
 ```
 
-For a **Flatpak** base (or a direct native CLI Flatpak bundle):
+Replace the example Flatpak ID with the ID shown by the builder.
+
+## Build the website and module
+
+Use a current stable Rust toolchain and Node 24. See
+[the workspace guide](RUST.md) for prerequisite checks.
 
 ```sh
-make flatpak APK=/path/to/app.apk AOT=0
-python3 scripts/make_flatpak_base.py build/flatpak/io.github.spectre_oss.shiraz.PACKAGE.stage dist/Shiraz-Flatpak-Base-$(cat VERSION)-$(uname -m).flatpak-base
-```
-
-Both base scripts strip the source APK, native libraries, app launch files,
-desktop icon, and app-specific provenance so the base can be reused for any APK
-the current Shiraz runtime supports. Flatpak bundles derive their App ID as
-`io.github.spectre_oss.shiraz.<sanitized_package>` and target `org.freedesktop.Platform//24.08`
-(hardware GPU/Mesa via `--device=dri`, Wayland/X11, PipeWire/PulseAudio, notifications,
-portals, and optional `--no-internet` / sandbox network toggle).
-
-## Build an AppImage or Flatpak in the browser
-
-The [Shiraz site](https://shiraz.foo/#builder) includes the
-SvelteKit builder directly on the page. Select the **Linux package format**
-(**AppImage** or **Flatpak**), choose the **Linux device architecture**
-(`x86_64` or `ARM64`), and select an APK, then build. The published runtime is
-checked against its size and SHA-256 before assembly. APK data stays in the browser.
-
-For the complete site locally, install Node 24+, npm and Go, then run from the
-repository root:
-
-```sh
+rustup target add wasm32-unknown-unknown
+make builder-check
 npm ci --prefix landing
+make landing-check
+make landing-build
 make landing-dev
 ```
 
-`make landing-check` checks the Svelte components; `make landing-build` generates
-the static site. See [frontend development](../landing/README.md) for browser tests
-and GitHub Pages base-path configuration.
+`make builder` produces `build/builder/shiraz-assemble.wasm` from
+[shiraz-builder-wasm](../rust/apps/shiraz-builder-wasm). The site asset
+step builds and copies this file. CI can supply the module from the
+same revision with `SHIRAZ_PREBUILT_WASM=1`. See the [frontend guide](../landing/README.md)
+for browser tests.
 
-The standalone offline builder remains available in the release ZIP. To run its
-original Go demo directly:
+The [worker](../landing/src/lib/apk-inspector.worker.js) loads the module
+through [shiraz-builder.mjs](../landing/src/lib/shiraz-builder.mjs).
+`loadBuilder(url)` returns a function accepting `(options, apkBytes, baseBytes)`.
+The two inputs use `Uint8Array`. Every request supplies `version` and a
+`format` of `inspect`, `appimage`, `flatpak` or `macos`. Inspection needs no
+base and selects aarch64 for the browser runner. Flatpak and macOS require
+`allowNetwork`. macOS also requires `sandbox`. Package results include
+`bytes`, `sha256`, `architecture` and `package`. Each UI operation releases
+its worker on completion, failure or cancellation.
+
+The release ZIP contains the standalone Linux builder and module. Extract
+it into an empty directory, serve that directory with
+`python3 -m http.server 8000 --bind 127.0.0.1`, then open
+<http://127.0.0.1:8000/>. Supply a local checked base for offline use.
+The ZIP contains no APK or runtime base.
+
+## Produce reusable Linux bases
+
+Use a native Linux host for each architecture. Prepare the dependencies
+from [the development guide](DEVELOPMENT.md) and build the no-AOT stages
+from the repository fixture. The same targets run in
+[the release workflow](../.github/workflows/browser-appimage.yml).
 
 ```sh
-cd go-wasm
-python3 bootstrap_font.py
-GOOS=js GOARCH=wasm go build -o shiraz-assemble.wasm .
-cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" .
-python3 -m http.server 8000
+make runtime apk-fixture
+make appimage APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
+make flatpak APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
+make browser-bases
+make browser-bases-check
 ```
 
-Open `http://localhost:8000/demo.html`, select the versioned base AppImage under
-"Use a local base AppImage", choose the matching Linux device architecture, and select an APK, then download the result. On the deployed
-GitHub Pages site, the matching base loads automatically from the site when you
-build. The integrated site uses its published release manifest; the standalone demo also
-checks the latest prerelease through the GitHub Releases API. Your APK is never uploaded. On Linux:
+`make browser-bases` strips the APK, native payload and app-specific
+metadata from the existing stages and writes versioned bases and SHA-256
+files to `dist/`. Override `BROWSER_APPDIR` and `BROWSER_FLATPAK_STAGE`
+to use other no-AOT stages. Rebuild both bases when the runtime changes.
+
+`make browser-bases-check` verifies their checksums, assembles both formats
+with the CLI and the compiled WASM module and compares the resulting bytes.
+It also checks the AppImage launcher and validates the Flatpak. Set
+`TEST_FLATPAK_INSTALL=yes` to require installation into a temporary user
+directory. Set `BROWSER_CLI=dist/rust-cli/bin/shiraz` to verify a prepared
+standalone release. For Apple Silicon the corresponding host test is
+`make macos-browser-base-check` on a prepared Mac.
+
+## Package and test the site
+
+On an ARM64 Linux build host run `make browser-runtime` after staging the
+fixture AppDir. The command checks the Rust launcher, adds the boot and
+framework caches, and writes a Zstandard-compressed EROFS disk and checksum
+under `dist/`. Install `erofs-utils` 1.8 or later. To test an existing ARM64
+stage on a different architecture, set `BROWSER_APPDIR` to its path and
+`BROWSER_AOT=0` to omit ahead-of-time compilation.
+
+Collect the version-matched AppImage bases for both Linux architectures and
+their adjacent `.sha256` files under `dist/`. Include the Flatpak bases, macOS
+base and ARM64 disk with checksums when available. Run these commands on the
+packaging host with the current Rust toolchain and Node 24.
 
 ```sh
-# AppImage:
-chmod +x APK-Shiraz-VERSION-x86_64.AppImage
-./APK-Shiraz-VERSION-x86_64.AppImage --version
-
-# Flatpak:
-flatpak install --user ./io.github.spectre_oss.shiraz.PACKAGE-Shiraz-VERSION-x86_64.flatpak
-flatpak run io.github.spectre_oss.shiraz.PACKAGE --version
+npm ci --prefix landing
+make landing-build
+make browser-site
 ```
 
-The WASM APIs are:
-- `shirazBuildFromApk(baseBytes, apkBytes, version, {allowDigitalis?: boolean})` → `{bytes: Uint8Array, sha256: string, package: string, architecture: string, digitalis?: boolean}` or `{error: string}`.
-- `shirazBuildFlatpakFromApk(baseBytes, apkBytes, version, {allowNetwork?: boolean, allowDigitalis?: boolean})` → `{bytes: Uint8Array, sha256: string, package: string, appId: string, architecture: string, filename: string, digitalis?: boolean}` or `{error: string}`.
-- `shirazBuildMacAppFromApk(baseZipBytes, apkBytes, version, {allowNetwork?: boolean, sandbox?: boolean})` → `{bytes: Uint8Array, sha256: string, package: string, architecture: "arm64", filename: string, native: boolean}` or `{error: string}`. Keeps the signed `Shiraz.app/` inside `baseZipBytes` byte-for-byte untouched and places `original.apk`, `launch.properties`, `application.properties`, and `manifest.json` beside it under `AppData/`.
-The older `shirazAssemble` API remains available for producing an AppDir archive.
+The result includes `build/pages-site/` and the offline ZIP in `dist/`.
+Only the website contains the runtime downloads. The browser runner checks
+the Rust launcher before staging an APK on a newly mounted disk or restored
+snapshot. For the full Chromium check with a staged ARM64 disk, install
+Playwright Chromium following [the workspace guide](RUST.md#verification)
+and run the following with the Android fixture tools installed.
+
+```sh
+make browser-fixture
+make browser-site-check
+```
 
 ## Limits
 
-The builder accepts APKs with `minSdk <= 27` and a launcher activity. Native
-libraries must match the base: `x86_64` for x86_64 Linux or `arm64-v8a` for
-ARM64 Linux. APKs without native libraries can use either base. ARM32 is not
-supported. Selecting ARM64 does not guarantee compatibility with a particular
-Linux phone; device graphics, input and app behavior still require testing.
-Shiraz's Android compatibility remains incremental. The browser cannot execute
-the resulting Linux AppImage; run it on Linux to test actual app behavior.
-The current browser code buffers the base, APK, and output in memory. Large APKs
-may exceed a browser's memory limit. The browser manifest parser mirrors Shiraz's
-Python manifest inspector, Android attribute-ID map, and `resources.arsc`
-component-flag normalization (including `foregroundServiceType`, network policy,
-permissions, aliases, and resolved labels/icons); unsupported inputs should fail
-explicitly or be tested with the Linux packager.
-
-Generated templates, WASM binaries, `wasm_exec.js`, and AppImages are local
-build artifacts and should not be committed.
-
-## GitHub Actions release and Pages
-
-The build tools are pinned by `flake.nix`. On a Linux host with Nix, run
-`nix develop -c make deps` and `nix develop -c make build` to use the same
-tool versions as CI. The Ubuntu runner provides system development libraries
-for the native AppImage build; the flake supplies Go, Java, Python, Node,
-Meson, Ninja, and the other build tools.
-
-Every push to `main` runs the `Shiraz prerelease and Pages` workflow. It reads
-the pushed Conventional Commit, increments `VERSION`, and pushes a version
-commit as `github-actions[bot]`. A breaking change bumps major, `feat` bumps
-minor, and every other accepted type bumps patch. If the source commit already
-contains the expected version, the workflow uses it without a second bump.
-The workflow builds the runtime from source using a generated fixture APK on
-native x86_64 and ARM64 runners without QEMU. It publishes both base AppImages
-and the browser builder ZIP in a versioned
-GitHub prerelease, uploads them as run artifacts, and deploys the matching
-browser site to GitHub Pages. The site bundle also contains the versioned base
-AppImage so browser fetching stays on the same origin. The builder ZIP does not
-contain a base; select one locally when serving that ZIP outside Pages. No APK
-is included in a release. Publication waits for both architecture builds and
-fixture checks to pass. The Debian web package remains amd64-only.
-
-Build the runtime, payload launcher and base on the same architecture. The base
-packager verifies the launcher architecture; renaming an x86_64 artifact does
-not produce an ARM64 build. The assembler derives its target from the base ELF
-header and rejects native libraries with a different architecture.
+Use one APK with an enabled launcher. Managed APKs and matching 64-bit native
+libraries can be packaged. For a split install or an ARM64 app on x86_64,
+use the [native CLI](../README.md) with the appropriate splits or a
+prepared Digitalis runtime. A package archive alone does not establish
+Android API coverage, signature trust, graphics support or working input.
+The assembler bounds APKs to 512 MiB and bases to 768 MiB. Browser memory
+can run out sooner because assembly needs the inputs and output together.

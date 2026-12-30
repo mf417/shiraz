@@ -1,6 +1,9 @@
-# Shiraz Opaque-Box End-to-End & Differential Parity Suite
+# Historical scenario tests
 
-This directory implements the requirement-driven 4-tier E2E test suite for the incremental Rust rewrite of Shiraz (`rust/`), derived from `docs/spec/01-09` and the Python reference implementation under `src/shiraz/` and `tests/`.
+These four tiers exercise the Rust workspace against scenarios and fixtures
+from the pre-migration host. [The reference runner](../reference.py) stages
+a pinned copy outside the checkout. The current [product checks](../../../docs/RUST.md#verification)
+are independent of Git history.
 
 ## Layout
 
@@ -17,20 +20,19 @@ This directory implements the requirement-driven 4-tier E2E test suite for the i
 
 ## Usage
 
-```bash
-# Dry-run: test discovery, hygiene checks, threshold counts, and fixture smoke checks
-/usr/bin/python3 rust/tests/e2e/runner.py --dry-run
+Use Python 3.12 with a full Git checkout and the Linux dependencies listed in
+[the Rust workflow](../../../.github/workflows/rust.yml).
 
-# Run Tier 1 against Python reference
-/usr/bin/python3 rust/tests/e2e/runner.py --tier 1 --mode python -v
+```sh
+# Build the native CLI set and run all tiers
+make rust-reference-e2e RUST_PROFILE=debug
 
-# Run Tier 2 against Python reference
-/usr/bin/python3 rust/tests/e2e/runner.py --tier 2 --mode python -v
-
-# Run all discovered tiers against Rust binaries or differential parity
-/usr/bin/python3 rust/tests/e2e/runner.py --tier all --mode rust -v
-/usr/bin/python3 rust/tests/e2e/runner.py --tier all --mode parity -v
+# Run a single tier against those debug binaries
+SHIRAZ_RUST_PROFILE=debug python3 rust/tests/reference.py e2e --tier 1 --verbose
 ```
+
+Run `make rust-parity` for direct differential checks. The harness writes
+temporary fixtures under the system temporary directory.
 
 ## Repository Hygiene (`scripts/commit_guard.py` & `ruff.toml`)
 

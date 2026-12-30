@@ -432,6 +432,14 @@ impl DeltaPartBuilder {
 
     /// Finalize the delta part as either uncompressed (`comp_byte = 0`) or XZ/CRC64 (`comp_byte = b'x'`).
     pub fn finish(self, compress: bool) -> Result<DeltaPart> {
+        self.finish_with(compress, |data| Ok(xz_encode_crc64(data)))
+    }
+
+    fn finish_with(
+        self,
+        compress: bool,
+        encode: impl FnOnce(&[u8]) -> Result<Vec<u8>>,
+    ) -> Result<DeltaPart> {
         let mut mode_items = Vec::with_capacity(self.modes.len());
         for (uid, gid, mode) in self.modes {
             mode_items.push(gv_tuple(
@@ -454,7 +462,7 @@ impl DeltaPartBuilder {
         .data;
 
         let (comp_byte, body) = if compress {
-            (b'x', xz_encode_crc64(&part_payload))
+            (b'x', encode(&part_payload)?)
         } else {
             (0u8, part_payload)
         };
@@ -560,7 +568,7 @@ pub fn add_default_dirmeta(part: &mut DeltaPartBuilder) -> Result<[u8; 32]> {
     Ok(part.add_meta(OSTREE_OBJECT_DIR_META, &bytes))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 mod fs_helpers {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -572,6 +580,22 @@ mod fs_helpers {
         FlatpakBaseIndex, FlatpakDirRef, FlatpakFilesRootIndex, FlatpakPart0Index, encode_shirazfp,
     };
     use crate::{OSTREE_OBJECT_DIR_TREE, base64_encode, hex_encode};
+
+    // Runtime trees are built once on the release host. Compress their
+    // large ELF files there so browsers only copy the precompressed part.
+    fn compress_runtime(data: &[u8]) -> Result<Vec<u8>> {
+        use lzma_rust2::{XzOptions, XzWriter};
+        use std::io::Write;
+
+        let mut writer = XzWriter::new(Vec::new(), XzOptions::with_preset(3))
+            .map_err(|e| OstreeError::Compression(e.to_string()))?;
+        writer
+            .write_all(data)
+            .map_err(|e| OstreeError::Compression(e.to_string()))?;
+        writer
+            .finish()
+            .map_err(|e| OstreeError::Compression(e.to_string()))
+    }
 
     fn sorted_entries(dir: &Path) -> Result<Vec<PathBuf>> {
         let mut paths = Vec::new();
@@ -678,7 +702,7 @@ mod fs_helpers {
         let dirmeta = add_default_dirmeta(&mut part)?;
         let (root_tree, root_meta, installed) =
             ingest_directory(stage_dir, &mut part, dirmeta, None, stage_dir)?;
-        let part_info = part.finish(compress)?;
+        let part_info = part.finish_with(compress, compress_runtime)?;
         let ts = match timestamp {
             Some(t) => t,
             None => SystemTime::now()
@@ -820,11 +844,12 @@ mod fs_helpers {
             }
         }
 
-        let part_info = part.finish(compress)?;
+        let part_info = part.finish_with(compress, compress_runtime)?;
         let installed_size =
             bin_size + usr_bin_size + usr_lib_size + usr_art_size + shiraz_size + other_share_size;
 
         let index = FlatpakBaseIndex {
+            launcher: "shiraz-appimage-run".to_owned(),
             version: version.to_string(),
             architecture: architecture.to_string(),
             digitalis: false,
@@ -864,5 +889,5 @@ mod fs_helpers {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(unix)]
 pub use fs_helpers::{build_flatpak_base_from_files_dir, build_flatpak_bundle_from_tree};

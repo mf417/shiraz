@@ -60,9 +60,8 @@ impl DebConfig {
             maintainer: "SpectreOSS <https://github.com/spectre-oss/shiraz>".to_owned(),
             section: "misc".to_owned(),
             priority: "optional".to_owned(),
-            depends: "adduser, libc6, systemd".to_owned(),
-            description: "Experimental Shiraz Android APK web portal\n Bundled Shiraz runtime."
-                .to_owned(),
+            depends: String::new(),
+            description: "Shiraz executable".to_owned(),
             binary_name: binary_name.into(),
             binary_bytes,
             extra_files: Vec::new(),
@@ -74,22 +73,11 @@ impl DebConfig {
     }
 }
 
-/// Default `DEBIAN/postinst` maintainer script matching `packaging/build_deb.py`.
+/// Service metadata is used only for the paired Shiraz CLI and web package.
 pub fn default_postinst() -> &'static str {
-    "#!/bin/sh\n\
-     set -e\n\
-     if ! getent passwd shiraz >/dev/null; then\n\
-     \x20 adduser --system --group --home /opt/shiraz --no-create-home shiraz\n\
-     fi\n\
-     chown shiraz:shiraz /opt/shiraz /opt/shiraz/build\n\
-     install -d -o shiraz -g shiraz -m 0700 /opt/shiraz/data /opt/shiraz/data/state /opt/shiraz/build/runs\n\
-     if [ -d /run/systemd/system ]; then\n\
-     \x20 systemctl daemon-reload\n\
-     \x20 systemctl enable --now shiraz-web.service\n\
-     fi\n"
+    include_str!("../../../../../packaging/web/postinst")
 }
 
-/// Default `DEBIAN/prerm` maintainer script matching `packaging/build_deb.py`.
 pub fn default_prerm() -> &'static str {
     "#!/bin/sh\n\
      set -e\n\
@@ -98,32 +86,32 @@ pub fn default_prerm() -> &'static str {
      fi\n"
 }
 
-/// Default `DEBIAN/postrm` maintainer script matching `packaging/build_deb.py`.
 pub fn default_postrm() -> &'static str {
     "#!/bin/sh\n\
      set -e\n\
      if [ -d /run/systemd/system ]; then systemctl daemon-reload; fi\n"
 }
 
-/// Default `lib/systemd/system/shiraz-web.service` unit template matching `packaging/build_deb.py`.
 pub fn render_shiraz_web_service() -> &'static str {
-    "[Unit]\n\
-     Description=Shiraz APK web portal\n\
-     After=network.target\n\
-     \n\
-     [Service]\n\
-     Type=simple\n\
-     User=shiraz\n\
-     Group=shiraz\n\
-     WorkingDirectory=/opt/shiraz\n\
-     Environment=XDG_STATE_HOME=/opt/shiraz/data/state\n\
-     ExecStart=/usr/bin/shiraz-web -listen 127.0.0.1:8080\n\
-     Restart=on-failure\n\
-     RestartSec=3\n\
-     NoNewPrivileges=true\n\
-     \n\
-     [Install]\n\
-     WantedBy=multi-user.target\n"
+    include_str!("../../../../../packaging/web/shiraz-web.service")
+}
+
+/// Install sibling executables, both owned by root. The service writes only
+/// to the state and cache directories provisioned by systemd.
+pub fn web_package(version: &str, architecture: &str, web: Vec<u8>, cli: Vec<u8>) -> DebConfig {
+    let mut cfg = DebConfig::new("shiraz-web", version, architecture, "shiraz-web", web);
+    cfg.depends = "adduser, ffmpeg, systemd".into();
+    cfg.description = "Shiraz Android application web portal with standalone CLI".into();
+    cfg.postinst = Some(default_postinst().into());
+    cfg.prerm = Some(default_prerm().into());
+    cfg.postrm = Some(default_postrm().into());
+    cfg.systemd_unit = Some(render_shiraz_web_service().into());
+    cfg.extra_files.push(DebFile {
+        path: "usr/bin/shiraz-cli".into(),
+        mode: 0o755,
+        content: cli,
+    });
+    cfg
 }
 
 /// Validate Debian package metadata fields and render `DEBIAN/control`.
@@ -149,6 +137,20 @@ pub fn render_control(cfg: &DebConfig) -> Result<String> {
             "invalid Debian architecture: {}",
             cfg.architecture
         )));
+    }
+    if [&cfg.maintainer, &cfg.section, &cfg.priority, &cfg.depends]
+        .iter()
+        .any(|value| value.contains(['\n', '\r', '\0']))
+        || cfg.description.contains(['\r', '\0'])
+        || cfg
+            .description
+            .split('\n')
+            .skip(1)
+            .any(|line| !line.starts_with(' '))
+    {
+        return Err(PkgError::InvalidInput(
+            "invalid Debian control field".into(),
+        ));
     }
     let mut out = format!(
         "Package: {}\n\
@@ -263,42 +265,46 @@ fn build_tar_gz(entries: &[(&str, u32, &[u8])]) -> Result<Vec<u8>> {
 /// Build a complete Debian `.deb` archive in memory (`wasm32`-safe).
 pub fn build_deb_bytes(cfg: &DebConfig) -> Result<Vec<u8>> {
     let control = render_control(cfg)?;
-    let postinst = cfg.postinst.as_deref().unwrap_or(default_postinst());
-    let prerm = cfg.prerm.as_deref().unwrap_or(default_prerm());
-    let postrm = cfg.postrm.as_deref().unwrap_or(default_postrm());
+    let mut entries = vec![("./control", 0o644, control.as_bytes())];
+    for (name, script) in [
+        ("./postinst", &cfg.postinst),
+        ("./prerm", &cfg.prerm),
+        ("./postrm", &cfg.postrm),
+    ] {
+        if let Some(script) = script {
+            entries.push((name, 0o755, script.as_bytes()));
+        }
+    }
+    let control_tar_gz = build_tar_gz(&entries)?;
 
-    let control_tar_gz = build_tar_gz(&[
-        ("./control", 0o644, control.as_bytes()),
-        ("./postinst", 0o755, postinst.as_bytes()),
-        ("./prerm", 0o755, prerm.as_bytes()),
-        ("./postrm", 0o755, postrm.as_bytes()),
-    ])?;
-
-    let bin_name = cfg.binary_name.trim_start_matches('/');
-    if bin_name.is_empty() || bin_name.contains('/') {
+    let bin_name = cfg.binary_name.as_str();
+    if matches!(bin_name, "" | "." | "..")
+        || !bin_name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+    {
         return Err(PkgError::InvalidInput(format!(
             "invalid binary basename: {}",
             cfg.binary_name
         )));
     }
     let bin_tar_path = format!("./usr/bin/{bin_name}");
-    let mut data_owned: Vec<(String, u32, Vec<u8>)> =
-        vec![(bin_tar_path, 0o755, cfg.binary_bytes.clone())];
+    let mut data_owned: Vec<(String, u32, &[u8])> = vec![(bin_tar_path, 0o755, &cfg.binary_bytes)];
 
     if let Some(unit) = &cfg.systemd_unit {
         data_owned.push((
             "./lib/systemd/system/shiraz-web.service".to_owned(),
             0o644,
-            unit.as_bytes().to_vec(),
+            unit.as_bytes(),
         ));
     }
     for file in &cfg.extra_files {
         let clean = clean_relative_path(&file.path)?;
-        data_owned.push((format!("./{clean}"), file.mode, file.content.clone()));
+        data_owned.push((format!("./{clean}"), file.mode, &file.content));
     }
     let data_refs: Vec<(&str, u32, &[u8])> = data_owned
         .iter()
-        .map(|(p, m, b)| (p.as_str(), *m, b.as_slice()))
+        .map(|(p, m, b)| (p.as_str(), *m, *b))
         .collect();
     let data_tar_gz = build_tar_gz(&data_refs)?;
 
@@ -326,13 +332,5 @@ pub fn build_deb_bytes(cfg: &DebConfig) -> Result<Vec<u8>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn build_deb_file(cfg: &DebConfig, output_path: &Path) -> Result<()> {
     let bytes = build_deb_bytes(cfg)?;
-    if let Some(parent) = output_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = output_path.with_extension("deb.tmp");
-    std::fs::write(&tmp, &bytes)?;
-    std::fs::rename(&tmp, output_path)?;
-    Ok(())
+    crate::files::write_package(output_path, &bytes, false)
 }

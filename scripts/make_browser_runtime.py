@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 
+from shiraz_build.elf import elf, require_architecture, require_rust_launcher
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # Desktop-only runtime payloads not used by the browser software/headless unkernel runner.
@@ -70,15 +72,18 @@ def write_browser_features(dest: Path) -> None:
     """Scan once on the build host instead of grepping ELF files in every emulated boot."""
     root = dest.resolve()
 
-    def binary(name: str) -> bytes:
+    def binary(name: str) -> Path:
         path = (root / name).resolve()
         if not path.is_relative_to(root):
             raise RuntimeError(f'Browser runtime binary outside staged image: {name}')
-        return path.read_bytes() if path.is_file() else b''
+        return path
 
-    launcher = binary('usr/bin/shiraz-app')
+    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
+    launcher = require_rust_launcher(binary('usr/bin/shiraz-app'), 'aarch64', version)
+    jni = binary('usr/lib/libshiraz-jni.so')
     features = {
-        'FB': b'SHIRAZ_PRESENT_FB' in binary('usr/lib/libshiraz-jni.so'),
+        'RUST': True,
+        'FB': jni.is_file() and b'SHIRAZ_PRESENT_FB' in jni.read_bytes(),
         'AOT_MODE': b'SHIRAZ_ART_INIT_HEAP_MB' in launcher,
         'CONSOLE': b'SHIRAZ_BROWSER_RUNTIME' in launcher,
     }
@@ -143,9 +148,8 @@ def compile_base_aot(
 ) -> dict:
     """Compile relocatable boot.art and shiraz-framework.odex inside the staged runtime."""
     sys.path.insert(0, str(ROOT / 'scripts'))
-    sys.path.insert(0, str(ROOT / 'src'))
     from package_aot import compile_runtime_base
-    from shiraz.runtime import HOST, JARS
+    from shiraz_build.layout import HOST, JARS
 
     resolved_host = host or HOST
     resolved_prefix = prefix or (ROOT / '.local')
@@ -153,9 +157,6 @@ def compile_base_aot(
 
 
 def verify_aarch64_elfs(root: Path) -> None:
-    sys.path.insert(0, str(ROOT / 'scripts'))
-    from build_appimage import elf, require_architecture
-
     for entry in root.rglob('*'):
         if entry.is_file() and not entry.is_symlink() and elf(entry):
             require_architecture(entry, 'aarch64')

@@ -25,7 +25,6 @@ export default defineConfig(() => {
       __SHIRAZ_CLIENT_ASSETS__: JSON.stringify({
         serviceWorker: asset('sw.js'),
         inspector: asset('shiraz-assemble.wasm'),
-        go: asset('wasm_exec.js'),
         kernel: asset('unkernel/unkernel.wasm'),
         virgl: asset('unkernel/virgl.mjs'),
         virglWasm: asset('unkernel/virgl.wasm')

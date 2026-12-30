@@ -334,8 +334,7 @@ def generate_parcelables(args, extract, source, generated):
 
 def maps_apk(generated, work):
     """Build a throwaway APK without compiling against any Shiraz Java classes."""
-    sys.path.insert(0, str(ROOT / "src"))
-    from shiraz.host_layout import host_out_dir
+    from shiraz_build.layout import host_out_dir
 
     sdk = ROOT / ".deps/android-sdk"
     activity = ROOT / "tests/play-maps-apk"

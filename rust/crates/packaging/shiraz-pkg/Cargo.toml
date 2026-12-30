@@ -7,10 +7,6 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[features]
-default = ["host"]
-host = ["dep:shiraz-platform", "dep:shiraz-desktop"]
-
 [dependencies]
 shiraz-types.workspace = true
 shiraz-apk.workspace = true
@@ -22,8 +18,6 @@ thiserror.workspace = true
 zip.workspace = true
 flate2.workspace = true
 tar.workspace = true
-shiraz-platform = { workspace = true, optional = true }
-shiraz-desktop = { workspace = true, optional = true }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tempfile.workspace = true

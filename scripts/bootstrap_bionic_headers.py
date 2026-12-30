@@ -21,7 +21,6 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-sys.path.insert(0, str(ROOT / 'src'))
 from build_apk_fixture import fetch  # noqa: E402
 from bootstrap_framework_resources import source_files, source_content_sha256  # noqa: E402
 

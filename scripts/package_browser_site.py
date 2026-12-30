@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Package the built browser assembler (AppImage & Flatpak bases) for Pages and GitHub Releases."""
 
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -11,31 +10,56 @@ import sys
 from zipfile import ZIP_DEFLATED, ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from build_appimage import sha256  # noqa: E402
+from shiraz_build.elf import require_architecture  # noqa: E402
 from make_macos_browser_base import MacBrowserBaseError, verify_macos_browser_base  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_PAGES_SITE_BYTES = 850 * 1024 * 1024  # Leave safety margin under GitHub Pages' 1 GB limit.
 
 
-def verify_flatpak_base(path: Path, expected_arch: str) -> None:
-    raw_head = path.read_bytes()
-    if len(raw_head) < 16 or raw_head[:8] != b'SHIRAZFP':
-        raise RuntimeError(f'Invalid Flatpak base header: {path.name}')
-    version, index_len = struct.unpack_from('<II', raw_head, 8)
-    if version != 1 or index_len == 0 or 16 + index_len > len(raw_head):
-        raise RuntimeError(f'Corrupt Flatpak base index: {path.name}')
-    index = json.loads(raw_head[16 : 16 + index_len].decode('utf-8'))
-    if index.get('architecture') != expected_arch:
-        raise RuntimeError(f'Flatpak base architecture mismatch: {path.name}')
+def verify_appimage_base(path, architecture, version):
+    """Match the Rust payload assembler's base trailer before publishing a URL."""
+    require_architecture(path, architecture)
+    marker = f'\x00SHIRAZ-RUST-BASE-1 {architecture} {version}\n'.encode('ascii')
+    with path.open('rb') as base:
+        if path.stat().st_size >= len(marker):
+            base.seek(-len(marker), 2)
+            if base.read() == marker:
+                return
+    raise RuntimeError(f'Missing matching Rust AppImage launcher marker in {path.name}')
+
+
+class UnmarkedFlatpakBase(RuntimeError):
+    """A published base that predates Rust launcher identification."""
+
+
+def verify_flatpak_base(path: Path, expected_arch: str, expected_version: str) -> None:
+    with path.open('rb') as base:
+        head = base.read(16)
+        if len(head) != 16 or head[:8] != b'SHIRAZFP':
+            raise RuntimeError(f'Invalid Flatpak base header in {path.name}')
+        version, length = struct.unpack_from('<II', head, 8)
+        if version != 1 or not 0 < length <= 16 * 1024 * 1024 or 16 + length >= path.stat().st_size:
+            raise RuntimeError(f'Corrupt Flatpak base index in {path.name}')
+        index = json.loads(base.read(length))
+    if not isinstance(index, dict) or index.get('architecture') != expected_arch:
+        raise RuntimeError(f'Flatpak architecture mismatch in {path.name}')
+    if index.get('version') != expected_version:
+        raise RuntimeError(f'Rust Flatpak launcher version mismatch in {path.name}')
+    if 'launcher' not in index:
+        raise UnmarkedFlatpakBase(f'Missing Rust Flatpak launcher marker in {path.name}')
+    if index['launcher'] != 'shiraz-appimage-run':
+        raise RuntimeError(f'Unsupported Flatpak launcher in {path.name}')
 
 
 def main():
     version = (ROOT / 'VERSION').read_text().strip()
-    web = ROOT / 'go-wasm'
+    web = ROOT / 'landing/offline'
     sources = {
-        'index.html': web / 'demo.html',
-        'shiraz-assemble.wasm': web / 'shiraz-assemble.wasm',
-        'wasm_exec.js': web / 'wasm_exec.js',
+        'index.html': web / 'index.html',
+        'shiraz-assemble.wasm': ROOT / 'build/builder/shiraz-assemble.wasm',
+        'shiraz-builder.mjs': ROOT / 'landing/src/lib/shiraz-builder.mjs',
         'fonts/Manrope-wght.ttf': web / 'fonts/Manrope-wght.ttf',
         'fonts/OFL.txt': web / 'fonts/OFL.txt',
         'fonts/README.md': web / 'fonts/README.md',
@@ -56,15 +80,14 @@ def main():
     (site / '.nojekyll').touch()
     (site / 'base').mkdir()
     bases = {}
-    from build_appimage import require_architecture
 
     for architecture in ('x86_64', 'aarch64'):
         name = f'Shiraz-Browser-Base-{version}-{architecture}.AppImage'
         base = ROOT / 'dist' / name
         digest, named = base.with_suffix('.AppImage.sha256').read_text().strip().split(None, 1)
-        if named != name or hashlib.sha256(base.read_bytes()).hexdigest() != digest:
+        if named != name or sha256(base) != digest:
             raise RuntimeError('browser base checksum mismatch: ' + architecture)
-        require_architecture(base, architecture)
+        verify_appimage_base(base, architecture, version)
         location = 'base/' + name
         shutil.copy2(base, site / location)
         appimage_entry = dict(base_file=location, base_sha256=digest, base_size=base.stat().st_size)
@@ -76,9 +99,9 @@ def main():
             fp_digest, fp_named = (
                 fp_base.with_suffix('.flatpak-base.sha256').read_text().strip().split(None, 1)
             )
-            if fp_named != fp_name or hashlib.sha256(fp_base.read_bytes()).hexdigest() != fp_digest:
+            if fp_named != fp_name or sha256(fp_base) != fp_digest:
                 raise RuntimeError('Flatpak base checksum mismatch: ' + architecture)
-            verify_flatpak_base(fp_base, architecture)
+            verify_flatpak_base(fp_base, architecture, version)
             fp_location = 'base/' + fp_name
             shutil.copy2(fp_base, site / fp_location)
             formats['flatpak'] = dict(
@@ -91,10 +114,7 @@ def main():
             if mac_base.is_file():
                 mac_sha_path = Path(f'{mac_base}.sha256')
                 mac_digest, mac_named = mac_sha_path.read_text().strip().split(None, 1)
-                if (
-                    mac_named != mac_name
-                    or hashlib.sha256(mac_base.read_bytes()).hexdigest() != mac_digest
-                ):
+                if mac_named != mac_name or sha256(mac_base) != mac_digest:
                     raise MacBrowserBaseError('macOS base checksum mismatch: ' + mac_name)
                 verify_macos_browser_base(mac_base)
                 mac_location = 'base/' + mac_name
@@ -116,7 +136,7 @@ def main():
         if rt_path.is_file():
             rt_sha_file = Path(str(rt_path) + '.sha256')
             rt_digest, rt_named = rt_sha_file.read_text().strip().split(None, 1)
-            if rt_named != rt_name or hashlib.sha256(rt_path.read_bytes()).hexdigest() != rt_digest:
+            if rt_named != rt_name or sha256(rt_path) != rt_digest:
                 raise RuntimeError('browser runtime checksum mismatch: ' + rt_name)
             if fmt == 'erofs':
                 verify_unkernel_erofs(rt_path)

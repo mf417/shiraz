@@ -1,12 +1,13 @@
 # Shiraz web frontend
 
-The Svelte 5 / SvelteKit 3 site lives here. Its integrated Builder uses the
-existing Go WebAssembly assembler; APK bytes stay in the browser. The Go server
-in `go-server/` remains the separate app-streaming service described in `docs/WEB.md`.
+This Svelte 5 / SvelteKit 3 site loads the [Rust builder](../docs/BUILDER.md) in a
+Web Worker. APK bytes stay in the tab. [Shiraz Web](../docs/WEB.md) is a
+separate Rust service that runs apps on the host.
 
-From the repository root (Node 24+, npm, and Go required):
+Use Node 24, npm, Python 3 for fixtures and a Rust toolchain from the repository root.
 
 ```sh
+rustup target add wasm32-unknown-unknown
 npm ci --prefix landing
 make landing-dev
 make landing-check
@@ -14,7 +15,7 @@ make landing-build
 ```
 
 `landing/build/` is the prerendered static site. `make landing-build`
-builds for GitHub project Pages. Go assets are generated from `go-wasm/` and ignored,
+builds for GitHub project Pages. `make builder` generates `build/builder/shiraz-assemble.wasm` and the asset step copies it into `landing/static/`. The module is ignored,
 as are node_modules and all build output. CI can use verified upstream-job assets
 with `SHIRAZ_PREBUILT_WASM=1`. No APKs or runtime bases belong in source control.
 

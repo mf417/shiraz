@@ -8,9 +8,9 @@
 //! Linux desktop and phone without touching host `/system`.
 //!
 //! Variadic `open` and `open64` C entry points live in `src/variadic_open.c`
-//! (`shiraz_c_open` / `shiraz_c_open64`) so optional `mode_t` arguments are
+//! (`shiraz_fonts_c_open` / `shiraz_fonts_c_open64`) so optional `mode_t` arguments are
 //! extracted via `va_arg` only when `O_CREAT` or `O_TMPFILE` is set, then
-//! forwarded to `shiraz_rust_open` / `shiraz_rust_open64`. Zero-overhead naked
+//! forwarded to `shiraz_fonts_rust_open` / `shiraz_fonts_rust_open64`. Zero-overhead naked
 //! tail-call trampolines export the `open` and `open64` symbols through rustc's
 //! `cdylib` version script on both `lld` and GNU `ld`.
 
@@ -585,12 +585,12 @@ pub unsafe extern "C" fn opendir(path: *const c_char) -> *mut libc::DIR {
 }
 
 unsafe extern "C" {
-    fn shiraz_c_open(path: *const c_char, flags: c_int, ...) -> c_int;
+    fn shiraz_fonts_c_open(path: *const c_char, flags: c_int, ...) -> c_int;
     #[cfg(target_os = "linux")]
-    fn shiraz_c_open64(path: *const c_char, flags: c_int, ...) -> c_int;
+    fn shiraz_fonts_c_open64(path: *const c_char, flags: c_int, ...) -> c_int;
 }
 
-/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open`.
+/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_fonts_c_open`.
 // Stable Rust cannot define `extern "C" fn(..., ...)`, so this naked 1-instruction
 // tail-call preserves the full variadic C ABI while keeping `open` in rustc's
 // cdylib version script across both `lld` and GNU `ld`.
@@ -599,37 +599,37 @@ unsafe extern "C" {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn open() {
-    std::arch::naked_asm!("jmp {}", sym shiraz_c_open);
+    std::arch::naked_asm!("jmp {}", sym shiraz_fonts_c_open);
 }
 
-/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open`.
+/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_fonts_c_open`.
 #[cfg(target_arch = "aarch64")]
 #[allow(invalid_runtime_symbol_definitions)]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn open() {
-    std::arch::naked_asm!("b {}", sym shiraz_c_open);
+    std::arch::naked_asm!("b {}", sym shiraz_fonts_c_open);
 }
 
-/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open64`.
+/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_fonts_c_open64`.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn open64() {
-    std::arch::naked_asm!("jmp {}", sym shiraz_c_open64);
+    std::arch::naked_asm!("jmp {}", sym shiraz_fonts_c_open64);
 }
 
-/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_c_open64`.
+/// Dynamic symbol export trampoline forwarding transparently to variadic `shiraz_fonts_c_open64`.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn open64() {
-    std::arch::naked_asm!("b {}", sym shiraz_c_open64);
+    std::arch::naked_asm!("b {}", sym shiraz_fonts_c_open64);
 }
 
-/// Target invoked by the variadic C wrapper `shiraz_c_open()` in `src/variadic_open.c`.
+/// Target invoked by the variadic C wrapper `shiraz_fonts_c_open()` in `src/variadic_open.c`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn shiraz_rust_open(
+pub unsafe extern "C" fn shiraz_fonts_rust_open(
     path: *const c_char,
     flags: c_int,
     mode: libc::mode_t,
@@ -637,10 +637,10 @@ pub unsafe extern "C" fn shiraz_rust_open(
     unsafe { open_impl(&NEXT_OPEN, b"open\0", path, flags, mode) }
 }
 
-/// Target invoked by the variadic C wrapper `shiraz_c_open64()` in `src/variadic_open.c`.
+/// Target invoked by the variadic C wrapper `shiraz_fonts_c_open64()` in `src/variadic_open.c`.
 #[cfg(target_os = "linux")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn shiraz_rust_open64(
+pub unsafe extern "C" fn shiraz_fonts_rust_open64(
     path: *const c_char,
     flags: c_int,
     mode: libc::mode_t,
@@ -945,12 +945,12 @@ mod tests {
             assert_eq!(get_errno(), libc::EROFS);
 
             set_errno(0);
-            let fd = shiraz_rust_open(path.as_ptr(), libc::O_WRONLY, 0);
+            let fd = shiraz_fonts_rust_open(path.as_ptr(), libc::O_WRONLY, 0);
             assert_eq!(fd, -1);
             assert_eq!(get_errno(), libc::EROFS);
 
             set_errno(0);
-            let fd = shiraz_rust_open(path.as_ptr(), libc::O_RDONLY | libc::O_CREAT, 0o644);
+            let fd = shiraz_fonts_rust_open(path.as_ptr(), libc::O_RDONLY | libc::O_CREAT, 0o644);
             assert_eq!(fd, -1);
             assert_eq!(get_errno(), libc::EROFS);
 
@@ -1014,7 +1014,7 @@ mod tests {
 
         unsafe {
             // Mapped font opens cleanly through both fopen and variadic open.
-            let fd = shiraz_rust_open(
+            let fd = shiraz_fonts_rust_open(
                 c"/system/fonts/Roboto-Regular.ttf".as_ptr(),
                 libc::O_RDONLY,
                 0,
@@ -1035,7 +1035,8 @@ mod tests {
 
             // Arbitrary non-font file inside font dir is rejected with ENOENT.
             set_errno(0);
-            let bad_fd = shiraz_rust_open(c"/system/fonts/passwd".as_ptr(), libc::O_RDONLY, 0);
+            let bad_fd =
+                shiraz_fonts_rust_open(c"/system/fonts/passwd".as_ptr(), libc::O_RDONLY, 0);
             assert_eq!(bad_fd, -1);
             assert_eq!(get_errno(), libc::ENOENT);
 
@@ -1043,7 +1044,7 @@ mod tests {
             drop(_env);
             let _rel = EnvGuard::set_font_dir(Some("relative/fonts"));
             set_errno(0);
-            let rel_fd = shiraz_rust_open(
+            let rel_fd = shiraz_fonts_rust_open(
                 c"/system/fonts/Roboto-Regular.ttf".as_ptr(),
                 libc::O_RDONLY,
                 0,

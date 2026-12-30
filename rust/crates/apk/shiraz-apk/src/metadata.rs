@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Application and registry metadata property generation (`src/shiraz/runtime.py:451-772`, `wasm32`-safe).
+//! Application and registry metadata property generation (`wasm32`-safe).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};

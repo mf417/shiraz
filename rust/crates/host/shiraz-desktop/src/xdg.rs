@@ -34,51 +34,47 @@ pub(crate) fn standalone_exe(env: &BTreeMap<String, String>) -> Option<&str> {
     (path.is_absolute() && is_executable_file(path)).then_some(exe)
 }
 
+/// Installed shortcuts must survive eviction of a standalone runtime cache.
+/// In a source build, point them at the actual CLI beside the daemon.
+pub(crate) fn launcher_exe(env: &BTreeMap<String, String>) -> Result<String> {
+    if let Some(exe) = standalone_exe(env) {
+        return Ok(exe.to_owned());
+    }
+    let path = shiraz_platform::paths::HostTool::Cli
+        .path()
+        .map_err(|err| DesktopError::io("shiraz-cli", err))?;
+    path.into_os_string()
+        .into_string()
+        .map_err(|_| DesktopError::InvalidArgument("Launcher path is not UTF-8".into()))
+}
+
 impl ExecResolver {
-    fn resolve(
-        &self,
-        tool: &str,
-        env: &BTreeMap<String, String>,
-        check_sibling: bool,
-    ) -> Result<String> {
-        let override_val = match tool {
-            "shiraz-launch" => self.shiraz_launch.as_deref(),
-            "shiraz-ctl" => self.shiraz_ctl.as_deref(),
-            "shiraz-install-apk" => self.shiraz_install_apk.as_deref(),
-            "shiraz-daemon" => self.shiraz_daemon.as_deref(),
-            "spectre-settings" => self.spectre_settings.as_deref(),
-            _ => None,
+    fn resolve(&self, tool: &str, env: &BTreeMap<String, String>) -> Result<String> {
+        let (override_val, subcommand) = match tool {
+            "shiraz-launch" => (&self.shiraz_launch, "launch-app"),
+            "shiraz-ctl" => (&self.shiraz_ctl, "ctl"),
+            "shiraz-install-apk" => (&self.shiraz_install_apk, "install-app"),
+            "shiraz-daemon" => (&self.shiraz_daemon, "daemon"),
+            "spectre-settings" => {
+                if let Some(value) = &self.spectre_settings {
+                    return Ok(value.clone());
+                }
+                return match find_in_path(tool, env) {
+                    Some(path) => crate::desktop_exec_quote(&path.to_string_lossy()),
+                    None => Ok(tool.to_owned()),
+                };
+            }
+            _ => {
+                return Err(DesktopError::InvalidArgument(format!(
+                    "Unknown launcher {tool}"
+                )));
+            }
         };
-        if let Some(val) = override_val {
-            return Ok(val.to_owned());
+        if let Some(value) = override_val {
+            return Ok(value.clone());
         }
-        // Desktop entries must survive cache eviction. Invoke the original
-        // executable with its subcommand even when no aliases are on PATH.
-        if let Some(exe) = standalone_exe(env) {
-            let subcommand = match tool {
-                "shiraz-launch" => Some("launch-app"),
-                "shiraz-ctl" => Some("ctl"),
-                "shiraz-install-apk" => Some("install-app"),
-                "shiraz-daemon" => Some("daemon"),
-                _ => None,
-            };
-            if let Some(subcommand) = subcommand {
-                return Ok(format!("{} {subcommand}", crate::desktop_exec_quote(exe)?));
-            }
-        }
-        if let Some(found) = find_in_path(tool, env) {
-            return Ok(found.to_string_lossy().into_owned());
-        }
-        if check_sibling
-            && let Ok(exe) = std::env::current_exe()
-            && let Some(dir) = exe.parent()
-        {
-            let cand = dir.join(tool);
-            if is_executable_file(&cand) {
-                return Ok(cand.to_string_lossy().into_owned());
-            }
-        }
-        Ok(tool.to_owned())
+        let cli = crate::desktop_exec_quote(&launcher_exe(env)?)?;
+        Ok(format!("{cli} {subcommand}"))
     }
 }
 
@@ -225,9 +221,9 @@ pub fn write_desktop_entry_with_resolver(
     let desktop_path = apps_dir.join(format!("{desktop_id}.desktop"));
     reject_if_symlink(&desktop_path)?;
 
-    let launch_cmd = resolver.resolve("shiraz-launch", env, true)?;
-    let ctl_cmd = resolver.resolve("shiraz-ctl", env, true)?;
-    let settings_cmd = resolver.resolve("spectre-settings", env, false)?;
+    let launch_cmd = resolver.resolve("shiraz-launch", env)?;
+    let ctl_cmd = resolver.resolve("shiraz-ctl", env)?;
+    let settings_cmd = resolver.resolve("spectre-settings", env)?;
 
     let safe_label = escape_desktop_value(if label.is_empty() { pkg } else { label });
     let safe_ver =
@@ -307,7 +303,7 @@ pub fn ensure_mime_apk_handler_with_resolver(
     let installer_desktop = apps_dir.join(INSTALLER_DESKTOP_ID);
     reject_if_symlink(&installer_desktop)?;
 
-    let install_cmd = resolver.resolve("shiraz-install-apk", env, true)?;
+    let install_cmd = resolver.resolve("shiraz-install-apk", env)?;
     let body = [
         "[Desktop Entry]",
         "Type=Application",
@@ -426,7 +422,7 @@ pub fn sync_autostart_entry_with_resolver(
     }
 
     reject_if_symlink(&path)?;
-    let daemon_cmd = resolver.resolve("shiraz-daemon", env, true)?;
+    let daemon_cmd = resolver.resolve("shiraz-daemon", env)?;
     let body = [
         "[Desktop Entry]",
         "Type=Application",

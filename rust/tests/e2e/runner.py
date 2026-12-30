@@ -134,7 +134,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         '--mode',
         choices=adapters.VALID_MODES,
         default=None,
-        help='Execution mode (default: SHIRAZ_E2E_MODE or python)',
+        help='Execution mode (default: SHIRAZ_E2E_MODE or rust)',
     )
     parser.add_argument(
         '--dry-run',

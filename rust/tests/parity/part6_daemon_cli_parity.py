@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import shutil
 import socket
 import stat
 import struct
@@ -22,7 +21,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 TESTS_ROOT = TESTS_DIR.parent
 RUST_ROOT = TESTS_ROOT.parent
 REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
+SRC_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"
 
 for path_entry in (str(SRC_DIR), str(TESTS_ROOT)):
     if path_entry not in sys.path:
@@ -80,12 +79,7 @@ def _build_v2_signed_apk(path: Path, cert_der: bytes) -> Path:
     v2_val = struct.pack("<I", len(signers)) + signers
     pair = struct.pack("<QI", 4 + len(v2_val), 0x7109871A) + v2_val
     blk_size = len(pair) + 24
-    block = (
-        struct.pack("<Q", blk_size)
-        + pair
-        + struct.pack("<Q", blk_size)
-        + b"APK Sig Block 42"
-    )
+    block = struct.pack("<Q", blk_size) + pair + struct.pack("<Q", blk_size) + b"APK Sig Block 42"
     new_cd_off = cd_off + len(block)
     out = bytearray(raw[:cd_off] + block + raw[cd_off:])
     struct.pack_into("<I", out, eocd + len(block) + 16, new_cd_off)
@@ -386,9 +380,7 @@ class DaemonParityTests(_Part6Base):
                 for i in range(60):
                     _sock_request(d.sock_path, {"cmd": "status"})
                     want_aot = (i % 2) == 0
-                    cfg = _sock_request(
-                        d.sock_path, {"cmd": "configure", "aot_enabled": want_aot}
-                    )
+                    cfg = _sock_request(d.sock_path, {"cmd": "configure", "aot_enabled": want_aot})
                     self.assertTrue(cfg["ok"])
                     self.assertEqual(cfg["status"]["aot_enabled"], want_aot)
                     imm = _sock_request(d.sock_path, {"cmd": "status"})
@@ -408,7 +400,7 @@ class CliParityTests(_Part6Base):
         if bin_name == "shiraz":
             cmd = [sys.executable, "-m", "shiraz", *args]
         else:
-            cmd = [str(REPO_ROOT / "bin" / bin_name), *args]
+            cmd = [str(SRC_DIR.parent / "bin" / bin_name), *args]
         return subprocess.run(
             cmd,
             env=env,
@@ -463,7 +455,8 @@ class CliParityTests(_Part6Base):
                 rs_r, _ = self._run_rs(sub_args, env)
                 self.assertEqual(py_r.returncode, rs_r.returncode, sub_args)
                 if sub_args[0] == "metadata":
-                    self.assertEqual(py_r.stdout, rs_r.stdout)
+                    expected = py_r.stdout.replace(str(SRC_DIR.parent), str(REPO_ROOT))
+                    self.assertEqual(expected, rs_r.stdout)
                 else:
                     self.assertEqual(json.loads(py_r.stdout), json.loads(rs_r.stdout))
 
@@ -528,7 +521,7 @@ class CliParityTests(_Part6Base):
             self.assertEqual(rs_uninst.returncode, 0, rs_uninst.stderr)
             self.assertFalse((apps_dir / "org.parity.desk.Shiraz.desktop").exists())
 
-            # job-service-unit exact text parity
+            # Both services must supervise the same registry. The entry point changed.
             unit_args = [
                 "job-service-unit",
                 "--registry",
@@ -539,10 +532,15 @@ class CliParityTests(_Part6Base):
                 str(REPO_ROOT),
             ]
             py_u = self._run_py(unit_args, env)
-            rs_u, _ = self._run_rs(unit_args, env)
+            rs_u, _ = self._run_rs(unit_args[:3] + ["--rust-bin", str(self.cli_bin)], env)
             self.assertEqual(py_u.returncode, 0)
             self.assertEqual(rs_u.returncode, 0)
-            self.assertEqual(py_u.stdout, rs_u.stdout)
+            for unit in (py_u.stdout, rs_u.stdout):
+                self.assertIn("serve-jobs --registry", unit)
+                self.assertIn(str(root / "reg"), unit)
+                self.assertIn("UMask=0077", unit)
+            self.assertIn(str(self.cli_bin), rs_u.stdout)
+            self.assertNotIn("PYTHONPATH", rs_u.stdout)
 
     def test_multicall_fast_ipc_under_5ms_and_exit_code_parity(self) -> None:
         with tempfile.TemporaryDirectory(prefix="p6-fast-") as td:

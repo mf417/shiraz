@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@unittest.skipUnless((ROOT / 'build/shiraz-app').is_file(), 'make build/shiraz-app first')
+@unittest.skipUnless((ROOT / 'build/shiraz-appimage-run').is_file(), 'make appimage-launcher first')
 class AppImageLauncherTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='shiraz launcher ')
@@ -24,7 +24,7 @@ class AppImageLauncherTests(unittest.TestCase):
         self.bin = self.app / 'usr/bin'
         self.bin.mkdir(parents=True)
         self.exe = self.bin / 'shiraz-app'
-        shutil.copy2(ROOT / 'build/shiraz-app', self.exe)
+        shutil.copy2(ROOT / 'build/shiraz-appimage-run', self.exe)
         lib = self.app / 'usr/lib'
         lib.mkdir()
         loader = next(
@@ -443,7 +443,9 @@ int main(void) {
         self.assertEqual(content.count('X-Purism-FormFactor=Workstation;Mobile;'), 1)
         copies = list((location / 'shiraz/desktop/org.shiraz.test').glob('*/1.2.3-*'))
         self.assertEqual(len(copies), 1)
-        self.assertIn('Icon=' + str(copies[0] / 'shiraz-icon.png'), content)
+        icon = location / 'icons/hicolor/256x256/apps/org.shiraz.test.Shiraz.png'
+        self.assertIn('Icon=' + str(icon), content)
+        self.assertEqual(icon.read_bytes(), (copies[0] / 'shiraz-icon.png').read_bytes())
         self.assertEqual((copies[0] / 'shiraz-icon.png').read_bytes(), b'\x89PNG\r\n\x1a\nfixture')
         shutil.move(self.app, self.root / 'original-moved')
         result = subprocess.run(

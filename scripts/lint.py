@@ -23,7 +23,7 @@ def git(*args):
 
 def eligible(name):
     return not EXCLUDED.intersection(Path(name).parts) and Path(name).suffix in (
-        CPP | {".py", ".java", ".go", ".swift"}
+        CPP | {".py", ".java", ".swift"}
     )
 
 
@@ -59,13 +59,6 @@ def check(root, names):
         elif suffix == ".py":
             run([tool("ruff"), "check", "--no-cache", name])
             run([tool("ruff"), "format", "--check", "--no-cache", name])
-        elif suffix == ".go":
-            if not shutil.which("gofmt"):
-                raise RuntimeError("Missing gofmt; install Go or use nix develop")
-            result = run(["gofmt", "-l", name], capture_output=True, text=True)
-            if result.stdout:
-                print(result.stdout, end="")
-                failed = True
         elif suffix == ".swift":
             swiftformat = ROOT / f".local/lint/swiftformat-{SWIFTFORMAT_VERSION}/swiftformat"
             if not swiftformat.is_file():

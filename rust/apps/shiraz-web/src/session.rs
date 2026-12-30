@@ -12,23 +12,23 @@ use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use shiraz_apk::BoundedZip;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{broadcast, watch};
-use zip::ZipArchive;
 
 use crate::control::{self, ControlCommand, MAX_INPUT_COMMANDS};
 
-/// Maximum accepted APK size (256 MiB, matching `go-server`).
+/// Maximum accepted APK size (256 MiB).
 pub const MAX_APK_BYTES: u64 = 256 << 20;
 
-/// Maximum multipart framing overhead beyond `MAX_APK_BYTES` (1 MiB, matching `go-server`).
+/// Maximum multipart framing overhead beyond `MAX_APK_BYTES` (1 MiB).
 pub const MULTIPART_OVERHEAD_BYTES: u64 = 1 << 20;
 
 /// Maximum run duration before killing the Shiraz child process group (30 minutes).
 const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// Heartbeat expiry for `--attach-session` mode (matches `go-server/attach.go`).
+/// Heartbeat expiry for `--attach-session` mode.
 const ATTACH_MAX_AGE: Duration = Duration::from_secs(15);
 
 /// Event JSON object broadcast to connected WebRTC `"control"` data channels.
@@ -53,7 +53,7 @@ impl ServerEvent {
     }
 }
 
-/// Entry returned by `GET /apps` (matching `go-server/library.go`).
+/// Entry returned by `GET /apps`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibraryApp {
     pub id: String,
@@ -308,7 +308,7 @@ impl AppState {
         Ok(())
     }
 
-    /// List library apps matching `go-server/library.go`.
+    /// List library apps.
     pub fn list_apps(&self) -> Vec<LibraryApp> {
         let mut apps = vec![LibraryApp {
             id: "probe".to_string(),
@@ -386,7 +386,7 @@ impl AppState {
         Some(out)
     }
 
-    /// Poll an externally managed `--attach-session` directory (matches `go-server/attach.go`).
+    /// Poll an externally managed `--attach-session` directory.
     pub fn refresh_attached(&self, now: SystemTime) {
         let Some(dir) = self.attach.as_deref() else {
             return;
@@ -507,7 +507,15 @@ impl AppState {
             inner.commands = 0;
         }
 
-        let mut cmd = build_runner_command(&self.root, &apk_path, &frame_path, &input_path);
+        let runner = match runner_path() {
+            Ok(path) => path,
+            Err(error) => {
+                self.broadcast(ServerEvent::new("error", error.to_string()));
+                return;
+            }
+        };
+        let mut cmd =
+            build_runner_command(&runner, &self.root, &apk_path, &frame_path, &input_path);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
         cmd.process_group(0);
 
@@ -586,31 +594,38 @@ impl AppState {
     }
 }
 
+/// Always pair the server with the CLI from its own installation. The
+/// writable session directory and PATH never choose an executable.
+pub fn runner_path() -> io::Result<PathBuf> {
+    let path = shiraz_platform::paths::HostTool::Cli.path()?;
+    if !path.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "Missing {}. Build both binaries with make web or reinstall shiraz-web.",
+                path.display()
+            ),
+        ));
+    }
+    Ok(path)
+}
+
 fn build_runner_command(
+    runner: &Path,
     root: &Path,
     apk_path: &Path,
     frame_path: &Path,
     input_path: &Path,
 ) -> Command {
-    let mut cmd = if let Ok(runner) = std::env::var("SHIRAZ_RUNNER")
-        && !runner.is_empty()
-    {
-        let mut c = Command::new(runner);
-        c.arg("run").arg(apk_path);
-        c
-    } else if root.join("src/shiraz/cli.py").is_file() {
-        let mut c = Command::new("python3");
-        c.arg("-m").arg("shiraz").arg("run").arg(apk_path);
-        c.env("PYTHONPATH", root.join("src"));
-        c
-    } else {
-        let mut c = Command::new("shiraz");
-        c.arg("run").arg(apk_path);
-        c
-    };
-
-    cmd.current_dir(root)
-        .env("PYTHONUNBUFFERED", "1")
+    let mut cmd = Command::new(runner);
+    // A stream owns its input, capture path and process for one session.
+    // Reusing a local desktop window would send the frame to the wrong client.
+    cmd.arg("run")
+        .arg(apk_path)
+        .current_dir(root)
+        .env_remove("SHIRAZ_WEB_TOKEN")
+        .env("SHIRAZ_REUSE_WINDOWS", "0")
+        .env("SHIRAZ_HOST_SDL_VIDEODRIVER", "dummy")
         .env("SDL_VIDEODRIVER", "dummy")
         .env("SDL_RENDER_DRIVER", "software")
         .env("SHIRAZ_PRESENT_SNAPSHOT", frame_path)
@@ -691,21 +706,11 @@ pub fn attached_alive(dir: &Path, now: SystemTime) -> bool {
 /// Validate that a file is a ZIP archive containing both `AndroidManifest.xml` and `classes.dex`.
 pub fn valid_apk(path: &Path) -> Result<(), String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-    let mut has_manifest = false;
-    let mut has_dex = false;
-    for i in 0..archive.len() {
-        let entry = archive.by_index_raw(i).map_err(|e| e.to_string())?;
-        match entry.name() {
-            "AndroidManifest.xml" => has_manifest = true,
-            "classes.dex" => has_dex = true,
-            _ => {}
-        }
-        if has_manifest && has_dex {
-            return Ok(());
-        }
+    let archive = BoundedZip::open(file, true).map_err(|e| e.to_string())?;
+    if !archive.contains("classes.dex") {
+        return Err("APK needs classes.dex".to_string());
     }
-    Err("APK needs AndroidManifest.xml and classes.dex".to_string())
+    Ok(())
 }
 
 /// Copy up to `MAX_APK_BYTES` from `reader` into `dest_path`, returning `(bytes_written, sha256_hex)`.
@@ -792,6 +797,29 @@ mod tests {
     use std::io::Write;
     use std::net::Ipv4Addr;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn streams_use_the_supplied_sibling_cli_and_own_their_frame() {
+        let path = Path::new("/opt/shiraz/bin/shiraz-cli");
+        let cmd = build_runner_command(
+            path,
+            Path::new("/var/lib/shiraz"),
+            Path::new("/data/uploaded app.apk"),
+            Path::new("stream/frame.ppm"),
+            Path::new("stream/input.txt"),
+        );
+        let cmd = cmd.as_std();
+        assert_eq!(cmd.get_program(), path);
+        assert!(cmd.get_args().eq(["run", "/data/uploaded app.apk"]));
+        let env: std::collections::BTreeMap<_, _> = cmd
+            .get_envs()
+            .map(|(key, value)| (key.to_str().unwrap(), value.and_then(|s| s.to_str())))
+            .collect();
+        assert_eq!(env["SHIRAZ_WEB_TOKEN"], None);
+        assert_eq!(env["SHIRAZ_REUSE_WINDOWS"], Some("0"));
+        assert_eq!(env["SHIRAZ_LIVE_INPUT"], Some("stream/input.txt"));
+        assert_eq!(env["SHIRAZ_PRESENT_SNAPSHOT"], Some("stream/frame.ppm"));
+    }
 
     pub fn write_test_apk(path: &Path, include_manifest: bool, include_dex: bool) {
         let file = File::create(path).unwrap();

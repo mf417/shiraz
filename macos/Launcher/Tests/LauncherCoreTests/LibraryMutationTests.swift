@@ -62,7 +62,7 @@ import Testing
                 }
                 #expect(throws: LibraryError.busy) { try peer.remove("org.example.app") }
                 let process = try await ProcessRunner.run(
-                    executable: try #require(RuntimeLocation.detectPython()),
+                    executable: URL(filePath: "/usr/bin/python3"),
                     arguments: ["-c", """
                     import fcntl, sys
                     with open(sys.argv[1], 'a') as lock:
@@ -99,14 +99,14 @@ import Testing
         await store.extractIcon(for: "org.example.app") { _, _ in
             #expect(throws: LibraryError.busy) { try peer.remove("org.example.app") }
             await peer.extractIcon(for: "org.example.app") { _, _ in Issue.record("Busy refresh ran") }
-            let tools = RuntimeTools(runtime: RuntimeLocation(root: root, python: URL(fileURLWithPath: "/nonexistent")))
+            let tools = RuntimeTools(runtime: RuntimeLocation(root: root))
             await tools.writeMetadata(for: "org.example.app", installer: nil, store: peer)
             #expect(!(await tools.refreshMissingLabel(for: "org.example.app", store: peer)))
             #expect(try Data(contentsOf: store.metadataURL(for: "org.example.app")) == metadata)
             throw LibraryError.inspectFailed("controlled icon failure")
         }
         #expect(store.iconError(for: "org.example.app") == "controlled icon failure")
-        let unavailable = RuntimeTools(runtime: RuntimeLocation(root: root, python: URL(fileURLWithPath: "/nonexistent")))
+        let unavailable = RuntimeTools(runtime: RuntimeLocation(root: root))
         await unavailable.refreshMissingMetadata(for: "org.example.app", store: store)
         #expect(try Data(contentsOf: store.metadataURL(for: "org.example.app")) == metadata)
         do {

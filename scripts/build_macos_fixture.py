@@ -14,7 +14,7 @@ M4b continuous ES 2 animation encoding the frame id in its colour; no assets.
 --fixture framerate (tests/macos-apk-framerate -> build/macos-apk/framerate.apk):
 an unpaced Canvas View that redraws every frame and logs SHIRAZ_FRAMERATE; no assets.
 Every fixture has no lib/ directory and an uncompressed, 4-byte aligned classes.dex.
-The result is checked with shiraz.apk.inspect_apk before it is moved into
+The Rust CLI checks the result with shiraz inspect before it is moved into
 place, so a malformed or native-code APK is never published.
 """
 
@@ -25,16 +25,14 @@ import os
 import shutil
 import struct
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
 from build_apk_fixture import TOOLS, aapt2_jar, fixture_resource_jar, tools  # noqa: E402
 
-from shiraz.apk import inspect_apk  # noqa: E402
-from shiraz.host_layout import host_out_dir  # noqa: E402
+from shiraz_build.cli import inspect_apk  # noqa: E402
+from shiraz_build.layout import host_out_dir  # noqa: E402
 
 ART = ROOT / 'context/art_standalone'
 

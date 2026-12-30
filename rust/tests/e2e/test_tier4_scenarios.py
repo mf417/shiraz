@@ -655,7 +655,12 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             )
             with adapters.start_daemon(env=env, registry_dir=reg_dir) as d:
                 self.assertEqual(stat.S_IMODE(d.sock_path.stat().st_mode), 0o600)
+                # The control socket is published before asynchronous warming finishes.
+                deadline = time.monotonic() + 10.0
                 snap = d.read_status_json()
+                while snap['state'] == 'warming' and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                    snap = d.read_status_json()
                 self.assertEqual(snap['state'], 'ready')
                 self.assertEqual(snap['pid'], d.proc.pid)
 
@@ -750,7 +755,10 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
                         deadline = time.monotonic() + 10.0
                         while time.monotonic() < deadline:
                             snap_new = d_new.read_status_json()
-                            if snap_new.get('pid') == d_new.proc.pid:
+                            if (
+                                snap_new.get('pid') == d_new.proc.pid
+                                and snap_new.get('state') == 'ready'
+                            ):
                                 break
                             time.sleep(0.05)
                         self.assertEqual(d_new.read_status_json()['pid'], d_new.proc.pid)

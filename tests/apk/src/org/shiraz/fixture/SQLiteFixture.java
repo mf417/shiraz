@@ -50,7 +50,7 @@ final class SQLiteFixture {
             throw new AssertionError("Bound update/requery");
         cursor.close(); cursor.close(); if (observed[1] != 1 || !cursor.isClosed()) throw new AssertionError("Cursor close notification");
         try (Cursor empty = db.query("entries", new String[]{"id"}, "id<0", null, null, null, null)) {
-            if (empty.getCount() != 0 || empty.moveToFirst() || empty.isBeforeFirst() || empty.isAfterLast()) throw new AssertionError("Empty cursor states");
+            if (empty.getCount() != 0 || empty.moveToFirst() || !empty.isBeforeFirst() || !empty.isAfterLast()) throw new AssertionError("Empty cursor states");
         }
         try (SQLiteStatement insert = db.compileStatement("INSERT INTO entries(label,amount) VALUES(?,?)")) {
             insert.bindString(1, "bound"); insert.bindDouble(2, 3.5); if (insert.executeInsert() <= 0) throw new AssertionError("Bound statement insert");

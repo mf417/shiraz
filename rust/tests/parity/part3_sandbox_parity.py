@@ -15,8 +15,8 @@ import unittest
 TESTS_DIR = Path(__file__).resolve().parent
 RUST_ROOT = TESTS_DIR.parent.parent
 REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
+SRC_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"
+PY_TESTS_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "tests"
 
 for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
     if p not in sys.path:
@@ -339,7 +339,12 @@ class SandboxParityTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
             )
-            self.assertEqual(r_enoent.returncode, 127)
+            if self.call({"op": "landlock_abi"})["abi"] <= 0:
+                # A sandbox that cannot install policy must not attempt exec.
+                self.assertEqual(r_enoent.returncode, 126, r_enoent.stderr)
+                self.assertIn("landlock", r_enoent.stderr.lower())
+            else:
+                self.assertEqual(r_enoent.returncode, 127, r_enoent.stderr)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux live sandbox enforcement test")
     def test_live_landlock_seccomp_rlimit_fd_and_python_crosscheck(self):

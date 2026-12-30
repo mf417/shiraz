@@ -1,5 +1,8 @@
 # ServiceBroker, Background IPC, JobScheduler, SyncAdapter, AccountManager & PendingIntent Specification
 
+> This versioned specification records the original design. Removed files link
+> to the pre-migration revision. For current work see [broker](../../rust/crates/services/shiraz-broker), [wire types](../../rust/crates/core/shiraz-wire), [workers](../../rust/crates/services/shiraz-session) and the [workspace guide](../RUST.md).
+
 **Repository version:** `0.363.2`  
 **Status:** Production host-control subsystem for Linux and macOS (experimental/incomplete on Windows); non-isolated host process boundary (`uid` `10000–19999` is logical, not OS UID separation).
 
@@ -9,7 +12,7 @@ This document specifies the multi-process `ServiceBroker` control plane, its `SC
 
 ## 1. Scope & Architecture
 
-`ServiceBroker` ([service_broker.py](../../src/shiraz/service_broker.py)) is the single in-process Python coordinator for cross-package resolution, background worker spawning, capability tokens, and scheduler loops. Rather than listening on a public filesystem socket, trusted host code (`HostSession`, `ServiceProcess`, `JobScheduler`, `SyncScheduler`) allocates private `AF_UNIX` `socketpair()` descriptors via `open_session(...)`, passing only the client descriptor into a child process via `SHIRAZ_BROKER_FD` (app/activity sessions) or explicit `argv` descriptor numbers (dedicated service/receiver/job workers). Every request on a session socket inherits the broker-pinned `Identity(package, uid, sha256, worker, process_name)`; no wire message can supply or spoof a caller UID.
+`ServiceBroker` ([service_broker.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_broker.py)) is the single in-process Python coordinator for cross-package resolution, background worker spawning, capability tokens, and scheduler loops. Rather than listening on a public filesystem socket, trusted host code (`HostSession`, `ServiceProcess`, `JobScheduler`, `SyncScheduler`) allocates private `AF_UNIX` `socketpair()` descriptors via `open_session(...)`, passing only the client descriptor into a child process via `SHIRAZ_BROKER_FD` (app/activity sessions) or explicit `argv` descriptor numbers (dedicated service/receiver/job workers). Every request on a session socket inherits the broker-pinned `Identity(package, uid, sha256, worker, process_name)`; no wire message can supply or spoof a caller UID.
 
 ```mermaid
 flowchart LR
@@ -65,50 +68,50 @@ flowchart LR
 
 | Module | Role | Key Entrypoints / Symbols |
 |---|---|---|
-| [broker_wire.py](../../src/shiraz/broker_wire.py) | `1ZHS` packet framing over `recvmsg`/`sendmsg` with `SCM_RIGHTS` | `MAGIC`, `HEADER`, `MAX_FRAME`, `read_packet`, `read_payload`, `write_packet`, `write_payload` |
-| [service_broker.py](../../src/shiraz/service_broker.py) | Core multi-session broker, admission, restart, quiesce/retire | `ServiceBroker`, `Identity`, `open_session`, `start_job_scheduler`, `start_sync_scheduler`, `quiesce_package`, `retire_package`, `resume_package` |
-| [service_process.py](../../src/shiraz/service_process.py) | Host-spawned worker process group & control channel | `ServiceProcess`, `open_endpoint`, `open_start_endpoint`, `open_authenticator_endpoint`, `open_add_account_endpoint`, `restart_sticky`, `restart_redelivery`, `dispatch_sync`, `close` |
-| [service_worker.py](../../src/shiraz/service_worker.py) | Dedicated shared-service worker entry | `main()` -> `runtime.run_service(..., shared=True)` |
-| [service_descriptors.py](../../src/shiraz/service_descriptors.py) | Bounded APK XML metadata/resource resolver for service descriptors | `inspect_service_descriptors` |
-| [service_filter.py](../../src/shiraz/service_filter.py) | `IntentFilter` data/category/MIME/scheme matching subset | `validate_query`, `matches` |
-| [service_start_state.py](../../src/shiraz/service_start_state.py) | Process-local `START_REDELIVER_INTENT` snapshot retention | `ServiceStartState`, `retain`, `finish`, `clear`, `restart_frame` |
-| [live_receiver.py](../../src/shiraz/live_receiver.py) | Broadcast relay into an existing `ReceiverHost` session | `LiveReceiverDelivery`, `open_endpoint`, `finish`, `close` |
-| [dynamic_receivers.py](../../src/shiraz/dynamic_receivers.py) | Validation/accounting for session-owned dynamic receivers | `validate_registration` |
-| [receiver_process.py](../../src/shiraz/receiver_process.py) | One-shot 30s manifest receiver worker (`ServiceProcess` subclass) | `ReceiverProcess`, `authorize`, `open_endpoint` |
-| [receiver_worker.py](../../src/shiraz/receiver_worker.py) | Dedicated manifest receiver worker entry | `main()` -> `runtime.run_receiver(...)` |
-| [account_store.py](../../src/shiraz/account_store.py) | Transactional account, password, userdata, and token operations | `validate`, `token_revision`, `invalidate_revision`, `operate`, `custom_token_operation` |
-| [account_watch.py](../../src/shiraz/account_watch.py) | Per-session background account revision push thread | `AccountWatch` (`LIMIT = 32`) |
-| [authenticators.py](../../src/shiraz/authenticators.py) | `android.accounts.AccountAuthenticator` XML descriptor decoder | `inspect_authenticators` |
-| [pending_intent_store.py](../../src/shiraz/pending_intent_store.py) | SQLite-backed `PendingIntent` token & snapshot store | `PendingIntentStore`, `CanceledTokenError`, `obtain`, `inspect`, `cancel`, `claim_send` |
-| [pending_intent_dispatch.py](../../src/shiraz/pending_intent_dispatch.py) | Creator callback host registry, live refs, and serialized delivery | `PendingIntentDispatch`, `LIVE_PREFIX`, `register`, `obtain_live`, `references`, `send` |
-| [pending_intent_wire.py](../../src/shiraz/pending_intent_wire.py) | Base64 blob validation and `obtain`/`inspect`/`cancel` dispatch | `blob`, `handle` |
-| [job_definition.py](../../src/shiraz/job_definition.py) | Strict versioned `JobInfo` / `PersistableBundle` JSON validator | `validate`, `MAX_BYTES`, `LONG_MAX`, `FIELDS` |
-| [job_store.py](../../src/shiraz/job_store.py) | SQLite job persistence, boot reconciliation, atomic claims, backoff | `migrate`, `reconcile_boot`, `put`, `due`, `claim`, `complete_claim`, `reconcile` |
-| [job_work.py](../../src/shiraz/job_work.py) | `JobWorkItem` queue, draining seal, and SQLite cleanup triggers | `migrate`, `append`, `enqueue`, `seal_drained`, `dequeue`, `complete` |
-| [job_work_wire.py](../../src/shiraz/job_work_wire.py) | Host-side handler for `work_dequeue` / `work_complete` | `handle`, `OPERATIONS` |
-| [job_requests.py](../../src/shiraz/job_requests.py) | Broker handler for guest job mutations and obsolete-worker teardown | `handle`, `OPERATIONS` |
-| [job_clock.py](../../src/shiraz/job_clock.py) | Kernel elapsed clock (`CLOCK_BOOTTIME` / `CLOCK_MONOTONIC`) & boot pairing | `elapsed_ms`, `Sample`, `sample` |
-| [job_constraints.py](../../src/shiraz/job_constraints.py) | `requires_storage_not_low` (`statvfs`) & first-attempt override deadline | `observe_storage`, `deadline_expired`, `satisfied` |
-| [job_lifetime.py](../../src/shiraz/job_lifetime.py) | Inherited `flock()` lock files in `<registry>/job-lifetimes/` | `JobLifetime`, `create`, `probe`, `unlink_owned` |
-| [job_recovery.py](../../src/shiraz/job_recovery.py) | Abandoned claim recovery and incremental `LockCollector` | `register`, `candidates`, `recover`, `retire`, `LockCollector` |
-| [job_process.py](../../src/shiraz/job_process.py) | One-job worker process with stop/work loop and session drain | `JobProcess`, `stop_for_constraints`, `stop_for_foreground`, `wait` |
-| [job_worker.py](../../src/shiraz/job_worker.py) | Dedicated job worker entry with `watch_parent` | `main()` -> `watch_parent(...)` -> `runtime.run_job(...)` |
-| [job_dispatch.py](../../src/shiraz/job_dispatch.py) | Atomic due-job claim, lifetime lock registration, and `JobDispatch` | `JobDispatch`, `JobLaunchError`, `start` |
-| [job_scheduler.py](../../src/shiraz/job_scheduler.py) | 1s polling loop: reconcile running, recover abandoned, dispatch due | `JobScheduler`, `reconcile_running`, `recover_abandoned`, `tick` |
-| [job_host.py](../../src/shiraz/job_host.py) | Standalone foreground job host (`serve-jobs`) with lockfile | `ownership`, `serve` |
-| [job_supervisor.py](../../src/shiraz/job_supervisor.py) | Restart supervisor (`supervise-jobs`) with exponential backoff | `restart_delay`, `supervise` |
-| [job_service_unit.py](../../src/shiraz/job_service_unit.py) | Linux `systemd --user` unit generator (`job-service-unit`) | `render` |
-| [job_network.py](../../src/shiraz/job_network.py) | Passive route/link observer (unused by admission; `/proc/net` + `/sys`) | `NetworkObservation`, `read_linux`, `observe_network` |
-| [job_network_darwin.py](../../src/shiraz/job_network_darwin.py) | macOS `NWPathMonitor` ctypes bridge to `libshiraz-job-network.dylib` | `library`, `observe` |
-| [sync_adapters.py](../../src/shiraz/sync_adapters.py) | `android.content.SyncAdapter` XML descriptor decoder | `inspect_sync_adapters` |
-| [sync_owners.py](../../src/shiraz/sync_owners.py) | Deterministic single-owner selection per `(authority, account_type)` | `candidates`, `reconcile`, `selected` |
-| [sync_requests.py](../../src/shiraz/sync_requests.py) | Typed sync request validation, queueing, claims, and backoff schedule | `validate`, `enqueue`, `pending`, `claim`, `finish` |
-| [sync_dispatch_wire.py](../../src/shiraz/sync_dispatch_wire.py) | Binary wire encoder (`op=3`) for host-to-worker sync dispatch | `encode` |
-| [sync_dispatch.py](../../src/shiraz/sync_dispatch.py) | Claim-pinned sync worker execution and outcome classification | `SyncDispatchError`, `outcome`, `run` |
-| [sync_scheduler.py](../../src/shiraz/sync_scheduler.py) | 1s polling consumer dispatching one pending sync per tick | `SyncScheduler`, `tick` |
-| [foreground_admission.py](../../src/shiraz/foreground_admission.py) | Cooperatively stops conflicting jobs before foreground launch | `reserve` |
-| [boot_identity.py](../../src/shiraz/boot_identity.py) | Kernel boot UUID (`boot_id` / `kern.bootsessionuuid`) | `current` |
-| [worker_lifetime.py](../../src/shiraz/worker_lifetime.py) | Job worker parent-PID watchdog (`SIGKILL`s process group on reparent) | `watch_parent` |
+| [broker_wire.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/broker_wire.py) | `1ZHS` packet framing over `recvmsg`/`sendmsg` with `SCM_RIGHTS` | `MAGIC`, `HEADER`, `MAX_FRAME`, `read_packet`, `read_payload`, `write_packet`, `write_payload` |
+| [service_broker.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_broker.py) | Core multi-session broker, admission, restart, quiesce/retire | `ServiceBroker`, `Identity`, `open_session`, `start_job_scheduler`, `start_sync_scheduler`, `quiesce_package`, `retire_package`, `resume_package` |
+| [service_process.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_process.py) | Host-spawned worker process group & control channel | `ServiceProcess`, `open_endpoint`, `open_start_endpoint`, `open_authenticator_endpoint`, `open_add_account_endpoint`, `restart_sticky`, `restart_redelivery`, `dispatch_sync`, `close` |
+| [service_worker.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_worker.py) | Dedicated shared-service worker entry | `main()` -> `runtime.run_service(..., shared=True)` |
+| [service_descriptors.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_descriptors.py) | Bounded APK XML metadata/resource resolver for service descriptors | `inspect_service_descriptors` |
+| [service_filter.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_filter.py) | `IntentFilter` data/category/MIME/scheme matching subset | `validate_query`, `matches` |
+| [service_start_state.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/service_start_state.py) | Process-local `START_REDELIVER_INTENT` snapshot retention | `ServiceStartState`, `retain`, `finish`, `clear`, `restart_frame` |
+| [live_receiver.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/live_receiver.py) | Broadcast relay into an existing `ReceiverHost` session | `LiveReceiverDelivery`, `open_endpoint`, `finish`, `close` |
+| [dynamic_receivers.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/dynamic_receivers.py) | Validation/accounting for session-owned dynamic receivers | `validate_registration` |
+| [receiver_process.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/receiver_process.py) | One-shot 30s manifest receiver worker (`ServiceProcess` subclass) | `ReceiverProcess`, `authorize`, `open_endpoint` |
+| [receiver_worker.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/receiver_worker.py) | Dedicated manifest receiver worker entry | `main()` -> `runtime.run_receiver(...)` |
+| [account_store.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/account_store.py) | Transactional account, password, userdata, and token operations | `validate`, `token_revision`, `invalidate_revision`, `operate`, `custom_token_operation` |
+| [account_watch.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/account_watch.py) | Per-session background account revision push thread | `AccountWatch` (`LIMIT = 32`) |
+| [authenticators.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/authenticators.py) | `android.accounts.AccountAuthenticator` XML descriptor decoder | `inspect_authenticators` |
+| [pending_intent_store.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/pending_intent_store.py) | SQLite-backed `PendingIntent` token & snapshot store | `PendingIntentStore`, `CanceledTokenError`, `obtain`, `inspect`, `cancel`, `claim_send` |
+| [pending_intent_dispatch.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/pending_intent_dispatch.py) | Creator callback host registry, live refs, and serialized delivery | `PendingIntentDispatch`, `LIVE_PREFIX`, `register`, `obtain_live`, `references`, `send` |
+| [pending_intent_wire.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/pending_intent_wire.py) | Base64 blob validation and `obtain`/`inspect`/`cancel` dispatch | `blob`, `handle` |
+| [job_definition.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_definition.py) | Strict versioned `JobInfo` / `PersistableBundle` JSON validator | `validate`, `MAX_BYTES`, `LONG_MAX`, `FIELDS` |
+| [job_store.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_store.py) | SQLite job persistence, boot reconciliation, atomic claims, backoff | `migrate`, `reconcile_boot`, `put`, `due`, `claim`, `complete_claim`, `reconcile` |
+| [job_work.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_work.py) | `JobWorkItem` queue, draining seal, and SQLite cleanup triggers | `migrate`, `append`, `enqueue`, `seal_drained`, `dequeue`, `complete` |
+| [job_work_wire.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_work_wire.py) | Host-side handler for `work_dequeue` / `work_complete` | `handle`, `OPERATIONS` |
+| [job_requests.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_requests.py) | Broker handler for guest job mutations and obsolete-worker teardown | `handle`, `OPERATIONS` |
+| [job_clock.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_clock.py) | Kernel elapsed clock (`CLOCK_BOOTTIME` / `CLOCK_MONOTONIC`) & boot pairing | `elapsed_ms`, `Sample`, `sample` |
+| [job_constraints.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_constraints.py) | `requires_storage_not_low` (`statvfs`) & first-attempt override deadline | `observe_storage`, `deadline_expired`, `satisfied` |
+| [job_lifetime.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_lifetime.py) | Inherited `flock()` lock files in `<registry>/job-lifetimes/` | `JobLifetime`, `create`, `probe`, `unlink_owned` |
+| [job_recovery.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_recovery.py) | Abandoned claim recovery and incremental `LockCollector` | `register`, `candidates`, `recover`, `retire`, `LockCollector` |
+| [job_process.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_process.py) | One-job worker process with stop/work loop and session drain | `JobProcess`, `stop_for_constraints`, `stop_for_foreground`, `wait` |
+| [job_worker.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_worker.py) | Dedicated job worker entry with `watch_parent` | `main()` -> `watch_parent(...)` -> `runtime.run_job(...)` |
+| [job_dispatch.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_dispatch.py) | Atomic due-job claim, lifetime lock registration, and `JobDispatch` | `JobDispatch`, `JobLaunchError`, `start` |
+| [job_scheduler.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_scheduler.py) | 1s polling loop: reconcile running, recover abandoned, dispatch due | `JobScheduler`, `reconcile_running`, `recover_abandoned`, `tick` |
+| [job_host.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_host.py) | Standalone foreground job host (`serve-jobs`) with lockfile | `ownership`, `serve` |
+| [job_supervisor.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_supervisor.py) | Restart supervisor (`supervise-jobs`) with exponential backoff | `restart_delay`, `supervise` |
+| [job_service_unit.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_service_unit.py) | Linux `systemd --user` unit generator (`job-service-unit`) | `render` |
+| [job_network.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_network.py) | Passive route/link observer (unused by admission; `/proc/net` + `/sys`) | `NetworkObservation`, `read_linux`, `observe_network` |
+| [job_network_darwin.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_network_darwin.py) | macOS `NWPathMonitor` ctypes bridge to `libshiraz-job-network.dylib` | `library`, `observe` |
+| [sync_adapters.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_adapters.py) | `android.content.SyncAdapter` XML descriptor decoder | `inspect_sync_adapters` |
+| [sync_owners.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_owners.py) | Deterministic single-owner selection per `(authority, account_type)` | `candidates`, `reconcile`, `selected` |
+| [sync_requests.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_requests.py) | Typed sync request validation, queueing, claims, and backoff schedule | `validate`, `enqueue`, `pending`, `claim`, `finish` |
+| [sync_dispatch_wire.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_dispatch_wire.py) | Binary wire encoder (`op=3`) for host-to-worker sync dispatch | `encode` |
+| [sync_dispatch.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_dispatch.py) | Claim-pinned sync worker execution and outcome classification | `SyncDispatchError`, `outcome`, `run` |
+| [sync_scheduler.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/sync_scheduler.py) | 1s polling consumer dispatching one pending sync per tick | `SyncScheduler`, `tick` |
+| [foreground_admission.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/foreground_admission.py) | Cooperatively stops conflicting jobs before foreground launch | `reserve` |
+| [boot_identity.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/boot_identity.py) | Kernel boot UUID (`boot_id` / `kern.bootsessionuuid`) | `current` |
+| [worker_lifetime.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/worker_lifetime.py) | Job worker parent-PID watchdog (`SIGKILL`s process group on reparent) | `watch_parent` |
 
 ### Related Java & Native Counterparts (`java/shiraz/runtime/`, `native/`)
 
@@ -122,7 +125,7 @@ flowchart LR
 ## 3. Detailed Specifications
 
 ### 3.1 `1ZHS` Wire Framing & Descriptor Transport
-Defined identically in [broker_wire.py](../../src/shiraz/broker_wire.py) and [ipc_channel.cpp](../../native/ipc_channel.cpp):
+Defined identically in [broker_wire.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/broker_wire.py) and [ipc_channel.cpp](../../native/ipc_channel.cpp):
 
 - **Header (`12` bytes, little-endian `<III`):**
   1. `magic` (`uint32`): `0x315A4853` (`"SHZ1"` in LE).
@@ -181,7 +184,7 @@ Frames sent from `ServiceProcess` over `endpoint -> control` (`1ZHS` envelope, b
 - **Quiesce / Retire / Resume:** `quiesce_package(pkg, expected_sha256, expected_uid)` blocks new broker admissions, deletes pending service restarts, closes all matching sessions/processes, and holds `pending_retirements` until all teardowns succeed (`QuiescenceCleanupError` / `RetirementCleanupError` on failure). `retire_package` additionally deletes the package from `PackageRegistry` and adds its UID to `retired_uids`.
 
 ### 3.5 SQLite Persistence Schemas (`registry.sqlite`, `PRAGMA user_version = 20`)
-Configured in [package_registry.py](../../src/shiraz/package_registry.py), [job_store.py](../../src/shiraz/job_store.py), and [job_work.py](../../src/shiraz/job_work.py):
+Configured in [package_registry.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/package_registry.py), [job_store.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_store.py), and [job_work.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/job_work.py):
 
 - **Core Identity & Owners:**
   - `packages(package TEXT PK, uid INTEGER UNIQUE NOT NULL, version INTEGER NOT NULL, sha256 TEXT NOT NULL, signers TEXT NOT NULL, manifest TEXT NOT NULL)`
@@ -232,7 +235,7 @@ stateDiagram-v2
 - **Sync Backoff:** Failed/retry syncs record `attempts = min(32, prev + 1)`, `backoff = min(86400000, 30000 * 2**min(attempts - 1, 12))` ms, and `not_before_ms = max(now_ms + backoff, delay_until * 1000)`. `failed` (`hard_error`) or `canceled` sets `suspended = 1` until a new matching `request_sync` clears it (`suspended = 0` or `rerun = 1`).
 
 ### 3.7 Foreground Admission & CLI Flags
-- **Foreground Preemption ([foreground_admission.py](../../src/shiraz/foreground_admission.py)):** Before launching an app process, `reserve(broker, package, sha256, process, timeout=60)` inserts `(package, sha256, process)` into `broker.foreground_admissions`, sends `stop_for_foreground()` (`stop_reason = 14`) to any matching running `JobDispatch`, and waits for `dispatch.drain(...)` so the job's claim is durably finalized before the app process opens its `ServiceBroker` session. Conversely, `job_dispatch.start` refuses to launch a job if its `(package, sha256, process)` is in `broker.live_processes` or `broker.foreground_admissions`, and `sync_dispatch.run` skips if the target process is in `broker.live_processes`.
+- **Foreground Preemption ([foreground_admission.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/foreground_admission.py)):** Before launching an app process, `reserve(broker, package, sha256, process, timeout=60)` inserts `(package, sha256, process)` into `broker.foreground_admissions`, sends `stop_for_foreground()` (`stop_reason = 14`) to any matching running `JobDispatch`, and waits for `dispatch.drain(...)` so the job's claim is durably finalized before the app process opens its `ServiceBroker` session. Conversely, `job_dispatch.start` refuses to launch a job if its `(package, sha256, process)` is in `broker.live_processes` or `broker.foreground_admissions`, and `sync_dispatch.run` skips if the target process is in `broker.live_processes`.
 - **CLI & Environment Variables:**
   - `shiraz run-session --registry <dir> [--timeout <sec>] <pkg>...` (`1..16` distinct packages)
   - `shiraz serve-jobs --registry <dir>` (foreground job host guarded by `<registry>/job-host.lock` `flock`)

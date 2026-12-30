@@ -302,26 +302,6 @@ pub fn cmd_uninstall_app(args: UninstallAppArgs) -> CliResult<i32> {
     Ok(0)
 }
 
-fn find_daemon_executable() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Ok(canon) = std::fs::canonicalize(&exe)
-            && let Some(dir) = canon.parent()
-        {
-            let sib = dir.join("shiraz-daemon");
-            if sib.is_file() {
-                return sib;
-            }
-        }
-        if let Some(dir) = exe.parent() {
-            let sib = dir.join("shiraz-daemon");
-            if sib.is_file() {
-                return sib;
-            }
-        }
-    }
-    PathBuf::from("shiraz-daemon")
-}
-
 fn ensure_daemon_running(root: &Path, env: &BTreeMap<String, String>) -> CliResult<()> {
     let sock_path = fast_control_socket_path();
     if sock_path.exists()
@@ -351,7 +331,7 @@ fn ensure_daemon_running(root: &Path, env: &BTreeMap<String, String>) -> CliResu
         root.to_string_lossy().into_owned(),
     );
 
-    let daemon_bin = find_daemon_executable();
+    let daemon_bin = crate::multicall::daemon_path()?;
     let mut cmd = Command::new(&daemon_bin);
     cmd.current_dir(root)
         .env_clear()

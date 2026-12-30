@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// `catalog.json` written by `python3 -m shiraz fdroid sync`: the verified
+/// `catalog.json` written by `shiraz fdroid sync`: the verified
 /// f-droid.org index reduced to one APK per app for this host.
 /// Decoding is lenient per field: an odd value drops that field, not the app.
 public struct Catalog: Decodable, Sendable, Equatable {
@@ -182,7 +182,7 @@ public enum CatalogStatus: Equatable, Sendable {
     case updateAvailable(from: String)
 }
 
-/// `python3 -m shiraz fdroid fetch` prints this after the SHA-256 check.
+/// `shiraz fdroid fetch` prints this after the SHA-256 check.
 public struct FetchedAPK: Decodable, Sendable, Equatable {
     public var packageName: String
     public var path: String

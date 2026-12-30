@@ -92,7 +92,7 @@ jobs:
         run: python3 scripts/bootstrap_fonts.py
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.arch }}-unknown-linux-musl
+          targets: ${{ matrix.arch }}-unknown-linux-musl,wasm32-unknown-unknown
       - uses: actions/cache@v4
         with:
           path: |
@@ -116,7 +116,7 @@ jobs:
             make android-tls-smoke
             make apk-fixture
             if [ "$SHIRAZ_ARCH" = x86_64 ]; then
-              python3 scripts/build_macos_fixture.py --fixture browser
+              make browser-fixture
             fi
             make appimage APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
             make flatpak APK=build/apk-fixture/fixture.apk NAME=Shiraz-CI-Fixture AOT=0
@@ -182,89 +182,45 @@ jobs:
       - name: Build generic base and WebAssembly assembler
         run: |
           nix develop -c bash -euo pipefail -c '
-            python3 scripts/make_runtime_template.py \
-              build/appimage/org.shiraz.fixture.AppDir build/runtime-template.tar.gz
             version=$(cat VERSION)
-            python3 scripts/make_browser_base.py \
-              build/runtime-template.tar.gz \
-              "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage"
             flatpak_runner=build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage/files/bin/shiraz-flatpak-run
             "$flatpak_runner" --launcher-version | grep -Fx "Shiraz Rust AppImage launcher $version"
             "$flatpak_runner" --version | grep -Fx "Shiraz $version (org.shiraz.fixture)"
-            python3 scripts/make_flatpak_base.py \
-              build/flatpak/io.github.spectre_oss.shiraz.org_shiraz_fixture.stage \
-              "dist/Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base"
+            make browser-bases
             if [ "$SHIRAZ_ARCH" = aarch64 ]; then
-              python3 scripts/make_browser_runtime.py --with-aot \
-                build/appimage/org.shiraz.fixture.AppDir \
-                "dist/Shiraz-Browser-Runtime-${version}-aarch64.erofs"
+              make browser-runtime
             fi
-            export SHIRAZ_WASM_GOROOT="$(go env GOROOT)"
-            (cd go-wasm && GOOS=js GOARCH=wasm go test -exec="python3 ../scripts/run_wasm_test.py" ./... && GOOS=js GOARCH=wasm go build -o shiraz-assemble.wasm .)
-            python3 go-wasm/bootstrap_font.py
-            cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" go-wasm/wasm_exec.js
           '
       - name: Verify browser kit
         run: |
           version=$(cat VERSION)
           test "$version" = "${{ needs.version.outputs.version }}"
-          test -s "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage"
-          test -s "dist/Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base"
-          test -s go-wasm/shiraz-assemble.wasm
-          (cd dist && sha256sum -c "Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage.sha256")
-          (cd dist && sha256sum -c "Shiraz-Flatpak-Base-${version}-${SHIRAZ_ARCH}.flatpak-base.sha256")
-          SHIRAZ_APPIMAGE_OUT="$TMPDIR/wasm-fixture.AppImage" \
-            SHIRAZ_VERIFY_FLATPAK=1 SHIRAZ_FLATPAK_OUT="$TMPDIR/wasm-fixture.flatpak" \
-            nix develop -c node --max-old-space-size=4096 go-wasm/verify_kit.cjs
-          "dist/${{ matrix.cli }}" pkg appimage \
-            --base "dist/Shiraz-Browser-Base-${version}-${SHIRAZ_ARCH}.AppImage" \
-            --apk build/apk-fixture/fixture.apk --output "$TMPDIR/cli-fixture.AppImage"
-          for builder in wasm cli; do
-            image="$TMPDIR/$builder-fixture.AppImage"
-            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --launcher-version | grep -Fx "Shiraz Rust AppImage launcher $version"
-            APPIMAGE_EXTRACT_AND_RUN=1 "$image" --version | grep -Fx "Shiraz $version (org.shiraz.fixture)"
-          done
+          nix develop -c make browser-bases-check BROWSER_CLI="dist/${{ matrix.cli }}" TEST_FLATPAK_INSTALL=yes
           python3 scripts/flatpak_smoke.py --require-install \
             --app-id io.github.spectre_oss.shiraz.org_shiraz_fixture \
             "dist/Shiraz-CI-Fixture-Shiraz-${version}-${SHIRAZ_ARCH}.flatpak"
-          python3 scripts/flatpak_smoke.py --require-install \
-            --app-id io.github.spectre_oss.shiraz.org_shiraz_fixture \
-            "$TMPDIR/wasm-fixture.flatpak"
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go-server/go.mod
-          cache-dependency-path: go-server/go.sum
-      - name: Build Debian web package
+      - name: Package the Rust web service with the tested standalone CLI
         if: matrix.arch == 'x86_64'
-        run: |
-          (cd go-server && go test ./... && CGO_ENABLED=0 go build -o ../build/shiraz-web .)
-          python3 packaging/prepare_deb_python.py \
-            build/appimage/org.shiraz.fixture.AppDir build/deb-python
-          version=$(cat VERSION)
-          python3 packaging/build_deb.py \
-            --source-root . --runtime-root . --private-python build/deb-python \
-            --system-ffmpeg --output "dist/shiraz-web_${version}-1_amd64.deb"
-          (cd dist && sha256sum "shiraz-web_${version}-1_amd64.deb" > "shiraz-web_${version}-1_amd64.deb.sha256")
+        env:
+          CARGO_BUILD_JOBS: '4'
+          CARGO_TARGET_DIR: ${{ github.workspace }}/build/standalone-musl
+        run: make web-deb-package
       - name: Verify Debian package on Debian 12 and 13
         if: matrix.arch == 'x86_64'
         run: |
           version=$(cat VERSION)
           deb="dist/shiraz-web_${version}-1_amd64.deb"
-          dpkg-deb --contents "$deb" | awk '$6 ~ /\.apk$/ && $6 != "./opt/shiraz/build/framework-res/framework-res.apk" { print; bad=1 } END { exit bad }'
+          dpkg-deb --contents "$deb" | awk '$6 ~ /\.(apk|py)$/ { print; bad=1 } END { exit bad }'
           for suite in bookworm trixie; do
             docker run --rm -v "$PWD/dist:/packages:ro" "debian:$suite" sh -ec '
               apt-get update -qq
               apt-get install -y -qq --no-install-recommends curl /packages/'"$(basename "$deb")"' >/dev/null
               dpkg -s shiraz-web | grep -q "^Status: install ok installed$"
-              test "$(stat -c %U:%G:%a /opt/shiraz/data/state)" = "shiraz:shiraz:700"
-              grep -Fq "Environment=XDG_STATE_HOME=/opt/shiraz/data/state" /lib/systemd/system/shiraz-web.service
-              su -s /bin/sh shiraz -c "test -w /opt/shiraz/data/state && touch /opt/shiraz/data/state/.ci-write-test"
-              loader=/opt/shiraz/python/lib/ld-linux-x86-64.so.2
-              art=/opt/shiraz/context/art_standalone/out/host/linux-x86
-              runtime_libs="$art/lib64:/opt/shiraz/.local/lib:/opt/shiraz/build:/opt/shiraz/python/lib"
-              "$loader" --library-path "$runtime_libs" --list "$art/bin/dalvikvm" > /tmp/art-libraries.txt
-              grep -F "libstdc++.so.6 => /opt/shiraz/python/lib/libstdc++.so.6" /tmp/art-libraries.txt
-              /usr/bin/shiraz-web -listen 127.0.0.1:18080 >/tmp/shiraz-web.log 2>&1 &
+              grep -Fq "Environment=XDG_STATE_HOME=/var/lib/shiraz-web/state" /lib/systemd/system/shiraz-web.service
+              grep -Fq "User=shiraz" /lib/systemd/system/shiraz-web.service
+              install -d -o shiraz -g shiraz -m700 /var/lib/shiraz-web /var/cache/shiraz-web
+              su -s /bin/sh shiraz -c "XDG_CACHE_HOME=/var/cache/shiraz-web /usr/bin/shiraz-cli --version"
+              su -s /bin/sh shiraz -c "/usr/bin/shiraz-web --root /var/lib/shiraz-web --listen 127.0.0.1:18080" >/tmp/shiraz-web.log 2>&1 &
               server_pid=$!
               trap "kill $server_pid 2>/dev/null || true" EXIT
               curl --fail --silent --retry 20 --retry-connrefused --retry-delay 1 \
@@ -297,9 +253,7 @@ jobs:
             dist/Shiraz-Browser-Runtime-*-${{ matrix.arch }}.erofs.sha256
             dist/shiraz-web_*_amd64.deb
             dist/shiraz-web_*_amd64.deb.sha256
-            go-wasm/shiraz-assemble.wasm
-            go-wasm/wasm_exec.js
-            go-wasm/fonts/Manrope-wght.ttf
+            build/builder/shiraz-assemble.wasm
 
   assemble:
     needs: [version, build]
@@ -354,17 +308,16 @@ jobs:
             console.log("EROFS_UNKERNEL_SMOKE_OK");
           '
       - name: Package both architectures for Pages and releases
-        run: python3 scripts/package_browser_site.py
+        run: make browser-site
       - uses: actions/download-artifact@v8
         with:
           name: browser-tap-fixture
           path: build/browser-apk
       - name: Launch and interact with the packaged ARM64 runtime in Chromium
         timeout-minutes: 10
-        working-directory: landing
         run: |
-          ./node_modules/.bin/playwright install --with-deps chromium --only-shell
-          node scripts/runner-smoke.mjs ../build/pages-site ../build/browser-apk/tap.apk
+          landing/node_modules/.bin/playwright install --with-deps chromium --only-shell
+          make browser-site-check
       - name: Verify the complete download set
         run: |
           zip="Shiraz-Browser-Builder-$(cat VERSION).zip"

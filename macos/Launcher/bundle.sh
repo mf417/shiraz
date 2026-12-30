@@ -14,7 +14,7 @@ app="$out/Shiraz Launcher.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/ShirazLauncher" "$app/Contents/MacOS/ShirazLauncher"
-# The same ghost icon also marks running APKs (src/shiraz/darwin_app.py reads build/icons).
+# The same ghost icon also marks running APKs (shiraz-desktop reads build/icons).
 icons="$here/../../build/icons"
 "$here/../icons/make_icons.sh" "$icons"
 cp "$icons/shiraz.icns" "$app/Contents/Resources/Shiraz.icns"

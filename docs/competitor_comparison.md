@@ -1,5 +1,7 @@
 # Shiraz Competitive Architecture & Source-Code Comparison
 
+> Historical comparison. The runtime and packaging architecture has since changed. See the [current Rust workspace guide](RUST.md).
+
 **Baseline:** Shiraz `v0.372.1` (`eabab5cf`, 2026-12-06)  
 **Audit Date:** 2026-12-19  
 **Purpose:** Source-code-verified comparison of Shiraz against all seven cloned peer repositories, superseding the README-only comparison in `landing/src/routes/compare/+page.svelte` (last checked 21 November 2026) and providing a prioritized engineering gap analysis.

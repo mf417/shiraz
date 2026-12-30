@@ -2,6 +2,7 @@
 package org.shiraz.fixture;
 import android.media.AudioAttributes;
 import android.os.Bundle;
+import android.os.Parcel;
 
 final class AudioAttributesFixture {
     static void check() {
@@ -16,7 +17,7 @@ final class AudioAttributesFixture {
                 || notification.getFlags() != AudioAttributes.FLAG_LOW_LATENCY || notification.equals(builder.build()))
             throw new AssertionError("Immutable attribute snapshot");
         AudioAttributes copy = new AudioAttributes.Builder(notification).build();
-        if (!notification.equals(copy) || notification.hashCode() != copy.hashCode() || notification.equals(null) || notification.equals("audio"))
+        if (!notification.equals(copy) || notification.hashCode() != copy.hashCode() || java.util.Objects.equals(notification, null) || notification.equals("audio"))
             throw new AssertionError("Audio attribute value equality");
         AudioAttributes flags = new AudioAttributes.Builder().setFlags(-1).setFlags(0).build();
         if (flags.getFlags() != (AudioAttributes.FLAG_AUDIBILITY_ENFORCED | AudioAttributes.FLAG_LOW_LATENCY | AudioAttributes.FLAG_HW_AV_SYNC))
@@ -31,8 +32,15 @@ final class AudioAttributesFixture {
         try { builder.setLegacyStreamType(10); throw new AssertionError("Accessibility treated as legacy playback stream"); } catch (IllegalArgumentException expected) { }
         Bundle state = new Bundle(); state.putParcelable("attributes", notification);
         if (state.getParcelable("attributes") != notification || state.describeContents() != 0) throw new AssertionError("In-process attribute transport");
-        try { notification.writeToParcel(null, 0); throw new AssertionError("Unsupported parcel audio attributes accepted"); }
-        catch (UnsupportedOperationException expected) { }
+        Parcel parcel = Parcel.obtain();
+        try {
+            notification.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+            if (!notification.equals(AudioAttributes.CREATOR.createFromParcel(parcel)) || parcel.dataAvail() != 0)
+                throw new AssertionError("Audio attribute parcel round-trip");
+        } finally {
+            parcel.recycle();
+        }
         System.out.println("SHIRAZ_FIXTURE_AUDIO_ATTRIBUTES_OK");
     }
 }

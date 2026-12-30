@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Pre-warmed standalone ART standby pool (`SOCK_SEQPACKET` + `SCM_RIGHTS` + `READY\n`
-//! handshake) and `DirectProcessControl` (`src/shiraz/warm_pool.py`).
+//! handshake) and `DirectProcessControl`.
 
 use std::collections::BTreeMap;
 use std::fs::File;

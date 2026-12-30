@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Android manifest extraction from AXML or plain XML (`src/shiraz/manifest.py`).
+//! Android manifest extraction from AXML or plain XML.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// The subset of `python3 -m shiraz inspect` output the launcher uses.
+/// The subset of `shiraz inspect` output the launcher uses.
 /// The CLI prints a much larger report; unknown keys are ignored.
 public struct InspectReport: Decodable, Sendable, Equatable {
     public struct Manifest: Decodable, Sendable, Equatable {

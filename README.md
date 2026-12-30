@@ -27,17 +27,17 @@
 > [!WARNING]
 > **Run trusted APKs.** The Linux CLI uses a private filesystem for each app, with Landlock and seccomp enabled by default. It requires unprivileged user and mount namespaces. A host picker passes only the selected document to the app. Use `--no-network` to block direct network access. Display and media services remain available. Shiraz has different security boundaries from Android and from the packaged AppImage, macOS and Windows backends. See [SECURITY.md](SECURITY.md).
 
-## One runtime, four ways to use it
+## One runtime, five ways to use it
 
 | Interface | What it does | Best for |
 | --- | --- | --- |
 | **Shiraz Runtime** | The core CLI, standalone ART host (with warm standby daemon on Linux), framework layer, 15 NDK libraries, and native OS adapters ([development guide](docs/DEVELOPMENT.md)). | Running APKs directly on Linux/macOS desktops, installing desktop entries (`shiraz install-desktop`), and developing Android compatibility. |
-| **[Shiraz Builder](https://shiraz.foo/#builder)** | Packages an APK and the runtime into a standalone Linux **AppImage** or sandboxed **Flatpak** (`.flatpak`) directly in your browser using Go WebAssembly — your APK stays local ([guide](docs/BUILDER.md)). | Turning a supported APK into a single-file or sandboxed Linux desktop application with no upload. |
+| **[Shiraz Builder](https://shiraz.foo/#builder)** | Packages an APK and the runtime into a standalone Linux **AppImage** or sandboxed **Flatpak** (`.flatpak`) directly in your browser using Rust compiled to WebAssembly — your APK stays local ([guide](docs/BUILDER.md)). | Turning a supported APK into a single-file or sandboxed Linux desktop application with no upload. |
 | **[Shiraz Browser Runner](https://shiraz.foo/run/)** *(exp.)* | Runs supported pure-DEX and `arm64-v8a` APKs 100% client-side in your browser tab by executing Shiraz’s `aarch64` Linux runtime inside [pithings/unkernel](https://github.com/pithings/unkernel) (Linux 7.3 + `kwemu` on WebAssembly) with zero backend compute. | Dropping an APK into a modern browser (Chrome/Edge 137+, Firefox 153+, Safari 27+) with no server or install. |
 | **[Shiraz Web](docs/WEB.md)** | Runs an APK on a Linux host and streams its screen, touch, and keyboard to any browser over WebRTC. | Trying apps through a browser locally or on Linux phones from a host. |
 | **[Shiraz Launcher](macos/Launcher/README.md)** *(macOS, exp.)* | Native SwiftUI shelf for Apple Silicon Macs with per-app screen presets, F-Droid catalog browsing, Dock icons, and live console ([watch demo](https://shiraz.foo/#mac)). | Managing, configuring, and launching local APKs on Apple Silicon. |
 
-Builder creates standalone Linux applications, Web streams from a Linux host, and Launcher drives local runs on Apple Silicon. All of them share the Shiraz runtime and its recorded compatibility limits.
+The [Rust workspace](docs/RUST.md) supplies the host and packaging code. Web launches its adjacent Rust CLI. The browser worker and `shiraz pkg` use the same APK reader and package writers. The macOS launcher calls the CLI directly.
 
 ## How it works
 
@@ -49,7 +49,7 @@ Shiraz executes Android DEX bytecode with a standalone host build of **ART** (An
 
 | Layer | Role | Source |
 | --- | --- | --- |
-| `01` **Your APK** | Inspects the unmodified package, manifest, resources, and native ABIs. | [`src/shiraz/`](src/shiraz) |
+| `01` **Your APK** | Inspects the unmodified package, manifest, resources, and native ABIs. | [`shiraz-apk`](rust/crates/apk/shiraz-apk) |
 | `02` **ART** | Standalone host build executes DEX bytecode (interpreter, AOT, and warm standby pool on Linux). | [`scripts/bootstrap_runtime.py`](scripts/bootstrap_runtime.py) |
 | `03` **Android™ API layer** | All **4,445 / 4,445** Android 15 / API 35 `android.*` class surfaces across 49 packages in Java + ART boot jars (bounded per-subsystem behavior). | [`java/android/`](java/android) |
 | `04` **Native bridges** | All **15 / 15** tracked API 35 NDK C/C++ libraries (**887 / 887** audited symbols), JNI, Bionic compatibility, Skia, fonts, audio, SQLite, zero-copy EGL/GLES, Vulkan loader hooks, and guest ELF loading. | [`native/`](native) |
@@ -60,7 +60,7 @@ Shiraz executes Android DEX bytecode with a standalone host build of **ART** (An
 | Platform | State | Current scope & limits |
 | --- | --- | --- |
 | **Linux** (`x86_64`, `aarch64`) | Experimental · Primary | Prebuilt `x86_64` and `aarch64` browser base AppImages and Flatpak bases, the browser builder, and an `amd64` `shiraz-web` Debian package are published on [GitHub Releases](https://github.com/spectre-oss/shiraz/releases). 22 recorded apps across 8 engines ([tested applications](docs/tested.md), [compatibility tracker](https://shiraz.foo/compatibility/)) with behavioral limits documented. |
-| **macOS** (Apple Silicon) | Experimental · Active port | **67 verified / 7 partial / 18 open** items in [docs/macos_final_goal.md](docs/macos_final_goal.md) (closing Graphics & Metal/ANGLE 17/17; **220 PASS / 19 SKIPPED / 0 FAIL** across all 239 `api-probe` cases live under Seatbelt + `SHIRAZ_GUEST_LOADER=1` on `7565cacc`, with `hardware.camera_inventory` passing). Native `.app` embedding launcher & Cocoa main-thread rule, Darwin ARM64 `mterp` interpreter (`patches/art-darwin-mterp.patch`, `make macos-mterp-smoke`), Developer ID `--timestamp`/`TeamIdentifier`/`notarytool` code signing, `make macos-browser-base-check` (signed `Shiraz.app` -> Go/WASM sidecar ZIP round-trip), full SDL2 `GameController`/`CoreHaptics`/`ForceFeedback` gamepads + `View.requestPointerCapture()` (`SOURCE_MOUSE_RELATIVE`) + dual-motor rumble + 48-axis `MotionEvent` (completing Input & windowing 9/9), `AndroidKeyStore` AES/RSA/EC/HMAC persistence across OpenJDK & ART + Darwin `SecKeyCreateRandomKey` RSA keygen + `HostServerSocket`/`ApplicationTrustManager` fixes (completing Platform services 10/10), host-backed `EGL14` & `GLES20` (`glIsEnabled`/`glGetBufferParameteriv`), `CameraManager` host enumeration (`make macos-capture-api-smoke`) + Seatbelt `device-camera` allowance, synchronized `MediaPlayer` H.264/AAC A/V `Surface` playback + `AudioTrack.MODE_STATIC` & legacy channel masks (`make macos-playback-api-smoke`), zero-copy `IOSurface` swapchain & Seatbelt shader-cache/`LocalSocket` closures, Skia Ganesh GPU `RuntimeShader` (`SkRuntimeEffect`) & `RGB_565` `Bitmap.opacityDirty` optimization (`GpuCanvasSmoke`), Mach-O `__DATA,__interpose` host shims (completing OS Primitives 9/9), OpenSL ES `SLRecordItf` capture & effects (`BassBoost`, `EnvironmentalReverb`, `EffectSend`), `memfd_create`, Linux `FUTEX_WAKE_OP`, synthetic `/proc/{self/maps,self/exe,cpuinfo,meminfo}`, GDB/LLDB `__jit_debug_register_code`, 16 KiB Bionic RELRO boundary compat (`relro_boundary_16k=1`), readable `CLOCK_MONOTONIC_RAW`/CPU clocks, complete 15-library guest NDK map (`libaaudio.so`, `libmediandk.so`, `libGLESv1_CM.so`, 154 typed GLES2/3 exports in `libGLESv2.so`/`libGLESv3.so`, `AAsset_*` length/seek, `ASharedMemory_*`/`AHardwareBuffer_*` exports, `libvulkan.so`), `make macos-headless-check` & `make macos-runtime-deps-audit` (zero Homebrew runtime deps), live `CFRunLoop`-pumped `AVSpeechSynthesizer` PCM synthesis, pinned `libvpx v1.15.0` VP8 decode, `CAMetalLayer`/GLES1-gap/AHB-Mach-port/`ImageReader`-GPU closures, Room/`SQLiteDatabase` deadlock fix, Metal/`skia-ganesh` `mterp` runs verified across OsmAnd+ (`4.58 s` `WarmArtPool` / `9.83 s` warm / `10.98 s` cold first-frame medians; vector maps, RTL, search, routing/navigation, 468 MB HTTPS downloads, resize, persistence), F-Droid v2.0.2 (`rc=0` sandboxed launch; `1.71 s` `WarmArtPool` / `2.90 s` cold), Math, Editor, Crossword, SolitaireCG, 2048 (`406.46 ms` `WarmArtPool`), Dodge, Patolli, BobBall, Bouncy, and Telegram 13.2.1 auth, plus live MoltenVK v1.4.2 Metal Vulkan 1.1/1.2/1.4.357 (`Apple M2 Pro`, GPU-backed swapchain present/resize, 370-entry guest ELF64 Vulkan table, host + guest ELF GPU triangles in `macos-live-vulkan-check`, Java `PackageManager` `level=1`, and live interactive Godot 4.3 `Abra-Ca Bubble` splash/menu/cutscene/Level 1/pause/resize walkthrough). Building `libart-compiler.so` JIT, M5 hardened signing gate, and Linux/Waydroid parity remain open. |
+| **macOS** (Apple Silicon) | Experimental · Active port | **67 verified / 7 partial / 18 open** items in [docs/macos_final_goal.md](docs/macos_final_goal.md) (closing Graphics & Metal/ANGLE 17/17; **220 PASS / 19 SKIPPED / 0 FAIL** across all 239 `api-probe` cases live under Seatbelt + `SHIRAZ_GUEST_LOADER=1` on `7565cacc`, with `hardware.camera_inventory` passing). Native `.app` embedding launcher & Cocoa main-thread rule, Darwin ARM64 `mterp` interpreter (`patches/art-darwin-mterp.patch`, `make macos-mterp-smoke`), Developer ID `--timestamp`/`TeamIdentifier`/`notarytool` code signing, `make macos-browser-base-check` (signed `Shiraz.app` -> Rust/WASM sidecar ZIP round-trip), full SDL2 `GameController`/`CoreHaptics`/`ForceFeedback` gamepads + `View.requestPointerCapture()` (`SOURCE_MOUSE_RELATIVE`) + dual-motor rumble + 48-axis `MotionEvent` (completing Input & windowing 9/9), `AndroidKeyStore` AES/RSA/EC/HMAC persistence across OpenJDK & ART + Darwin `SecKeyCreateRandomKey` RSA keygen + `HostServerSocket`/`ApplicationTrustManager` fixes (completing Platform services 10/10), host-backed `EGL14` & `GLES20` (`glIsEnabled`/`glGetBufferParameteriv`), `CameraManager` host enumeration (`make macos-capture-api-smoke`) + Seatbelt `device-camera` allowance, synchronized `MediaPlayer` H.264/AAC A/V `Surface` playback + `AudioTrack.MODE_STATIC` & legacy channel masks (`make macos-playback-api-smoke`), zero-copy `IOSurface` swapchain & Seatbelt shader-cache/`LocalSocket` closures, Skia Ganesh GPU `RuntimeShader` (`SkRuntimeEffect`) & `RGB_565` `Bitmap.opacityDirty` optimization (`GpuCanvasSmoke`), Mach-O `__DATA,__interpose` host shims (completing OS Primitives 9/9), OpenSL ES `SLRecordItf` capture & effects (`BassBoost`, `EnvironmentalReverb`, `EffectSend`), `memfd_create`, Linux `FUTEX_WAKE_OP`, synthetic `/proc/{self/maps,self/exe,cpuinfo,meminfo}`, GDB/LLDB `__jit_debug_register_code`, 16 KiB Bionic RELRO boundary compat (`relro_boundary_16k=1`), readable `CLOCK_MONOTONIC_RAW`/CPU clocks, complete 15-library guest NDK map (`libaaudio.so`, `libmediandk.so`, `libGLESv1_CM.so`, 154 typed GLES2/3 exports in `libGLESv2.so`/`libGLESv3.so`, `AAsset_*` length/seek, `ASharedMemory_*`/`AHardwareBuffer_*` exports, `libvulkan.so`), `make macos-headless-check` & `make macos-runtime-deps-audit` (zero Homebrew runtime deps), live `CFRunLoop`-pumped `AVSpeechSynthesizer` PCM synthesis, pinned `libvpx v1.15.0` VP8 decode, `CAMetalLayer`/GLES1-gap/AHB-Mach-port/`ImageReader`-GPU closures, Room/`SQLiteDatabase` deadlock fix, Metal/`skia-ganesh` `mterp` runs verified across OsmAnd+ (`4.58 s` `WarmArtPool` / `9.83 s` warm / `10.98 s` cold first-frame medians; vector maps, RTL, search, routing/navigation, 468 MB HTTPS downloads, resize, persistence), F-Droid v2.0.2 (`rc=0` sandboxed launch; `1.71 s` `WarmArtPool` / `2.90 s` cold), Math, Editor, Crossword, SolitaireCG, 2048 (`406.46 ms` `WarmArtPool`), Dodge, Patolli, BobBall, Bouncy, and Telegram 13.2.1 auth, plus live MoltenVK v1.4.2 Metal Vulkan 1.1/1.2/1.4.357 (`Apple M2 Pro`, GPU-backed swapchain present/resize, 370-entry guest ELF64 Vulkan table, host + guest ELF GPU triangles in `macos-live-vulkan-check`, Java `PackageManager` `level=1`, and live interactive Godot 4.3 `Abra-Ca Bubble` splash/menu/cutscene/Level 1/pause/resize walkthrough). Building `libart-compiler.so` JIT, M5 hardened signing gate, and Linux/Waydroid parity remain open. |
 | **Windows** (`x64`, `arm64`) | Experimental · Foundation | **34 verified / 3 partial / 0 open** items in [docs/windows_final_goal.md](docs/windows_final_goal.md) (CI-verified SDL2 Win32 presentation, live `HWND` D3D11 swapchain & Per-Monitor V2 DPI smoke `WIN32_D3D11_WINDOW_RENDER_OK` closing Graphics & DXGI/Vulkan 7/7, DXGI, `libvulkan.dll` GPU swapchain & Vulkan 1.1/Surface2, WASAPI, Media Foundation decode + `IMFSourceReader` camera capture, DirectWrite, `HostContentPicker` WinForms `OpenFileDialog` CI closing Platform services 8/8, portable/MSIX bundler, plus cross-platform tested Win32 ART `NativeBridge` v3 + guest ELF `SysV ↔ Win64` thunks, and pinned `patches/art-win32-build.patch` + `bootstrap_windows.py` orchestrator). Live Win32 `libart.dll` execution remains open. |
 | **Linux phones** | Future goal | Long-term target. `aarch64` base AppImages/Flatpaks build in CI and Shiraz Web targets mobile touch and keyboard controls, but phone-level compatibility is not yet established. |
 
@@ -156,12 +156,17 @@ and [measured results](docs/tested.md#linux-window-reopens).
 ### Build from source or use the browser
 
 - **Package an AppImage or Flatpak in your browser:** Open [Shiraz Builder](https://shiraz.foo/#builder) — no upload, everything runs locally in WebAssembly ([Builder guide](docs/BUILDER.md)).
-- **Run apps through a browser:** Install the `shiraz-web` `.deb` package from [Releases](https://github.com/spectre-oss/shiraz/releases) or run `go-server` from source ([Web setup guide](docs/WEB.md)).
+- **Run apps through a browser:** Install the `shiraz-web` `.deb` package from [Releases](https://github.com/spectre-oss/shiraz/releases) or run `make web-run` from source ([Web setup guide](docs/WEB.md)).
 - **Build and run from source:** With runtime dependencies prepared (see [development guide](docs/DEVELOPMENT.md) and [Makefile](Makefile)):
 
 ```sh
-# Build runtime and run an APK directly on Linux
-make build
+# Build the CLI, web server, source tools and browser assembler
+rustup target add wasm32-unknown-unknown
+make products
+./bin/shiraz --version
+
+# Prepare ART and native dependencies first when running an APK on Linux
+make runtime
 make run APK=/absolute/path/application.apk
 
 # Build a single-file Rust CLI for the native Linux CPU
@@ -174,7 +179,7 @@ make appimage APK=/absolute/path/application.apk
 make flatpak APK=/absolute/path/application.apk
 
 # Or install a per-APK desktop entry (Linux .desktop, macOS ~/Applications, Windows Start Menu)
-python3 -m shiraz install-desktop /absolute/path/application.apk
+./bin/shiraz install-desktop /absolute/path/application.apk
 ```
 
 The standalone build needs the Linux runtime and packaging prerequisites,
@@ -467,8 +472,8 @@ shiraz run build/play-maps/fixture.apk --enable-google-services --no-network
 To verify and fetch an open-source APK from F-Droid using Shiraz's pinned repository check:
 
 ```sh
-python3 -m shiraz fdroid sync --cache fdroid
-python3 -m shiraz fdroid fetch org.example.app --cache fdroid --output app.apk
+./bin/shiraz fdroid sync --cache fdroid
+./bin/shiraz fdroid fetch org.example.app --cache fdroid --output app.apk
 ```
 
 On Apple Silicon macOS, build the native app shelf with `make launcher-app` — see [macOS Launcher](macos/Launcher/README.md) and the [macOS checklist](docs/macos_final_goal.md).
@@ -480,9 +485,9 @@ On Apple Silicon macOS, build the native app shelf with `make launcher-app` — 
 
   ```sh
   # Sandboxed by default across CLI, install-desktop, daemon, and AppImages:
-  PYTHONPATH=src python3 -m shiraz run /absolute/path/application.apk --no-network
+  ./bin/shiraz run /absolute/path/application.apk --no-network
   # Explicitly opt out for debugging only:
-  PYTHONPATH=src python3 -m shiraz run /absolute/path/application.apk --no-sandbox
+  ./bin/shiraz run /absolute/path/application.apk --no-sandbox
   ```
 
   The Linux CLI requires user and mount namespaces, Landlock and seccomp. The standalone build contains its own helper. For development builds, `make build` includes the helper and requires Cargo. The other platforms use their native confinement backends.
@@ -498,7 +503,7 @@ On Apple Silicon macOS, build the native app shelf with `make launcher-app` — 
 - **Native-only ABI splits (`--native-split`):**
 
   ```sh
-  PYTHONPATH=src python3 -m shiraz run base.apk --native-split split_config.arm64_v8a.apk
+  ./bin/shiraz run base.apk --native-split split_config.arm64_v8a.apk
   ```
 
   Accepts a matching native-only ABI split without modifying the APKs. Package/version mismatches and code or resource splits are rejected. This is not general APKM installation support.
@@ -529,13 +534,14 @@ Yes — up-to-date machine-readable summaries are published at [`llms.txt`](http
 
 | Topic | Guide |
 | --- | --- |
+| Rust workspace, commands and migration | [docs/RUST.md](docs/RUST.md) |
 | Full documentation index | [docs/README.md](docs/README.md) |
 | Cross-platform host architecture (Linux, macOS, Windows) | [docs/cross_platform.md](docs/cross_platform.md) |
 | Setup, architecture, builds, and tests | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | Observed app results and limits | [docs/tested.md](docs/tested.md) |
 | Live compatibility & API 35/NDK tracker | [shiraz.foo/compatibility/](https://shiraz.foo/compatibility/) |
 | Comparison with ATL, ACL, a4l, Mac.apk, apklayer, Innkeeper | [shiraz.foo/compare/](https://shiraz.foo/compare/) |
-| Browser AppImage & Flatpak builder (Go/WASM) | [docs/BUILDER.md](docs/BUILDER.md) |
+| Browser AppImage, Flatpak and macOS builder (Rust/WASM) | [docs/BUILDER.md](docs/BUILDER.md) |
 | WebRTC browser runner | [docs/WEB.md](docs/WEB.md) |
 | macOS Launcher (SwiftUI) | [macos/Launcher/README.md](macos/Launcher/README.md) |
 | Android API 35 Java roadmap (4,445 classes) | [docs/framework_final_goal.md](docs/framework_final_goal.md) |

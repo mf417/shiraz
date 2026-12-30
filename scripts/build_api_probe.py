@@ -9,7 +9,6 @@ import platform
 import shutil
 import struct
 import subprocess
-import sys
 import zipfile
 from pathlib import Path
 
@@ -18,7 +17,6 @@ from build_apk_fixture import TOOLS, tools
 from probe_tls_fixtures import generate as tls_fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
 
 SOURCE = ROOT / 'tests/api-probe'
 

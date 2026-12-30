@@ -9,10 +9,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-/// Maximum number of queued input lines per running session (matches `go-server`).
+/// Maximum number of queued input lines per running session.
 pub const MAX_INPUT_COMMANDS: usize = 90_000;
 
-/// Maximum byte size of the live input file (matches `go-server`: 7 MiB).
+/// Maximum byte size of the live input file.
 pub const MAX_INPUT_FILE_BYTES: u64 = 7 * 1024 * 1024;
 
 /// Maximum byte length of a single text command payload.
@@ -168,7 +168,7 @@ fn go_quote(s: &str) -> String {
 
 /// Validate a [`ControlCommand`] and format it as Shiraz live-input lines.
 ///
-/// Mirrors every action case from `go-server/main.go`'s `sendInput`:
+/// Encode control actions for the Shiraz live input stream.
 /// `fingerdown`, `fingermove`, `fingerup`, `tab`, `back`, `text`, `enter`,
 /// `keydown`, `keyup`, `portrait`, `landscape`, and `stop`.
 pub fn format_input_line(cmd: &ControlCommand) -> Result<String, ControlError> {

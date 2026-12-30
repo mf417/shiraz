@@ -32,10 +32,9 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: landing/package-lock.json
-      - uses: actions/setup-go@v6
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          go-version-file: go-wasm/go.mod
-          cache: false
+          targets: wasm32-unknown-unknown
       - name: Install and check the website
         run: |
           npm ci --prefix landing
@@ -52,7 +51,7 @@ jobs:
         run: |
           ./node_modules/.bin/playwright install --with-deps chromium --only-shell
           ./node_modules/.bin/playwright test tests/guides.spec.js
-          ./node_modules/.bin/playwright test tests/site.spec.js -g 'browser APK runner'
+          ./node_modules/.bin/playwright test tests/site.spec.js -g 'browser APK runner|builder'
       - name: Add latest published runtime with verified checksums
         env:
           GH_TOKEN: ${{ github.token }}

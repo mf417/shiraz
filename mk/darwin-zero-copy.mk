@@ -64,13 +64,13 @@ macos-zero-copy-shim-test: $(MACOS_OUT)/test-egl-shim-window $(addprefix $(MACOS
 	@$(MAKE) --no-print-directory macos-egl-shim-no-angle-test
 
 # The continuous animated fixture (DESIGN-v2 section 7.2).
-build/macos-apk/gles-anim.apk: tests/macos-apk-gles-anim/AndroidManifest.xml tests/macos-apk-gles-anim/GlesAnimActivity.java scripts/build_macos_fixture.py scripts/build_apk_fixture.py src/shiraz/apk.py src/shiraz/host_layout.py $(MACOS_ART_HOST)/bin/dx
+build/macos-apk/gles-anim.apk: tests/macos-apk-gles-anim/AndroidManifest.xml tests/macos-apk-gles-anim/GlesAnimActivity.java scripts/build_macos_fixture.py scripts/build_apk_fixture.py scripts/shiraz_build/cli.py scripts/shiraz_build/layout.py $(MACOS_ART_HOST)/bin/dx | cli
 	python3 scripts/build_macos_fixture.py --fixture gles-anim
 macos-apk-gles-anim-fixture: build/macos-apk/gles-anim.apk
 
 # App runs use the same runtime prerequisites as the windowed GLES smokes.
 MACOS_ZC_RUN_DEPS := $(MACOS_RUNTIME_GLES_SMOKE_DEPS) build/macos-apk/gles-anim.apk
-MACOS_ZC_GATE = PYTHONPATH=src python3 scripts/zero_copy_gates.py
+MACOS_ZC_GATE = python3 scripts/zero_copy_gates.py
 
 # T1 + T2 (R): the existing gles fixture, counter run (no presenter reads), require arm.
 macos-zero-copy-window-smoke: $(MACOS_ZC_RUN_DEPS)

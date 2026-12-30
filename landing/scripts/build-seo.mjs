@@ -46,7 +46,7 @@ Snapshot version: v${version} (data updated ${inventory.updated}).
   - **Windows (x64, ARM64 — experimental foundation):** ${winHost.progress.verified} verified, ${winHost.progress.partial} partial, ${winHost.progress.open} open items (CI-verified Win32 primitives, SDL2 presentation/IME/clipboard/gamepads, live HWND D3D11 swapchain & Per-Monitor V2 DPI smoke closing Graphics & DXGI/Vulkan 7/7, DXGI shared AHB, \`libvulkan.dll\`, WASAPI AAudio/OpenSL ES, Media Foundation decode + \`IMFSourceReader\` camera capture, DirectWrite, Platform services 8/8, Job Object/Restricted Token sandbox, portable/MSIX bundler; partial foundations for Win32 ART \`NativeBridge\` v3 + guest ELF/SysV↔Win64 thunks, pinned \`patches/art-win32-build.patch\` + \`bootstrap_windows.py\` ART orchestrator, and live physical webcam capture). Live Win32 \`libart.dll\` execution remains open.
 - **Recorded apps:** ${compat.applications.length} apps (${partialApps} Partial, ${blockedApps} Blocked, ${historicalApps} Historical) across 8 engines (Android framework, Flutter, React Native, Unity, libGDX, Godot, SDL, Arc).
 - **Behavioral API probe:** ${probeSummary}.
-- **Packaging:** Browser-based Go/WASM Builder produces standalone Linux AppImages, sandboxed Flatpak (\`.flatpak\`) bundles (with Digitalis ARM64 bundling support), and unmodified signed macOS \`.app\` sidecar zips locally without uploading the APK; CLI also supports \`--digitalis\` ARM64-on-x86_64 bundling, builds signed macOS \`.app\` and Windows portable/MSIX bundles, and runs \`shiraz install-desktop\`.
+- **Packaging:** Browser-based Rust/Wasm Builder produces standalone Linux AppImages, sandboxed Flatpak (\`.flatpak\`) bundles (with Digitalis ARM64 bundling support), and unmodified signed macOS \`.app\` sidecar zips locally without uploading the APK; CLI also supports \`--digitalis\` ARM64-on-x86_64 bundling, builds signed macOS \`.app\` and Windows portable/MSIX bundles, and runs \`shiraz install-desktop\`.
 
 ## Explicit Boundaries (Do Not Misstate)
 
@@ -77,7 +77,7 @@ Snapshot version: v${version} (data updated ${inventory.updated}).
 - [NDK Libraries Goal](${REPO}/blob/main/docs/ndk_final_goal.md): All 15 tracked API 35 NDK libraries (887 symbols).
 - [macOS Native Goal](${REPO}/blob/main/docs/macos_final_goal.md): Apple Silicon checklist and OsmAnd+ walkthrough notes.
 - [Windows Native Goal](${REPO}/blob/main/docs/windows_final_goal.md): Win32/DXGI/WASAPI/MSIX checklist and CI coverage.
-- [Browser Builder Guide](${REPO}/blob/main/docs/BUILDER.md): Client-side Go/WASM AppImage and Flatpak assembly.
+- [Browser Builder Guide](${REPO}/blob/main/docs/BUILDER.md): Client-side Rust/Wasm AppImage and Flatpak assembly.
 - [Shiraz Web Guide](${REPO}/blob/main/docs/WEB.md): Streaming apps over WebRTC to any browser or Linux phone.
 - [Security Model](${REPO}/blob/main/SECURITY.md): Isolation boundaries and safe testing guidance.
 `;
@@ -132,7 +132,7 @@ ${ndk.libraries.map(l => `- \`${l.library}\`: ${l.present}/${l.reference} symbol
 Shiraz executes Android DEX bytecode on a standalone host build of ART (Android Runtime) and translates Android framework, resource, and NDK calls directly into host OS APIs using SDL2, EGL/GLES (GBM/DMA-BUF zero-copy on Linux, ANGLE-Metal IOSurface on macOS), and native audio/IPC bridges. Unlike Waydroid or Android Emulator, Shiraz does not boot an Android OS image, does not require a virtual machine, and does not require the Linux binder kernel module or root access.
 
 ### How do I convert an Android APK into a Linux AppImage or Flatpak?
-Open Shiraz Builder at ${SITE}/#builder, choose your CPU architecture (x86_64 or ARM64) and output format (AppImage or sandboxed Flatpak \`.flatpak\`), select your local APK file, and click Build. Assembly runs locally in your browser via Go WebAssembly against a SHA-256-verified runtime base — the APK never leaves your device. From source, run \`make appimage APK=/path/to/app.apk\` or \`make flatpak APK=/path/to/app.apk\`.
+Open Shiraz Builder at ${SITE}/#builder, choose your CPU architecture (x86_64 or ARM64) and output format (AppImage or sandboxed Flatpak \`.flatpak\`), select your local APK file, and click Build. Assembly runs locally in your browser via Rust WebAssembly against a SHA-256-verified runtime base — the APK never leaves your device. From source, run \`make appimage APK=/path/to/app.apk\` or \`make flatpak APK=/path/to/app.apk\`.
 
 ### How does Shiraz compare to ATL, Mac.apk, and Waydroid?
 - **vs. Waydroid / Android Emulator:** Waydroid boots a full LineageOS container requiring kernel binder; Shiraz runs only the app with no OS boot or binder module, trading full-Android breadth for desktop-native footprint.

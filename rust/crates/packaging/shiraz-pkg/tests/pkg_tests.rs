@@ -21,9 +21,7 @@ use shiraz_pkg::appimage::{
     build_files_sha256_json, build_overlay_tar_gz, decode_shiraz01_footer, encode_shiraz01_footer,
     extract_shiraz01_payload, is_guest_liblog_collision, library_scan_order, needs_digitalis,
 };
-use shiraz_pkg::deb::{
-    AR_MAGIC, DebConfig, build_deb_bytes, parse_ar_members, render_shiraz_web_service,
-};
+use shiraz_pkg::deb::{AR_MAGIC, DebConfig, build_deb_bytes, parse_ar_members, web_package};
 use shiraz_pkg::flatpak::{FlatpakBuildOptions, assemble_flatpak_from_base};
 use shiraz_pkg::macos_bundle::{
     MacOsBundleConfig, MacOsEntitlements, MacOsSidecarManifest, SIDECAR_FORMAT,
@@ -96,6 +94,7 @@ fn make_synthetic_shirazfp(architecture: &str, digitalis: bool) -> Vec<u8> {
         meta: hex_encode(&dirmeta),
     };
     let index = FlatpakBaseIndex {
+        launcher: "shiraz-appimage-run".to_owned(),
         version: "0.1.0".to_owned(),
         architecture: architecture.to_owned(),
         digitalis,
@@ -197,13 +196,14 @@ fn appimage_digitalis_metadata_and_apk_assembly() {
         "com.example.dig",
         &[("lib/arm64-v8a/libnative.so", &make_elf_so(183))],
     );
-    let base = b"\x7fELF-base-image";
+    let base = b"\x7fELF\x02\x01............\x3e\x00\0SHIRAZ-RUST-BASE-1 x86_64 0.2.0\n";
     let opts = AppImageBuildOptions {
         architecture: "x86_64".to_owned(),
         version: "0.2.0".to_owned(),
         name: Some("DigApp".to_owned()),
         digitalis: true,
     };
+    assert!(assemble_appimage_from_apk(b"\x7fELF-legacy", &apk, &opts).is_err());
     let (image, footer, meta) =
         assemble_appimage_from_apk(base, &apk, &opts).expect("assemble appimage from apk");
     assert!(meta.digitalis);
@@ -320,14 +320,16 @@ fn flatpak_round_trip_and_no_internet_strips_network() {
 
 #[test]
 fn deb_ar_archive_members_and_control_contents() {
-    let mut cfg = DebConfig::new(
-        "shiraz-web",
-        "0.1.0-1",
-        "amd64",
-        "shiraz-web",
-        b"#!/bin/sh\necho ok\n".to_vec(),
-    );
-    cfg.systemd_unit = Some(render_shiraz_web_service().to_owned());
+    let generic = DebConfig::new("example", "1.2.3", "amd64", "example", vec![0]);
+    let generic_deb = build_deb_bytes(&generic).unwrap();
+    let generic_parts = parse_ar_members(&generic_deb).unwrap();
+    let mut generic_control = Archive::new(GzDecoder::new(Cursor::new(&generic_parts[1].1)));
+    assert_eq!(generic_control.entries().unwrap().count(), 1);
+    let cfg = web_package("0.1.0-1", "amd64", b"web".to_vec(), b"standalone".to_vec());
+    let service = cfg.systemd_unit.as_ref().unwrap();
+    assert!(service.contains("StateDirectory=shiraz-web"));
+    assert!(service.contains("--listen 127.0.0.1:8080"));
+    assert!(!cfg.postinst.as_ref().unwrap().contains("chown"));
 
     let deb_bytes = build_deb_bytes(&cfg).expect("build deb");
     assert!(deb_bytes.starts_with(AR_MAGIC));
@@ -374,6 +376,7 @@ fn deb_ar_archive_members_and_control_contents() {
         })
         .collect();
     assert!(data_names.iter().any(|n| n.ends_with("usr/bin/shiraz-web")));
+    assert!(data_names.iter().any(|n| n.ends_with("usr/bin/shiraz-cli")));
     assert!(
         data_names
             .iter()

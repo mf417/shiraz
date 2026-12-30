@@ -1,6 +1,7 @@
 <script>
   // SPDX-License-Identifier: GPL-3.0-only
   import { onMount } from 'svelte';
+  import { runBuilder } from './apk-inspector.js';
   import { resolve } from '$app/paths';
   const base = resolve('/').replace(/\/$/, '');
   let format = $state('appimage');
@@ -16,7 +17,7 @@
   let busy = $state(false);
   let status = $state('Ready. Select an APK to begin.');
   let state = $state('');
-  let wasmReady;
+  const builder = new AbortController();
   let request = 0;
   let downloadUrl;
   let revokeTimer;
@@ -69,7 +70,7 @@
       if (current !== request) return;
       manifest = {...entry, version: data.version, format: selectedFormat, architecture: selectedArch};
       releaseVersion = `v${data.version}`;
-      releaseDetail = `${selectedFormat === 'appimage' ? 'Shiraz Rust' : 'Shiraz'} · ${selectedArch} · ${formatLabel(selectedFormat)} · ${(entry.base_size / 1048576).toFixed(0)} MiB · SHA-256 checked before packaging`;
+      releaseDetail = `Shiraz Rust · ${selectedArch} · ${formatLabel(selectedFormat)} · ${(entry.base_size / 1048576).toFixed(0)} MiB · SHA-256 checked before packaging`;
     } catch {
       if (current !== request) return;
       releaseVersion = 'Local base available';
@@ -83,27 +84,6 @@
     }
   }
 
-  async function loadWasm() {
-    if (!globalThis.Go) {
-      await new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = `${base}/${__SHIRAZ_CLIENT_ASSETS__.go}`;
-        script.onload = resolve;
-        script.onerror = () => { script.remove(); reject(new Error('Cannot load the builder runtime. Please reload and try again.')); };
-        document.head.append(script);
-      });
-    }
-    const go = new globalThis.Go();
-    const response = await fetch(`${base}/${__SHIRAZ_CLIENT_ASSETS__.inspector}`);
-    if (!response.ok) throw new Error(`Builder download failed: HTTP ${response.status}`);
-    const {instance} = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
-    // Go registers the synchronous assembly entry points before yielding.
-    go.run(instance).catch(() => {});
-    if (typeof globalThis.shirazBuildFromApk !== 'function' || typeof globalThis.shirazBuildFlatpakFromApk !== 'function') {
-      throw new Error('Builder did not initialize.');
-    }
-  }
-
   async function assemble() {
     if (!apkFile?.[0]) { status = 'Select an APK to begin.'; state = 'error'; return; }
     const selectedFormat = format;
@@ -113,12 +93,6 @@
     busy = true;
     state = '';
     try {
-      status = 'Preparing builder…';
-      wasmReady ??= loadWasm().catch(error => { wasmReady = null; throw error; });
-      await wasmReady;
-      if (selectedFormat === 'macos' && typeof globalThis.shirazBuildMacAppFromApk !== 'function') {
-        throw new Error('Builder runtime does not support macOS sidecar packaging.');
-      }
       let version, bytes;
       const local = baseFile?.[0];
       if (local) {
@@ -168,23 +142,15 @@
         const digest = [...new Uint8Array(hash)].map(byte => byte.toString(16).padStart(2, '0')).join('');
         if (digest !== selected.base_sha256) throw new Error('Base checksum mismatch.');
       }
-      status = 'Reading APK…';
-      const apk = await apkFile[0].arrayBuffer();
-      if (apk.byteLength !== apkFile[0].size || apk.byteLength < 4 || new Uint8Array(apk)[0] !== 80 || new Uint8Array(apk)[1] !== 75) {
-        throw new Error('Select a complete APK/ZIP file.');
-      }
       status = selectedFormat === 'flatpak'
         ? 'Assembling Flatpak…'
         : selectedFormat === 'macos'
           ? 'Assembling macOS sidecar ZIP…'
           : 'Assembling AppImage…';
-      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
-      const result = selectedFormat === 'flatpak'
-        ? globalThis.shirazBuildFlatpakFromApk(new Uint8Array(bytes), new Uint8Array(apk), version, {allowNetwork: selectedNetwork})
-        : selectedFormat === 'macos'
-          ? globalThis.shirazBuildMacAppFromApk(new Uint8Array(bytes), new Uint8Array(apk), version, {allowNetwork: selectedNetwork, sandbox: selectedSandbox})
-          : globalThis.shirazBuildFromApk(new Uint8Array(bytes), new Uint8Array(apk), version);
-      if (result.error) throw new Error(result.error);
+      const options = { format: selectedFormat, version };
+      if (selectedFormat !== 'appimage') options.allowNetwork = selectedNetwork;
+      if (selectedFormat === 'macos') options.sandbox = selectedSandbox;
+      const result = await runBuilder(base, apkFile[0], options, bytes, builder.signal);
       if (result.architecture !== selectedArch) throw new Error('Base architecture does not match the selected device.');
       const filename = selectedFormat === 'flatpak'
         ? (result.filename || `${result.appId}-Shiraz-${version}-${selectedArch}.flatpak`)
@@ -210,7 +176,7 @@
   }
   onMount(() => {
     loadRelease();
-    return () => { request++; clearTimeout(revokeTimer); if (downloadUrl) URL.revokeObjectURL(downloadUrl); };
+    return () => { builder.abort(); request++; clearTimeout(revokeTimer); if (downloadUrl) URL.revokeObjectURL(downloadUrl); };
   });
 </script>
 

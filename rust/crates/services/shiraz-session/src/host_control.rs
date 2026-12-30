@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Private parent-owned stdio control server (`protocol: 1`) for `HostSession`
-//! (`src/shiraz/host_control.py`).
 
 use std::io::{BufRead, Write};
 use std::path::Path;

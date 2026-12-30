@@ -163,7 +163,7 @@ final class FrameworkAttributes {
   case "visibility":return 0x010100dc;
   case "weightSum":return 0x01010128;
   case "width":return 0x01010159;
-  // Additional public constructor IDs from src/shiraz/android_attributes.py.
+  // Additional public constructor IDs shared with the Rust attribute table.
   case "accessibilityLiveRegion":return 0x010103ee;
   case "addStatesFromChildren":return 0x010100f0;
   case "autofillHints":return 0x01010556;

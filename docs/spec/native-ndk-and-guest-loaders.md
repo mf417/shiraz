@@ -1,5 +1,8 @@
 # Native NDK Libraries, OS Bridges, Guest Loaders & Patch Catalog
 
+> This versioned specification records the original design. Removed files link
+> to the pre-migration revision. For current work see [NDK crates](../../rust/crates/ndk), [host bridges](../../rust/crates/host) and the [workspace guide](../RUST.md).
+
 Technical specification for Shiraz `0.363.2` ([VERSION](../../VERSION)) covering the 15 tracked Android API 35 NDK shared libraries (887 audited C symbols), host OS JNI/IPC/Looper/SQLite/resource bridges, Linux `LD_PRELOAD` + Bionic linker integration, Digitalis ARM64-on-`x86_64` `NativeBridge` v3 proxies, macOS Apple Silicon and Windows guest ELF64 loaders/OS shims, and the 58-patch `patches/` tree.
 
 ---
@@ -152,7 +155,7 @@ Verified by [audit_ndk_apis.py](../../scripts/audit_ndk_apis.py) (`--require-com
 
 ### 3.2 `LD_PRELOAD` Platform Symbol Export Model & Bionic Linker Integration
 
-In [runtime.py](../../src/shiraz/runtime.py), Linux launches expose Android platform symbols in process-wide global scope by prepending four libraries to `LD_PRELOAD` (because ART's `System.load` uses `RTLD_LOCAL`, which would hide `AAssetManager_*` and `ANativeWindow_*` from guest DSOs):
+In [runtime.py](https://github.com/spectre-oss/shiraz/blob/7a96b372c01db4f8dcebaddb55336564b21c5ac3/src/shiraz/runtime.py), Linux launches expose Android platform symbols in process-wide global scope by prepending four libraries to `LD_PRELOAD` (because ART's `System.load` uses `RTLD_LOCAL`, which would hide `AAssetManager_*` and `ANativeWindow_*` from guest DSOs):
 1. `build/libshiraz-android-process.so` ([android_process_compat.c](../../native/android_process_compat.c))
 2. `build/libandroid.so`
 3. `build/libshiraz-resources.so` ([resources.cpp](../../native/resources.cpp))

@@ -117,7 +117,6 @@ pub(crate) fn install_darwin_app(
     safe_name: &str,
     icon_path: Option<&Path>,
     cmd_parts: &[String],
-    pythonpath: Option<&str>,
     version: &str,
     try_icns_convert: bool,
 ) -> Result<(PathBuf, Option<PathBuf>, PathBuf)> {
@@ -217,12 +216,6 @@ pub(crate) fn install_darwin_app(
     atomic_write_file(&plist_path, plist_xml.as_bytes(), 0o644, false)?;
 
     let mut script_lines = vec!["#!/bin/sh".to_owned(), "set -eu".to_owned()];
-    if let Some(pp) = pythonpath.filter(|s| !s.is_empty()) {
-        script_lines.push(format!(
-            "export PYTHONPATH={}:\"${{PYTHONPATH:-}}\"",
-            sh_quote(pp)
-        ));
-    }
     let quoted_cmd = cmd_parts
         .iter()
         .map(|a| sh_quote(a))

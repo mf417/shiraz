@@ -1,57 +1,27 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Measure cold, warm, and warm-pool APK startup latency to first interactive frame."""
+"""Measure first draw on cold and cached launches and presentation on resident launches."""
 
 from __future__ import annotations
 
 import argparse
-from contextlib import ExitStack
 import json
 import math
 import os
 from pathlib import Path
 import platform
 import selectors
-import shutil
 import signal
 import statistics
 import subprocess
-import sys
 import tempfile
 import time
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence
+
+from shiraz_build.bench import stage_runtime
+from shiraz_build.cli import CLI, inspect_apk
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC_DIR = ROOT / 'src'
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
-
-from shiraz.apk import inspect_apk  # noqa: E402
-from shiraz.manifest_flags import normalize  # noqa: E402
-from shiraz.package_registry import PackageRegistry  # noqa: E402
-from shiraz.runtime import (  # noqa: E402
-    HOST,
-    activity_process_name,
-    host_system,
-    prepare_direct_activity,
-)
-from shiraz.service_broker import ServiceBroker  # noqa: E402
-from shiraz.warm_pool import WarmArtPool, warm_pool_available  # noqa: E402
-
-ENV_FORWARD_PREFIXES = (
-    'SHIRAZ_',
-    'SDL_',
-    'WAYLAND_',
-    'DBUS_',
-    'ANDROID_',
-    'XDG_',
-    'BIONIC_',
-    'FONTCONFIG_',
-    'MTL_',
-    'VK_',
-    'MVK_',
-)
-ENV_FORWARD_KEYS = ('HOME', 'TMPDIR')
 
 
 def parse_first_frame_marker(line: str) -> bool:
@@ -79,36 +49,6 @@ def summarize_samples(values: Sequence[float]) -> Dict[str, Optional[float]]:
     }
 
 
-def stash_directories(paths: Sequence[Path], stash_root: Path) -> List[Tuple[Path, Optional[Path]]]:
-    """Move any existing target paths into stash_root and track absent ones for cleanup."""
-    stash_root = Path(stash_root)
-    stash_root.mkdir(parents=True, exist_ok=True)
-    records: List[Tuple[Path, Optional[Path]]] = []
-    for index, raw_path in enumerate(paths):
-        target = Path(raw_path)
-        if target.exists():
-            backup = stash_root / str(index) / target.name
-            backup.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(target), str(backup))
-            records.append((target, backup))
-        else:
-            records.append((target, None))
-    return records
-
-
-def restore_directories(records: Sequence[Tuple[Path, Optional[Path]]]) -> None:
-    """Restore stashed paths and remove any paths newly created during benchmarking."""
-    for target, backup in records:
-        target = Path(target)
-        if target.is_symlink() or target.is_file():
-            target.unlink(missing_ok=True)
-        elif target.is_dir():
-            shutil.rmtree(target, ignore_errors=True)
-        if backup is not None and Path(backup).exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(backup), str(target))
-
-
 def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     """Parse CLI arguments for the startup latency benchmark."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -119,6 +59,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
         default='all',
         help='Benchmark mode to execute',
     )
+    parser.add_argument('--use-sdk', type=int, choices=(27, 32, 33), default=32)
     parser.add_argument('--runs', type=int, default=3, help='Measured iterations per mode')
     parser.add_argument('--frames', type=int, default=3, help='Frame limit per launch')
     parser.add_argument('--width', type=int, default=360, help='Logical surface width')
@@ -146,7 +87,6 @@ def _build_runtime_env(
     *, base_env: Dict[str, str], headless: bool, has_native_abis: bool
 ) -> Dict[str, str]:
     env = dict(base_env)
-    env['PYTHONPATH'] = str(SRC_DIR)
     env['SHIRAZ_TRACE_FRAMES'] = '1'
     if headless:
         env['SDL_VIDEODRIVER'] = 'dummy'
@@ -162,14 +102,6 @@ def _build_runtime_env(
         env['SHIRAZ_CANVAS'] = 'gpu'
         env['SDL_RENDER_DRIVER'] = 'opengles2'
     return env
-
-
-def _clear_paths(paths: Sequence[Path]) -> None:
-    for path in paths:
-        if path.is_symlink() or path.is_file():
-            path.unlink(missing_ok=True)
-        elif path.is_dir():
-            shutil.rmtree(path, ignore_errors=True)
 
 
 def _extract_field(line: str, prefix: str) -> Optional[str]:
@@ -287,11 +219,11 @@ def _run_cli_launch(
     env: Dict[str, str],
 ) -> Dict[str, object]:
     command = [
-        sys.executable,
-        '-m',
-        'shiraz',
+        str(CLI),
         'run',
         str(apk),
+        '--use-sdk',
+        str(args.use_sdk),
         '--frames',
         str(args.frames),
         '--width',
@@ -331,180 +263,77 @@ def _summarize_mode(samples: Sequence[Dict[str, object]]) -> Dict[str, object]:
     }
 
 
-def _benchmark_warm_pool(
-    apk: Path,
-    report: Dict[str, object],
-    manifest: Dict[str, object],
-    args: argparse.Namespace,
-    run_env: Dict[str, str],
-    bench_root: Path,
-) -> Dict[str, object]:
-    if not warm_pool_available(ROOT):
-        return {
-            'available': False,
-            'reason': 'WarmArtPool artifacts are unavailable',
-            'samples': [],
-            'first_frame_summary': summarize_samples([]),
-            'exit_summary': summarize_samples([]),
-            'failures': 0,
-        }
+def _benchmark_warm_pool(apk, args, env, work):
+    """Measure show requests through the actual Linux resident window protocol."""
+    if platform.system() != 'Linux':
+        return dict(_summarize_mode([]), available=False, reason='Resident windows require Linux')
+    command = [
+        CLI,
+        'run',
+        apk,
+        '--width',
+        str(args.width),
+        '--height',
+        str(args.height),
+        '--use-sdk',
+        str(args.use_sdk),
+        '--warm',
+    ]
 
-    saved_env = dict(os.environ)
-    reg_dir = bench_root / 'warm-pool-registry'
-    if reg_dir.exists():
-        shutil.rmtree(reg_dir)
-    reg_dir.mkdir(parents=True, mode=0o700)
+    def control(action):
+        status = subprocess.run(
+            [*command, action],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=args.timeout,
+            check=True,
+        )
+        return status.stdout.strip()
 
-    package = manifest['package']
-    launcher = manifest.get('launcher_activities') or []
-    if not launcher:
-        return {
-            'available': False,
-            'reason': 'APK has no launcher activity',
-            'samples': [],
-            'first_frame_summary': summarize_samples([]),
-            'exit_summary': summarize_samples([]),
-            'failures': 0,
-        }
-    process_name = activity_process_name(manifest, launcher[0]['target'])
-
-    registry = PackageRegistry(reg_dir)
-    registry.enroll(apk)
-    broker = ServiceBroker(registry)
-    pool = None
-    try:
-        os.environ.clear()
-        os.environ.update(run_env)
-        pool = WarmArtPool(root=ROOT, host=HOST, replenish_delay=0.0)
-        standby_start = time.monotonic()
-        pool.ensure_standby_async()
-        deadline = standby_start + 15.0
-        while not pool.ready and time.monotonic() < deadline:
-            time.sleep(0.02)
-        if not pool.ready:
-            standby_log = ROOT / (
-                'build/macos/warm-pool/standby.log'
-                if host_system() == 'Darwin'
-                else 'build/warm-pool/standby.log'
-            )
-            tail = (
-                standby_log.read_text(errors='replace').splitlines()[-10:]
-                if standby_log.is_file()
-                else []
-            )
-            return {
-                'available': False,
-                'reason': 'Warm standby failed to become ready within 15s',
-                'standby_log_tail': tail,
-                'samples': [],
-                'first_frame_summary': summarize_samples([]),
-                'exit_summary': summarize_samples([]),
-                'failures': 1,
-            }
-        standby_boot_ms = round((time.monotonic() - standby_start) * 1000.0, 2)
-
-        samples: List[Dict[str, object]] = []
-        for _ in range(args.runs):
-            wait_deadline = time.monotonic() + 15.0
-            while not pool.ready and time.monotonic() < wait_deadline:
-                time.sleep(0.02)
-            if not pool.ready:
-                samples.append(
-                    {
-                        'exit_code': None,
-                        'first_frame_ms': None,
-                        'exit_ms': None,
-                        'renderer': None,
-                        'canvas': None,
-                        'egl_match': None,
-                        'error': 'Warm standby did not replenish within 15s',
-                    }
-                )
-                continue
-            with ExitStack() as stack:
-                channel = stack.enter_context(
-                    broker.open_session(package, report['apk_sha256'], process_name=process_name)
-                )
-                (
-                    session_ctx,
-                    _art_cmd,
-                    art_env,
-                    data_dir,
-                    _run_work,
-                    cp_apk,
-                    app_lib,
-                    prop_pairs,
-                    activity_args,
-                ) = prepare_direct_activity(
-                    apk,
-                    report,
-                    registry=registry.root,
-                    broker_channel=channel,
-                    width=args.width,
-                    height=args.height,
-                    frames=args.frames,
-                    log_level='INFO',
-                    environ=run_env,
-                )
-                stack.enter_context(session_ctx)
-                env_pairs = [
-                    (k, v)
-                    for k, v in art_env.items()
-                    if k != 'SHIRAZ_BROKER_FD'
-                    and (k.startswith(ENV_FORWARD_PREFIXES) or k in ENV_FORWARD_KEYS)
-                ]
-                r_fd, w_fd = os.pipe()
-                proc: Optional[subprocess.Popen] = None
+    samples = []
+    with (work / 'resident.log').open('wb') as log:
+        begin = time.monotonic()
+        worker = subprocess.Popen(
+            [*command, 'prepare'],
+            cwd=ROOT,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            while control('status') != 'prepared':
+                if worker.poll() is not None or time.monotonic() - begin > args.timeout:
+                    raise RuntimeError('Resident activity failed to prepare')
+                time.sleep(0.03)
+            boot = round((time.monotonic() - begin) * 1000, 2)
+            for _ in range(args.runs):
+                start = time.monotonic()
+                if control('open') != 'presented':
+                    raise RuntimeError('Missing presentation acknowledgement')
+                elapsed = round((time.monotonic() - start) * 1000, 2)
+                samples.append(dict(first_frame_ms=elapsed, exit_ms=None, error=None))
+                if control('hide') != 'hidden':
+                    raise RuntimeError('Unable to hide resident activity')
+        finally:
+            if worker.poll() is None:
                 try:
-                    start = time.monotonic()
-                    proc = pool.claim_and_dispatch(
-                        data_dir=data_dir,
-                        app_lib_dir=app_lib,
-                        cp_apk=cp_apk,
-                        env_pairs=env_pairs,
-                        prop_pairs=prop_pairs,
-                        activity_args=activity_args,
-                        broker_fd=channel.fileno(),
-                        stdout_fd=w_fd,
-                        stderr_fd=w_fd,
-                    )
-                    os.close(w_fd)
-                    w_fd = -1
-                    if proc is None:
-                        samples.append(
-                            {
-                                'exit_code': None,
-                                'first_frame_ms': None,
-                                'exit_ms': None,
-                                'renderer': None,
-                                'canvas': None,
-                                'egl_match': None,
-                                'error': 'claim_and_dispatch returned None',
-                            }
-                        )
-                        continue
-                    samples.append(_stream_process(proc, r_fd, start, args.timeout))
-                finally:
-                    if w_fd >= 0:
-                        os.close(w_fd)
-                    os.close(r_fd)
-        result = _summarize_mode(samples)
-        result['standby_boot_ms'] = standby_boot_ms
-        return result
-    finally:
-        if pool is not None:
-            pool.close()
-        broker.close()
-        os.environ.clear()
-        os.environ.update(saved_env)
-        shutil.rmtree(reg_dir, ignore_errors=True)
+                    control('stop')
+                    worker.wait(timeout=5)
+                except subprocess.SubprocessError:
+                    if worker.poll() is None:
+                        os.killpg(worker.pid, signal.SIGKILL)
+                        worker.wait()
+    return dict(_summarize_mode(samples), standby_boot_ms=boot, metric='show-to-presented')
 
 
 def run_benchmark(args: argparse.Namespace) -> Dict[str, object]:
     """Execute the requested startup modes and return the structured report."""
     apk = args.apk.resolve()
     report = inspect_apk(apk)
-    manifest = normalize(apk, report['manifest'])
+    manifest = report['manifest']
     package = manifest['package']
     sha256 = report['apk_sha256']
     has_native = bool(report['native_abis'])
@@ -512,45 +341,32 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, object]:
         base_env=dict(os.environ), headless=args.headless, has_native_abis=has_native
     )
 
-    state_paths = [
-        ROOT / 'data/apps' / package,
-        ROOT / 'build/runs' / sha256,
-    ]
-    bench_root = ROOT / 'build/macos/benchmarks'
+    bench_root = ROOT / 'build/benchmarks'
     bench_root.mkdir(parents=True, exist_ok=True)
     modes_to_run = ('cold', 'warm', 'warm-pool') if args.mode == 'all' else (args.mode,)
-
     version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
-    results: Dict[str, object] = {}
-
-    with tempfile.TemporaryDirectory(dir=bench_root, prefix='stash-') as stash_dir:
-        stashed = stash_directories(state_paths, Path(stash_dir))
-        try:
-            if 'cold' in modes_to_run:
-                cold_samples: List[Dict[str, object]] = []
-                for _ in range(args.runs):
-                    _clear_paths(state_paths)
-                    cold_samples.append(_run_cli_launch(apk, args, run_env))
-                results['cold'] = _summarize_mode(cold_samples)
-
-            if 'warm' in modes_to_run or 'warm-pool' in modes_to_run:
-                if not all(path.exists() for path in state_paths):
-                    _run_cli_launch(apk, args, run_env)
-
-            if 'warm' in modes_to_run:
-                warm_samples = [_run_cli_launch(apk, args, run_env) for _ in range(args.runs)]
-                results['warm'] = _summarize_mode(warm_samples)
-
-            if 'warm-pool' in modes_to_run:
-                results['warm-pool'] = _benchmark_warm_pool(
-                    apk, report, manifest, args, run_env, bench_root
-                )
-        finally:
-            restore_directories(stashed)
+    results = {}
+    with tempfile.TemporaryDirectory(dir=bench_root) as directory:
+        work = Path(directory)
+        if 'cold' in modes_to_run:
+            cold = []
+            for run in range(args.runs):
+                env = run_env | stage_runtime(ROOT, work / f'cold-{run}')
+                cold.append(_run_cli_launch(apk, args, env))
+            results['cold'] = _summarize_mode(cold)
+        if 'warm' in modes_to_run:
+            env = run_env | stage_runtime(ROOT, work / 'warm')
+            _run_cli_launch(apk, args, env)
+            results['warm'] = _summarize_mode(
+                [_run_cli_launch(apk, args, env) for _ in range(args.runs)]
+            )
+        if 'warm-pool' in modes_to_run:
+            env = run_env | stage_runtime(ROOT, work / 'resident')
+            results['warm-pool'] = _benchmark_warm_pool(apk, args, env, work)
 
     return {
         'host': {
-            'system': host_system(),
+            'system': platform.system(),
             'release': platform.release(),
             'machine': platform.machine(),
             'version': version,
@@ -562,6 +378,7 @@ def run_benchmark(args: argparse.Namespace) -> Dict[str, object]:
             'native_abis': report['native_abis'],
         },
         'config': {
+            'sdk': args.use_sdk,
             'runs': args.runs,
             'frames': args.frames,
             'width': args.width,
@@ -597,7 +414,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             f" first_frame_ms(min={ff['min_ms']}, med={ff['median_ms']}, p95={ff['p95_ms']})"
             f" exit_ms(med={ex['median_ms']}){extra}"
         )
-    return 0
+    return int(any(mode['failures'] for mode in payload['modes'].values()))
 
 
 if __name__ == '__main__':

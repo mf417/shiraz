@@ -206,6 +206,7 @@ class TestTier2SettingsAndOs(unittest.TestCase):
         with fixtures.TempWorkspace() as ws:
             d = ws.root / 'bad_embed'
             d.mkdir(mode=0o755)
+            d.chmod(0o755)  # Keep the negative case independent of the test runner's umask.
             f1 = d / 'in'
             f2 = d / 'fr'
             f1.write_bytes(b'')
@@ -517,7 +518,7 @@ class TestTier2HostControlProcessControl(unittest.TestCase):
         from shiraz import host_control
 
         with fixtures.TempWorkspace() as ws:
-            oversized = (b'{"op":"status","pad":"' + b'x' * 4100 + b'"}\n')
+            oversized = b'{"op":"status","pad":"' + b'x' * 4100 + b'"}\n'
             sink = io.StringIO()
             host_control.serve(ws.root / 'reg', io.BytesIO(oversized), sink)
             lines = [json.loads(ln) for ln in sink.getvalue().splitlines()]
@@ -740,9 +741,9 @@ class TestTier2TextAndBinaryFormats(unittest.TestCase):
 
     def test_spr_decoder_rejects_bad_magic_dupes_null_bool_and_trailing(self) -> None:
         self.assertFalse(
-            adapters.call_wire_parity(
-                {'op': 'spr_decode', 'hex': b'BAD!\x00\x00\x00\x00'.hex()}
-            )['ok']
+            adapters.call_wire_parity({'op': 'spr_decode', 'hex': b'BAD!\x00\x00\x00\x00'.hex()})[
+                'ok'
+            ]
         )
         dup = (
             struct.pack('>II', 0x53505231, 2)

@@ -48,7 +48,7 @@ The launcher shows the runtime's own output in each app's Console tab.
   a Launch/Stop button; double-click launches, click opens the app page.
 - App page: a hero tinted from the app icon's colours, then Overview,
   Settings, Permissions, Storage and Console sections. The Console colours
-  lines by severity (logcat priority, Shiraz markers, Python errors), filters,
+  lines by severity (logcat priority, Shiraz markers, CLI errors), filters,
   follows, exports and clears.
 - Menu bar extra and an App menu: Launch/Stop (⌘R), Restart (⇧⌘R),
   Favorite (⌘D), Stop All (⌥⌘.), Remove (⌘⌫, with confirmation).
@@ -58,7 +58,7 @@ The launcher shows the runtime's own output in each app's Console tab.
 - Drop an APK anywhere in the window, or use File > Add APK. The file is
   checked (regular file, size limit, ZIP magic), copied unchanged into
   `~/Library/Application Support/Shiraz Launcher/apps/<package>/app.apk`, then
-  inspected by `python3 -m shiraz inspect`. The original is never modified.
+  inspected by `./bin/shiraz inspect`. The original is never modified.
   `SHIRAZ_LAUNCHER_LIBRARY` points the launcher at another library directory.
 - Per-app settings that map to `shiraz run` flags: device size presets or a
   custom size, orientation, log level, optional time limit.
@@ -70,9 +70,9 @@ The launcher shows the runtime's own output in each app's Console tab.
   so Stop also ends anything it spawned. Quitting the launcher stops running
   apps.
 - APKs whose only native code is not `arm64-v8a` are refused with a reason.
-- App labels and icons. `python3 -m shiraz label <apk>` resolves
+- App labels and icons. `./bin/shiraz label <apk>` resolves
   `android:label` through `resources.arsc` (default locale first).
-  `python3 -m shiraz icon <apk> --output-dir <dir>` writes the
+  `./bin/shiraz icon <apk> --output-dir <dir>` writes the
   highest-density PNG, WebP or JPEG unchanged, or the layers of an adaptive
   icon. Both run at import and once for apps imported earlier.
 - Favorites, last-played time, the home layout and the chosen view and sort persist.
@@ -120,7 +120,7 @@ runtime side `include/shiraz/frame_export.hpp` and `native/presentation.cpp`.
 ## F-Droid
 
 - F-Droid Catalog (sidebar, or Browse F-Droid on the welcome screen) runs
-  `python3 -m shiraz fdroid sync --cache <library>/fdroid`, which downloads
+  `./bin/shiraz fdroid sync --cache <library>/fdroid`, which downloads
   index-v1.jar and trusts it only after checking the pinned f-droid.org
   certificate, the JAR signature (SHA-1, as f-droid.org signs v1) and digests.
   A catalog younger than six hours is reused; Refresh downloads it again.
@@ -171,9 +171,10 @@ Also missing:
   embedding above), and Continue cards have no last-frame preview.
 
 - Vector-drawable icons are not rendered; those apps get a monogram.
-- Embedded runtime. For now the launcher drives a source checkout through
-  `python3 -m shiraz`. It finds the checkout from `SHIRAZ_ROOT`, from its own
-  location, or from Settings.
+- The launcher drives a prepared source checkout through `build/bin/shiraz-cli`.
+  Run `make runtime` after setting up the [macOS prerequisites](../../docs/DEVELOPMENT.md).
+  The launcher discovers the checkout via `SHIRAZ_ROOT`, its own location or
+  Settings and sets `SHIRAZ_HOME` for child processes.
 
 ## Build and test
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Native Rust WebRTC browser streaming host replacing `go-server/`.
+//! WebRTC streaming host for the companion Shiraz CLI.
 
 mod control;
 mod server;
@@ -20,6 +20,7 @@ use crate::session::{
 #[derive(Debug, Parser)]
 #[command(
     name = "shiraz-web",
+    version = include_str!("../../../../VERSION").trim(),
     about = "Native WebRTC browser streaming host for Shiraz"
 )]
 struct Cli {
@@ -27,8 +28,8 @@ struct Cli {
     #[arg(long, default_value = "127.0.0.1:8080")]
     listen: SocketAddr,
 
-    /// Shiraz repository root directory.
-    #[arg(long, default_value = "..")]
+    /// Directory for the app catalog, session files and logs.
+    #[arg(long, default_value = ".")]
     root: PathBuf,
 
     /// Optional APK to launch immediately on startup.
@@ -61,6 +62,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => None,
     };
 
+    if attach.is_none() {
+        session::runner_path()?;
+    }
     let token = cli
         .token
         .or_else(|| std::env::var("SHIRAZ_WEB_TOKEN").ok())

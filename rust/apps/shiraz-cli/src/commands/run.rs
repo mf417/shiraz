@@ -21,6 +21,9 @@ use crate::commands::{CliError, CliResult, current_env_map, resolve_shiraz_paths
 #[derive(Debug, Args)]
 pub struct RunArgs {
     pub apk: PathBuf,
+    /// Launch this fully qualified, enabled activity declared by the APK.
+    #[arg(long, conflicts_with_all = ["registry", "warm", "isolate", "allow_network"])]
+    pub activity: Option<String>,
     #[arg(
         long,
         help = "Require exact enrollment and supervise activity and service processes"
@@ -168,6 +171,7 @@ pub fn cmd_run(args: RunArgs) -> CliResult<i32> {
 pub(super) fn run_store(options: RunOptions, app: &shiraz_store::Installation) -> CliResult<i32> {
     let args = RunArgs {
         apk: app.apk.path.clone(),
+        activity: None,
         registry: None,
         native_split: None,
         resource_splits: Vec::new(),
@@ -181,6 +185,7 @@ pub(super) fn run_store(options: RunOptions, app: &shiraz_store::Installation) -
 fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliResult<i32> {
     let RunArgs {
         apk,
+        activity,
         registry,
         native_split,
         resource_splits,
@@ -216,8 +221,11 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     args.google.apply(&mut env)?;
     ensure_nix_runtime_env(&mut env, Some(&root));
     let direct = cfg!(target_os = "linux") && !no_sandbox && registry.is_none();
-    let interactive =
-        direct && args.frames.is_none() && args.timeout.is_none() && args.network_check.is_none();
+    let interactive = direct
+        && activity.is_none()
+        && args.frames.is_none()
+        && args.timeout.is_none()
+        && args.network_check.is_none();
     if args.warm.is_some() && !interactive {
         return Err(CliError::Message(
             "--warm requires a direct sandboxed Linux launch without --frames, --timeout or --network-check"
@@ -233,7 +241,7 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     if direct
         && cfg!(any(target_arch = "x86_64", target_arch = "aarch64"))
         && host.join("lib64/libart-compiler.so").is_file()
-        && root.join("build/libshiraz_android_process.so").is_file()
+        && root.join("build/libshiraz-android-process.so").is_file()
     {
         let mode = env
             .entry("SHIRAZ_ART_MODE".into())
@@ -400,6 +408,9 @@ fn run_inner(input: RunArgs, store: Option<&shiraz_store::Installation>) -> CliR
     }
 
     let mut opts = RunActivityOptions::for_launcher(root, host, apk, report);
+    if let Some(component) = activity {
+        opts.target = shiraz_art::art_runner::LaunchTargetKind::DirectActivity { component };
+    }
     opts.width = args.width;
     opts.height = args.height;
     opts.frames = args.frames;

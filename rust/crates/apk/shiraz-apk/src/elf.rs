@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Section-based native ELF import inventory (`src/shiraz/elf.py`).
+//! Section-based native ELF import inventory.
 //! Never loads or executes the library.
 
 use std::collections::BTreeSet;

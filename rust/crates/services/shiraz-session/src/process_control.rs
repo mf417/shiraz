@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Private host-to-worker process control, never inherited by APK/ART processes
-//! (`src/shiraz/process_control.py`).
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream as StdUnixStream;

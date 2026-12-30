@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// The `python3 -m shiraz` helper commands the launcher runs, and the import
+/// The `shiraz` helper commands the launcher runs, and the import
 /// pipeline built on them: copy, inspect, icon, label, package metadata.
 public struct RuntimeTools: Sendable {
     private struct Enrollment: Decodable {
@@ -17,8 +17,8 @@ public struct RuntimeTools: Sendable {
     /// Run one command and return its standard output, or throw its message.
     public func output(_ arguments: [String], what: String, timeout: TimeInterval = 60) async throws -> Data {
         let result = try await ProcessRunner.run(
-            executable: runtime.python,
-            arguments: runtime.arguments(arguments),
+            executable: runtime.cli,
+            arguments: arguments,
             environment: runtime.environment,
             workingDirectory: runtime.root,
             timeout: timeout)

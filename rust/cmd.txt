@@ -36,14 +36,14 @@ shiraz uninstall-desktop <package> [--applications-dir <dir>]
 
 # Execution & Sessions
 shiraz sdk-resources <platform> [--use-sdk <level>]
-shiraz run <apk> [--use-sdk <level>] [--warm <prepare|open|hide|status|stop>] [--digitalis-system <directory>] [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network | --allow-network [--network-check <https-origin>]] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]
+shiraz run <apk> [--activity <component>] [--use-sdk <level>] [--warm <prepare|open|hide|status|stop>] [--digitalis-system <directory>] [--registry <dir> | [--native-split <apk>] [--resource-split <apk>]...] [--width <pixels>] [--height <pixels>] [--frames <count>] [--snapshot <file>] [--timeout <seconds>] [--device-profile <file>] [--log-level <VERBOSE|DEBUG|INFO|WARN|ERROR|ASSERT|SILENT>] [[--sandbox] [--no-network | --allow-network [--network-check <https-origin>]] | --no-sandbox] [--isolate] [--enable-google-services | --disable-google-services]
 shiraz run-session --registry <dir> [--timeout <seconds>] [--enable-google-services | --disable-google-services] <package...>
 shiraz serve-session --registry <dir> [--library <dir>] [--enable-google-services | --disable-google-services]
 
 # Background Jobs
 shiraz serve-jobs --registry <dir> [--parent-pid <pid>]
 shiraz supervise-jobs --registry <dir>
-shiraz job-service-unit --registry <dir> (--python <path> [--checkout <dir>] | --rust-bin <path>)
+shiraz job-service-unit --registry <dir> [--rust-bin <path>]
 
 # Daemon & Control
 shiraz daemon [--registry <dir>] [--no-prewarm] [--no-aot] [--sandbox|--no-sandbox] [--width <pixels>] [--height <pixels>] [--scale <number>]
@@ -82,7 +82,9 @@ shiraz fdroid sync --cache <dir> [--max-age <seconds>]
 shiraz fdroid install <package> --cache <dir> [--use-sdk <level>] [--registry <dir>] [--no-aot] [--strict-abi]
 shiraz fdroid fetch <package> --cache <dir> --output <file>
 
-# Linux Packaging
+# Packaging
+shiraz pkg prepare --apk <apk> [--arch <arch>] [--name <name>] [--version <version>] [--runtime-api <api>] [--digitalis] [--aot] [--native-dir <dir>]
+shiraz pkg macos --base <file> --apk <apk> --output <file> [--version <version>] [--no-internet] [--no-sandbox]
 shiraz pkg appimage --base <file> --apk <apk> --output <file> [--digitalis] [--arch <arch>] [--name <name>] [--version <version>]
 shiraz pkg flatpak --base <file> --apk <apk> --output <file> [--no-internet] [--digitalis] [--app-id <id>] [--name <name>] [--version <version>]
 shiraz pkg deb --package <name> --version <version> --arch <arch> --binary <path> --output <file> [--maintainer <maintainer>] [--depends <depends>] [--description <description>]

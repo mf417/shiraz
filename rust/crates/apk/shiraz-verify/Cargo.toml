@@ -9,7 +9,6 @@ publish.workspace = true
 
 [dependencies]
 sha2.workspace = true
-shiraz-apk.workspace = true
 shiraz-types.workspace = true
 thiserror.workspace = true
 zip.workspace = true

@@ -5,20 +5,16 @@
 import hashlib
 import json
 import os
-import platform
 import selectors
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
 
+from shiraz_build.cli import CLI, probe, tool
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from shiraz import runtime  # noqa: E402
-from shiraz.apk import inspect_apk  # noqa: E402
-from shiraz.sync_adapters import inspect_sync_adapters  # noqa: E402
 
 
 def service_shutdown(apk, work, environ):
@@ -27,23 +23,15 @@ def service_shutdown(apk, work, environ):
         launch = Path(folder)
         for directory in ("data", "app_lib", "tmp", "home", "cache", "android-data/dalvik-cache"):
             (launch / directory).mkdir(parents=True)
-        metadata = runtime.application_metadata(inspect_apk(apk)["manifest"], apk, launch / "data")
-        metadata["nativeLibraryDir"] = str(launch / "app_lib")
         properties = launch / "application.properties"
-        properties.write_text(runtime.properties_text(metadata))
-        vm = runtime.HOST / "bin/dalvikvm64"
-        if not vm.exists():
-            vm = runtime.HOST / "bin/dalvikvm"
+        properties.write_text(
+            tool("metadata", apk, launch / "data", "--native-dir", launch / "app_lib")
+        )
         parent, channel = socket.socketpair()
         try:
-            command, env = runtime.launch_command(
-                platform.system(),
-                root=ROOT,
-                host=runtime.HOST,
+            command, env, _ = probe(
+                apk=apk,
                 environ=environ,
-                vm=vm,
-                classpath=f"{ROOT / 'build/shiraz-framework.jar'}:{apk}",
-                framework_resources=ROOT / "build/framework-res/framework-res.apk",
                 work=launch,
                 data=launch / "data",
                 app_lib=launch / "app_lib",
@@ -53,15 +41,6 @@ def service_shutdown(apk, work, environ):
                 activity="org.shiraz.syncownerfixture.SyncService",
                 width=360,
                 height=640,
-                frames=None,
-                snapshot=None,
-                log_level="INFO",
-                execution_options=["-Xint", "-Xusejit:false"],
-                device_profile=None,
-                profile_values={},
-                digitalis=None,
-                version="test",
-                service_process="org.shiraz.syncownerfixture",
                 service_fd=channel.fileno(),
             )
             with (work / "service-stderr.log").open("wb") as errors:
@@ -128,7 +107,7 @@ def main():
     result_path = work / "result.json"
     result_path.unlink(missing_ok=True)
     apk = ROOT / "build/macos-apk/sync-owner.apk"
-    descriptors = inspect_sync_adapters(apk, inspect_apk(apk)["manifest"])
+    descriptors = json.loads(tool("sync-adapters", apk))
     expected = dict(
         component="org.shiraz.syncownerfixture.SyncService",
         authority="org.shiraz.syncownerfixture.data",
@@ -142,11 +121,9 @@ def main():
     if descriptors != [expected]:
         raise SystemExit("Sync adapter binary resource discovery mismatch")
     env = {key: value for key, value in os.environ.items() if not key.startswith("SHIRAZ_")}
-    env.update(PYTHONPATH=str(ROOT / "src"), SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software")
+    env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software")
     command = [
-        sys.executable,
-        "-m",
-        "shiraz",
+        str(CLI),
         "run",
         str(apk),
         "--timeout",

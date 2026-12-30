@@ -27,7 +27,6 @@ pub(crate) fn install_windows_menu(
     safe_name: &str,
     icon_path: Option<&Path>,
     cmd_parts: &[String],
-    pythonpath: Option<&str>,
     sandbox: bool,
     allow_network: bool,
 ) -> Result<(PathBuf, Option<PathBuf>, PathBuf)> {
@@ -54,12 +53,6 @@ pub(crate) fn install_windows_menu(
         quoted_parts.push(format!("\"{}\"", cmd_escape(arg)?));
     }
     let mut cmd_lines = vec!["@echo off".to_owned(), "setlocal".to_owned()];
-    if let Some(pp) = pythonpath.filter(|s| !s.is_empty()) {
-        cmd_lines.push(format!(
-            "set \"PYTHONPATH={};%PYTHONPATH%\"",
-            cmd_escape(pp)?
-        ));
-    }
     cmd_lines.push(format!("{} %*", quoted_parts.join(" ")));
     let cmd_body = format!("{}\r\n", cmd_lines.join("\r\n"));
     atomic_write_file(&launcher_cmd, cmd_body.as_bytes(), 0o644, false)?;

@@ -4,13 +4,16 @@
 
 import hashlib
 import os
-import sys
 import tempfile
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from shiraz.apk_verifier import JAR, JAR_SHA256, URL  # noqa: E402
+ROOT = Path(__file__).resolve().parents[1]
+JAR = ROOT / '.deps/android-sdk/apksig-8.9.3.jar'
+JAR_SHA256 = 'c070ed1394629d74641aa0906f60b2ffa1ee77e6366a1f93437f59717b1aeb89'
+URL = (
+    'https://dl.google.com/dl/android/maven2/com/android/tools/build/apksig/8.9.3/apksig-8.9.3.jar'
+)
 
 
 def main():

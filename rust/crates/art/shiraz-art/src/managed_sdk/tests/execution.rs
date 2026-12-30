@@ -108,7 +108,7 @@ fn sdk_behavior_on_standalone_art() {
         if level == 32 {
             command.env(
                 shiraz_types::window::BRIDGE,
-                root.join("build/libshiraz_warm_pool_jni.so"),
+                root.join("build/libshiraz-warm-pool.so"),
             );
         } else if level == 33 {
             command.env(shiraz_types::window::BRIDGE, work.join("absent.so"));

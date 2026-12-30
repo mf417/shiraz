@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Generated Go assets remain ignored; APKs and runtime bases are never source assets.
+// Generated Rust assets remain ignored; APKs and runtime bases are never source assets.
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -16,14 +16,11 @@ const cache = `${root}landing/node_modules/.cache/shiraz`;
 mkdirSync(cache, { recursive: true });
 writeFileSync(`${cache}/releases.json`, JSON.stringify({ stars, archive }));
 console.log(`Prepared ${archive.length} release pages`);
-const wasm = `${root}go-wasm/shiraz-assemble.wasm`;
+const wasm = 'build/builder/shiraz-assemble.wasm';
 if (process.env.SHIRAZ_PREBUILT_WASM !== '1') {
-  execFileSync('go', ['build', '-o', wasm, '.'], {cwd: `${root}go-wasm`, env: {...process.env, GOOS:'js', GOARCH:'wasm'}, stdio:'inherit'});
-  const goroot = execFileSync('go', ['env', 'GOROOT'], {encoding:'utf8'}).trim();
-  const runtime = existsSync(`${goroot}/lib/wasm/wasm_exec.js`) ? `${goroot}/lib/wasm/wasm_exec.js` : `${goroot}/misc/wasm/wasm_exec.js`;
-  copyFileSync(runtime, `${root}go-wasm/wasm_exec.js`);
+  execFileSync('make', ['builder'], {cwd: root, stdio: 'inherit'});
 }
-for (const name of ['shiraz-assemble.wasm', 'wasm_exec.js']) copyFileSync(`${root}go-wasm/${name}`, `${root}landing/static/${name}`);
+copyFileSync(root + wasm, root + 'landing/static/shiraz-assemble.wasm');
 
 // Copy unkernel's prebuilt Linux-in-Wasm and optional virgl WebGL2 renderer bundles
 // from node_modules into ignored static/unkernel/.

@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Packaging subcommands (`pkg appimage`, `pkg flatpak`, `pkg deb`).
+//! Native front end to the same package builders used by WebAssembly.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Subcommand};
+use serde_json::json;
 use shiraz_pkg::appimage::{AppImageBuildOptions, build_appimage_from_base, rust_base_identity};
 use shiraz_pkg::deb::{DebConfig, build_deb_file};
+use shiraz_pkg::files::{read_input, write_package};
 use shiraz_pkg::flatpak::{FlatpakBuildOptions, build_flatpak_from_base};
+use shiraz_pkg::payload::{ApkPayload, build_launch_properties};
+use shiraz_pkg::{MAX_APK_BYTES, MAX_BASE_BYTES, sha256_hex};
 
 use crate::commands::{CliError, CliResult, read_shiraz_version, resolve_shiraz_paths};
 
@@ -19,12 +23,56 @@ pub struct PkgArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum PkgCommand {
+    /// Validate the APK, select native libraries and emit launch metadata as JSON
+    Prepare(PrepareArgs),
+    /// Add an APK sidecar to a macOS base, preserving its signed app
+    Macos(MacosArgs),
     /// Assemble a SHIRAZ01-tagged AppImage from a base image and APK
     Appimage(AppimageArgs),
     /// Assemble a single-file .flatpak bundle from a SHIRAZFP base and APK
     Flatpak(FlatpakArgs),
     /// Build a Debian .deb package archive containing a binary
     Deb(DebArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct PrepareArgs {
+    #[arg(long)]
+    pub apk: PathBuf,
+    #[arg(long, default_value = std::env::consts::ARCH)]
+    pub arch: String,
+    #[arg(long)]
+    pub name: Option<String>,
+    #[arg(long)]
+    pub version: Option<String>,
+    /// Check the APK minimum against this runtime SDK
+    #[arg(long, default_value_t = u32::from(shiraz_types::android::API_LEVEL))]
+    pub runtime_api: u32,
+    /// Allow ARM64 guest libraries on an x86_64 host with Digitalis
+    #[arg(long)]
+    pub digitalis: bool,
+    /// Mark this package as containing ahead-of-time compiled code
+    #[arg(long)]
+    pub aot: bool,
+    /// Create a new directory containing only the selected .so files
+    #[arg(long)]
+    pub native_dir: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct MacosArgs {
+    #[arg(long)]
+    pub base: PathBuf,
+    #[arg(long)]
+    pub apk: PathBuf,
+    #[arg(long)]
+    pub output: PathBuf,
+    #[arg(long)]
+    pub version: Option<String>,
+    #[arg(long)]
+    pub no_internet: bool,
+    #[arg(long)]
+    pub no_sandbox: bool,
 }
 
 #[derive(Debug, Args)]
@@ -44,7 +92,7 @@ pub struct AppimageArgs {
     pub arch: Option<String>,
     #[arg(long, help = "Display name override")]
     pub name: Option<String>,
-    #[arg(long, help = "Bundled Shiraz version for unmarked bases")]
+    #[arg(long, help = "Require this version in the Rust base")]
     pub version: Option<String>,
 }
 
@@ -91,13 +139,6 @@ pub struct DebArgs {
     pub description: Option<String>,
 }
 
-fn default_host_arch() -> String {
-    match std::env::consts::ARCH {
-        "aarch64" => "aarch64".to_owned(),
-        _ => "x86_64".to_owned(),
-    }
-}
-
 fn appimage_target(
     base: &Path,
     arch: Option<String>,
@@ -118,16 +159,79 @@ fn appimage_target(
         }
         Ok((cpu.to_owned(), release.to_owned()))
     } else {
-        // Locally generated bases from before the tag require an explicit
-        // version. Never inherit VERSION from an unrelated checkout.
-        let version = version.ok_or_else(|| CliError::Message(
-            "Missing Rust runtime identity. Download the latest Shiraz Browser Base or specify --version for an unmarked Rust base.".to_owned()))?;
-        Ok((arch.unwrap_or_else(default_host_arch), version))
+        Err(CliError::Message(
+            "Missing Rust runtime identity. Download a current Shiraz Browser Base.".into(),
+        ))
     }
+}
+
+fn prepare(args: PrepareArgs) -> CliResult<i32> {
+    let apk = read_input(&args.apk, MAX_APK_BYTES)?;
+    let version = args
+        .version
+        .as_deref()
+        .unwrap_or(super::BUILD_VERSION.trim());
+    let ApkPayload {
+        mut meta,
+        native_libs,
+        min_sdk,
+    } = ApkPayload::prepare_for_api(
+        &apk,
+        &args.arch,
+        version,
+        args.name.as_deref(),
+        args.digitalis,
+        args.runtime_api,
+    )?;
+    meta.aot = args.aot;
+    let mut result = serde_json::to_value(&meta)?;
+    result["min_sdk"] = json!(min_sdk);
+    result["launch_properties"] = json!(build_launch_properties(&meta));
+    let mut libraries = Vec::with_capacity(native_libs.len());
+    // Never merge APK files into an existing directory (including symlinks).
+    if let Some(dir) = &args.native_dir {
+        std::fs::create_dir(dir)?;
+    }
+    for (name, data) in native_libs {
+        if let Some(dir) = &args.native_dir {
+            std::fs::File::create_new(dir.join(&name))?.write_all(&data)?;
+        }
+        libraries.push(json!({
+            "name": name, "apk_entry": format!("lib/{}/{name}", meta.native_abi),
+            "bytes": data.len(), "sha256": sha256_hex(&data),
+        }));
+    }
+    result["native_payload"] = json!(libraries);
+    super::print_pretty_sorted_json(result)?;
+    Ok(0)
 }
 
 pub fn cmd_pkg(args: PkgArgs) -> CliResult<i32> {
     match args.command {
+        PkgCommand::Prepare(sub) => prepare(sub),
+        PkgCommand::Macos(sub) => {
+            let base = read_input(&sub.base, MAX_BASE_BYTES)?;
+            let apk = read_input(&sub.apk, MAX_APK_BYTES)?;
+            let version = sub
+                .version
+                .as_deref()
+                .unwrap_or(super::BUILD_VERSION.trim());
+            let (archive, manifest) = shiraz_pkg::macos_bundle::assemble_macos_from_apk(
+                &base,
+                &apk,
+                version,
+                !sub.no_internet,
+                !sub.no_sandbox,
+            )?;
+            write_package(&sub.output, &archive, false)?;
+            println!(
+                "MACOS_READY {} package={} sha256={}",
+                sub.output.display(),
+                manifest.package,
+                sha256_hex(&archive)
+            );
+            Ok(0)
+        }
         PkgCommand::Appimage(sub) => {
             let (architecture, version) = appimage_target(&sub.base, sub.arch, sub.version)?;
             let options = AppImageBuildOptions {
@@ -136,12 +240,13 @@ pub fn cmd_pkg(args: PkgArgs) -> CliResult<i32> {
                 name: sub.name,
                 digitalis: sub.digitalis,
             };
-            let footer = build_appimage_from_base(&sub.base, &sub.apk, &sub.output, &options)?;
+            let result = build_appimage_from_base(&sub.base, &sub.apk, &sub.output, &options)?;
             println!(
-                "APPIMAGE_READY {} size={} sha256={}",
+                "APPIMAGE_READY {} size={} sha256={} overlay_sha256={}",
                 sub.output.display(),
-                footer.file_size,
-                footer.sha256_hex
+                result.footer.file_size,
+                result.sha256_hex,
+                result.footer.sha256_hex
             );
             Ok(0)
         }

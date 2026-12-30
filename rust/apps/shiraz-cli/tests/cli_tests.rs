@@ -155,41 +155,19 @@ fn multicall_argv0_dispatch_table() {
 
 #[test]
 fn job_service_unit_rendering_and_validation() {
-    let rendered = render_job_service_unit(
-        Path::new("/opt/shiraz%test"),
-        Path::new("/usr/bin/python3"),
-        Path::new("/var/lib/shiraz/reg"),
-    )
-    .unwrap();
+    let registry = Path::new("/var/lib/shiraz/reg");
+    let rendered =
+        render_job_service_unit(Path::new("/opt/shiraz%test/bin/shiraz"), registry).unwrap();
     assert!(rendered.contains("[Unit]"));
     assert!(rendered.contains("[Service]"));
-    assert!(rendered.contains("PYTHONPATH=/opt/shiraz%%test/src"));
-    assert!(rendered.contains("serve-jobs --registry \"/var/lib/shiraz/reg\""));
+    assert!(rendered.contains(
+        "ExecStart=:\"/opt/shiraz%%test/bin/shiraz\" serve-jobs --registry \"/var/lib/shiraz/reg\""
+    ));
 
-    assert!(
-        render_job_service_unit(
-            Path::new("relative/path"),
-            Path::new("/usr/bin/python3"),
-            Path::new("/var/reg"),
-        )
-        .is_err()
-    );
-    assert!(
-        render_job_service_unit(
-            Path::new("/opt/a:b"),
-            Path::new("/usr/bin/python3"),
-            Path::new("/var/reg"),
-        )
-        .is_err()
-    );
-    assert!(
-        render_job_service_unit(
-            Path::new("/opt/a/../b"),
-            Path::new("/usr/bin/python3"),
-            Path::new("/var/reg"),
-        )
-        .is_err()
-    );
+    for invalid in ["relative/path", "/opt/a/../b", "/tmp/bad\nname"] {
+        assert!(render_job_service_unit(Path::new(invalid), registry).is_err());
+        assert!(render_job_service_unit(Path::new("/bin/shiraz"), Path::new(invalid)).is_err());
+    }
 }
 
 #[test]

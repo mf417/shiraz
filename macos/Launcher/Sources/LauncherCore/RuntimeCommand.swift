@@ -74,7 +74,7 @@ public enum RuntimeCommand {
 }
 
 /// The macOS identity the runtime gives a running APK
-/// (`src/shiraz/darwin_app.py`, `prepare_app_bundle`): its Dock entry and
+/// (`shiraz-desktop`, `prepare_app_bundle`): its Dock entry and
 /// windows belong to an app with this bundle identifier.
 public enum HostIdentity {
     public static func bundleIdentifier(for package: String) -> String {

@@ -5,7 +5,7 @@
 #include <sys/types.h>
 
 #if defined(__linux__)
-extern int shiraz_rust_open64(const char* path, int flags, mode_t mode);
+extern int shiraz_process_rust_open64(const char* path, int flags, mode_t mode);
 
 static inline int shiraz_needs_mode(int flags) {
 #ifdef O_TMPFILE
@@ -15,7 +15,7 @@ static inline int shiraz_needs_mode(int flags) {
 #endif
 }
 
-int shiraz_c_open64(const char* path, int flags, ...) {
+int shiraz_process_c_open64(const char* path, int flags, ...) {
     mode_t mode = 0;
     if (shiraz_needs_mode(flags)) {
         va_list args;
@@ -23,6 +23,6 @@ int shiraz_c_open64(const char* path, int flags, ...) {
         mode = (mode_t)va_arg(args, int);
         va_end(args);
     }
-    return shiraz_rust_open64(path, flags, mode);
+    return shiraz_process_rust_open64(path, flags, mode);
 }
 #endif

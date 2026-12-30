@@ -77,32 +77,25 @@ class BenchmarkStartupTest(unittest.TestCase):
         self.assertTrue(custom.headless)
         self.assertEqual(custom.output, Path('build/out.json'))
 
-    def test_stash_and_restore_preserves_existing_and_cleans_new(self):
+    def test_benchmarks_never_move_live_data_or_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            existing_dir = root / 'data/apps/pkg'
-            existing_dir.mkdir(parents=True)
-            marker = existing_dir / 'db.sqlite'
-            marker.write_text('original-data', encoding='utf-8')
-            absent_dir = root / 'build/runs/sha256'
-            stash_root = root / 'stash'
-
-            stashed = benchmark_startup.stash_directories([existing_dir, absent_dir], stash_root)
-            try:
-                self.assertFalse(existing_dir.exists())
-                self.assertFalse(absent_dir.exists())
-
-                existing_dir.mkdir(parents=True)
-                (existing_dir / 'bench.tmp').write_text('benchmark-only', encoding='utf-8')
-                absent_dir.mkdir(parents=True)
-                (absent_dir / 'run.log').write_text('ephemeral', encoding='utf-8')
-            finally:
-                benchmark_startup.restore_directories(stashed)
-
-            self.assertTrue(marker.is_file())
-            self.assertEqual(marker.read_text(encoding='utf-8'), 'original-data')
-            self.assertFalse((existing_dir / 'bench.tmp').exists())
-            self.assertFalse(absent_dir.exists())
+            for name in (
+                'build/runs/live/log',
+                'data/apps/pkg/db.sqlite',
+                'build/shiraz-framework.jar',
+            ):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'original')
+            staged = root / 'scratch'
+            env = benchmark_startup.stage_runtime(root, staged)
+            self.assertEqual(env['SHIRAZ_DATA_ROOT'], str(staged))
+            self.assertFalse((staged / 'data').exists())
+            self.assertFalse((staged / 'build/runs').exists())
+            self.assertEqual((staged / 'build/shiraz-framework.jar').read_bytes(), b'original')
+            self.assertEqual((root / 'data/apps/pkg/db.sqlite').read_bytes(), b'original')
+            self.assertEqual((root / 'build/runs/live/log').read_bytes(), b'original')
 
 
 if __name__ == '__main__':

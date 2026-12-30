@@ -1,5 +1,8 @@
 # Native Graphics, Presentation, Text & Media Specification
 
+> This versioned specification records the original design. Removed files link
+> to the pre-migration revision. For current work see [host implementation](../../rust/crates/host), [native graphics](../../native) and the [workspace guide](../RUST.md).
+
 Reference specification for Shiraz C/C++/Objective-C++ presentation, 2D/3D rendering, surface queues, text shaping, imaging, audio, video, speech, and camera subsystems in Shiraz `0.363.2` ([`VERSION`](../../VERSION)). Scope covers [`native/`](../../native), platform adapters under [`native/darwin/`](../../native/darwin), [`native/linux/`](../../native/linux), and [`native/win32/`](../../native/win32), headers in [`include/shiraz/`](../../include/shiraz), and build rules in [`Makefile`](../../Makefile), [`mk/ndk.mk`](../../mk/ndk.mk), [`mk/darwin.mk`](../../mk/darwin.mk), and [`mk/windows.mk`](../../mk/windows.mk).
 
 ---

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Flatpak `.flatpak` single-file bundle assembler over `shiraz-ostree` and `SHIRAZFP` bases.
 
-use std::io::Cursor;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
+use crate::payload::{ApkPayload, build_launch_properties};
+use crate::{PkgError, Result, hex_lower, sha256_bytes};
 use serde::{Deserialize, Serialize};
-use shiraz_apk::{application_metadata_from_reader, inspect_apk_bytes};
 use shiraz_ostree::flatpak_header::{FlatpakDirRef, decode_shirazfp, has_flatpak_magic};
 use shiraz_ostree::static_delta::{
     DeltaPart, DeltaPartBuilder, S_IFREG, build_superblock, ostree_commit_value,
@@ -15,12 +15,6 @@ use shiraz_ostree::static_delta::{
 use shiraz_ostree::{
     DEFAULT_RUNTIME_REPO, OSTREE_OBJECT_DIR_TREE, base64_decode, flatpak_app_id,
     flatpak_desktop_entry, flatpak_metadata_ini, flatpak_metainfo_xml, hex_decode_32,
-};
-use shiraz_types::is_valid_java_name;
-
-use crate::appimage::{extract_apk_native_libs, needs_digitalis, target_abi_and_machine};
-use crate::{
-    PkgError, Result, default_app_title, hex_lower, is_valid_semver, property_escape, sha256_bytes,
 };
 
 const FALLBACK_ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><rect width="256" height="256" rx="48" fill="#3b5b8c"/><path d="M64 176l64-96 64 96z" fill="#fff"/></svg>"##;
@@ -157,69 +151,28 @@ pub fn assemble_flatpak_from_base(
     apk_bytes: &[u8],
     options: &FlatpakBuildOptions,
 ) -> Result<FlatpakBuildResult> {
-    if !is_valid_semver(&options.version) {
-        return Err(PkgError::InvalidInput(format!(
-            "invalid semver version: {}",
-            options.version
-        )));
-    }
     let base = decode_shirazfp(base_bytes)?;
     let architecture = base.index.architecture.clone();
-    let (abi, machine) = target_abi_and_machine(&architecture)?;
-    let dirmeta_0755 = hex_decode_32(&base.index.dirmeta_0755_sha256)?;
-
-    let report = inspect_apk_bytes(apk_bytes, false, None)?;
-    let manifest = &report.manifest;
-    let package = manifest.package.clone();
-    let application = manifest
-        .application_class
-        .clone()
-        .unwrap_or_else(|| "android.app.Application".to_owned());
-    let activity = manifest
-        .launcher_activities
-        .first()
-        .and_then(|l| l.target.clone())
-        .ok_or_else(|| PkgError::InvalidInput("APK has no enabled launcher".to_owned()))?;
-    if !is_valid_java_name(&package)
-        || !is_valid_java_name(&application)
-        || !is_valid_java_name(&activity)
-    {
+    if base.index.launcher != "shiraz-appimage-run" || base.index.version != options.version {
         return Err(PkgError::InvalidInput(
-            "invalid APK component names".to_owned(),
+            "Expected a Flatpak base with the matching Rust launcher and version".to_owned(),
         ));
     }
-
-    let need_dig = needs_digitalis(&report.native_abis, &architecture);
-    let allow_dig = options.allow_digitalis || base.index.digitalis;
-    let (selected_abi, selected_machine, use_digitalis) = if need_dig {
-        if !allow_dig {
-            return Err(PkgError::UnsupportedArchitecture(
-                "APK has only arm64-v8a native libraries on x86_64; enable Digitalis".to_owned(),
-            ));
-        }
-        ("arm64-v8a", 183u16, true)
-    } else {
-        (abi, machine, false)
-    };
-
-    let native_libs = if !report.native_abis.is_empty() {
-        let libs = extract_apk_native_libs(apk_bytes, selected_abi, selected_machine)?;
-        if libs.is_empty() {
-            return Err(PkgError::UnsupportedArchitecture(format!(
-                "APK has no {selected_abi} native library candidate"
-            )));
-        }
-        libs
-    } else {
-        Vec::new()
-    };
-
-    let mut cursor = Cursor::new(apk_bytes);
-    let mut props = application_metadata_from_reader(&mut cursor, manifest, "", "")?;
-    props.remove("sourceDir");
-    props.remove("dataDir");
-    let application_properties = shiraz_apk::application_metadata_properties(&props);
-
+    let dirmeta_0755 = hex_decode_32(&base.index.dirmeta_0755_sha256)?;
+    let ApkPayload {
+        meta, native_libs, ..
+    } = ApkPayload::prepare(
+        apk_bytes,
+        &architecture,
+        &options.version,
+        options.title.as_deref(),
+        options.allow_digitalis || base.index.digitalis,
+    )?;
+    let launch_props = build_launch_properties(&meta);
+    let package = meta.package;
+    let title = meta.title;
+    let use_digitalis = meta.digitalis;
+    let application_properties = meta.application_properties;
     let app_id = options
         .app_id
         .clone()
@@ -229,27 +182,6 @@ pub fn assemble_flatpak_from_base(
             "invalid Flatpak App ID: {app_id}"
         )));
     }
-    let title = options
-        .title
-        .clone()
-        .or_else(|| manifest.application_label.clone())
-        .unwrap_or_else(|| default_app_title(&package));
-
-    let launch_props = format!(
-        "activity={}\naot=false\napplication={}\ndigitalis={}\nnative={}\nnative_abi={}\npackage={}\nsha256={}\nversion={}\n",
-        property_escape(&activity),
-        property_escape(&application),
-        use_digitalis,
-        !native_libs.is_empty(),
-        if native_libs.is_empty() {
-            ""
-        } else {
-            selected_abi
-        },
-        property_escape(&package),
-        report.apk_sha256,
-        property_escape(&options.version),
-    );
     let metadata_ini = flatpak_metadata_ini(
         &app_id,
         &architecture,
@@ -260,7 +192,7 @@ pub fn assemble_flatpak_from_base(
     let metainfo = flatpak_metainfo_xml(&app_id, &title, &package, &options.version);
 
     let part0 = DeltaPart {
-        part_bytes: base.part0_bytes.clone(),
+        part_bytes: base.part0_bytes,
         sha256: hex_decode_32(&base.index.part0.sha256)?,
         compressed_size: base.index.part0.compressed_size,
         uncompressed_size: base.index.part0.uncompressed_size,
@@ -507,16 +439,9 @@ pub fn build_flatpak_from_base(
     output_path: &Path,
     options: &FlatpakBuildOptions,
 ) -> Result<FlatpakBuildResult> {
-    let base_bytes = std::fs::read(base_path)?;
-    let apk_bytes = std::fs::read(apk_path)?;
+    let base_bytes = crate::files::read_input(base_path, crate::MAX_BASE_BYTES)?;
+    let apk_bytes = crate::files::read_input(apk_path, crate::MAX_APK_BYTES)?;
     let result = assemble_flatpak_from_base(&base_bytes, &apk_bytes, options)?;
-    if let Some(parent) = output_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = output_path.with_extension("flatpak.tmp");
-    std::fs::write(&tmp, &result.bytes)?;
-    std::fs::rename(&tmp, output_path)?;
+    crate::files::write_package(output_path, &result.bytes, false)?;
     Ok(result)
 }

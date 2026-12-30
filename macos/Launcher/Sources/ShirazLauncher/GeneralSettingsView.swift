@@ -52,7 +52,7 @@ struct RuntimeSettingsView: View {
                         switch model.runtimeStatus {
                         case .ready(let location, let version):
                             Text("Version \(version ?? "?")").foregroundStyle(.secondary)
-                            Text(location.python.path).font(.caption).foregroundStyle(.tertiary)
+                            Text(location.cli.path).font(.caption).foregroundStyle(.tertiary)
                         case .unavailable(let reason):
                             Text(reason).foregroundStyle(.red)
                         }

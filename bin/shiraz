@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-only
+set -eu
+SHIRAZ_HOME=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+export SHIRAZ_HOME
+cli=$SHIRAZ_HOME/build/bin/shiraz-cli
+if [ ! -x "$cli" ]; then
+    echo "Missing $cli. Run 'make cli' in $SHIRAZ_HOME." >&2
+    exit 127
+fi
+exec "$cli" "$@"

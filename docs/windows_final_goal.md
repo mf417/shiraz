@@ -1,5 +1,10 @@
 # Shiraz on Windows: final goal (native path)
 
+> See [Rust workspace and tooling](RUST.md) for current build and launch paths.
+> Historical test records below describe the implementations and hosts used at the time.
+> Their results do not establish feature coverage on a new build.
+
+
 This document defines what "Shiraz runs natively on Windows" means and lists
 every host API that must be implemented natively to achieve 100% parity with
 Linux and macOS. Status boxes are updated as work lands; `[x]` means implemented
@@ -33,7 +38,7 @@ verification.
 | Windows x64 ABI (`RCX/RDX/R8/R9`, 32-byte shadow space, callee-saved `RDI/RSI/XMM6-XMM15`) differs from Linux SysV x86_64 ABI (`RDI/RSI/RDX/RCX/R8/R9`). | Every bionic-to-Win32 crossing on x86_64 passes through an ABI thunk; ARM64 Windows (`AAPCS64` with `x18` reserved for TEB) requires `x18` preservation and TLS (`tpidr_el0`) rewriting. |
 | Windows uses `HANDLE`s rather than POSIX file descriptors for events, pipes, shared memory, and timers. | `ALooper`, `ASharedMemory`, `ASyncFence`, and `IPC` use a Shiraz fd-to-`HANDLE` table (`WaitForMultipleObjects` + `WSAPoll` bridge). |
 | `AF_UNIX` sockets are supported natively since Windows 10 1803 (`afunix.h`), while peer PID lookup uses `GetNamedPipeClientProcessId` on named pipes. | IPC supports both `AF_UNIX` and named-pipe transports with strict ACLs (`DACL` restricted to current user SID). |
-| `NUL` is the null device, `%LOCALAPPDATA%\Shiraz` holds persistent data, and DLLs use `.dll` instead of `.so`. | Cross-platform Java (`HostOs.java`) and Python (`platform_paths.py`) layers normalize paths, library names, and subprocess openers. |
+| `NUL` is the null device, `%LOCALAPPDATA%\Shiraz` holds persistent data, and DLLs use `.dll` instead of `.so`. | Cross-platform Java (`HostOs.java`) and Rust (`shiraz-platform`) layers normalize paths, library names, and subprocess openers. |
 
 ## Target architecture
 
@@ -59,8 +64,8 @@ Difficulty: **L** low, **M** medium, **H** high, **X** research-level.
 
 | Status | Item | Repo / source | Windows implementation | Diff |
 |---|---|---|---|---|
-| [x] | Cross-platform OS & path abstraction | `src/shiraz/platform_paths.py`, `java/shiraz/runtime/HostOs.java` | `Windows`/`MSYS`/`MinGW` normalization, `%LOCALAPPDATA%\Shiraz`, `%APPDATA%\Shiraz`, `.dll`/`.exe` naming, `NUL` null device | L |
-| [x] | Host ABI & page-size detection | `src/shiraz/architecture.py`, `src/shiraz/host_layout.py` | `AMD64`/`x64` → `x86_64`, `ARM64` → `arm64-v8a`, 4 KiB page policy, `windows-x86` host tag | L |
+| [x] | Cross-platform OS & path abstraction | `rust/crates/host/shiraz-platform/src/paths.rs`, `java/shiraz/runtime/HostOs.java` | `Windows`/`MSYS`/`MinGW` normalization, `%LOCALAPPDATA%\Shiraz`, `%APPDATA%\Shiraz`, `.dll`/`.exe` naming, `NUL` null device | L |
+| [x] | Host ABI & page-size detection | `rust/crates/host/shiraz-platform/src/abi.rs`, `scripts/shiraz_build/layout.py` | `AMD64`/`x64` → `x86_64`, `ARM64` → `arm64-v8a`, 4 KiB page policy, `windows-x86` host tag | L |
 | [x] | Portable C++ platform macros | `include/shiraz/platform.hpp` | `SHIRAZ_OS_WINDOWS`, `SHIRAZ_EXPORT` (`__declspec(dllexport)`), calling conventions | L |
 | [~] | ART Win32/MinGW-clang build | `context/art_standalone`, `patches/art-win32-build.patch`, `scripts/bootstrap_windows.py`, `tests/test_bootstrap_windows.py` | Pinned UCRT64/Clang-UCRT64 dependency & build plan orchestrator (`plan`, `doctor`, `check-patches`, `fetch-deps`, fail-closed `art` off-Windows) plus initial pinned `patches/art-win32-build.patch` (`HOST_windows-x86_64.mk` + Win32 `MemMap`/W^X/VEH `win32_compat.h`) verified in 3-OS CI; full `libart.dll`/`libdexfile.dll` Windows compilation still open | X |
 | [~] | Guest ELF loader & SysV↔Win64 ABI thunks | `include/shiraz/win32/guest/elf_loader.hpp`, `native/win32/guest/elf_loader.cpp`, `include/shiraz/win32/guest/native_bridge.hpp`, `native/win32/guest/native_bridge.cpp`, `tests/win32/guest_elf_test.cpp`, `mk/windows.mk` | Bounded ELF64 `ET_DYN` parser & 64 KiB `VirtualAlloc`/W^X/`PT_GNU_RELRO` planner, x86_64/AArch64 `RELA` relocator, x86_64 `SysV ↔ Win64` 6-arg machine-code thunk emitters with Win32 W^X `ExecutablePage` execution test, ARM64 `x18`/`tpidr_el0`/`svc #0` scanner, and ART `NativeBridge` v3 C ABI adapter (`NativeBridgeItf` / `libshiraz-win32-guest.dll`) verified in `make cross-platform-native-check` & `make windows-check`; live APK `.so` loading into Win32 ART still open | X |
@@ -116,7 +121,7 @@ Difficulty: **L** low, **M** medium, **H** high, **X** research-level.
 | [x] | Open URL / external apps | `java/shiraz/runtime/ExternalLauncher.java`, `HostOs.java` | `rundll32.exe url.dll,FileProtocolHandler <url>` on Windows (`HostOs.windows()`), `NUL` redirect, drops `LD_*`/`DYLD_*` | L |
 | [x] | Connectivity | `native/win32/platform_services.cpp`, `HostConnectivity.java` | `GetAdaptersAddresses` native probe (`shiraz_win32_connectivity_summary`, verified in `windows-latest` CI) + `HostConnectivity.windowsActiveNetwork()` (`NetworkInterface`) | L |
 | [x] | Document picker | `java/shiraz/runtime/HostContentPicker.java`, `tests/java/HostOsCrossPlatformSmoke.java`, `scripts/run_host_os_smoke.py` | WinForms `OpenFileDialog` via `powershell.exe -NoProfile -STA` (`HostOs.windows()`) + `HostOs.nullDevice()`, `Intent.createChooser` unwrap, and temp-file `Uri` selection verified in `windows-latest` CI (`scripts/run_host_os_smoke.py`) | L |
-| [x] | App storage | `src/shiraz/platform_paths.py`, `tests/test_platform_paths.py` | `%LOCALAPPDATA%\Shiraz\<package>`, `%LOCALAPPDATA%\Shiraz\Cache\<package>`, `%APPDATA%\Shiraz` | L |
+| [x] | App storage | `rust/crates/host/shiraz-platform/src/paths.rs`, `rust/crates/host/shiraz-platform/tests/platform_tests.rs` | `%LOCALAPPDATA%\Shiraz\<package>`, `%LOCALAPPDATA%\Shiraz\Cache\<package>`, `%APPDATA%\Shiraz` | L |
 | [x] | Keystore | `native/win32/platform_services.cpp`, `HostKeyStoreProvider.java` | Software keystore + Windows DPAPI (`CryptProtectData`/`CryptUnprotectData`, `CRYPTPROTECT_UI_FORBIDDEN`) native backend (verified in `windows-latest` CI) | M |
 
 ### 7. Build, packaging, CI

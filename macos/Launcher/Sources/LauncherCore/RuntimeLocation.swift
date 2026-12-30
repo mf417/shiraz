@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import Foundation
 
-/// Where the Shiraz runtime lives. Until the runtime ships as an embedded
-/// helper inside the app bundle, the launcher drives a source checkout
-/// through its `python3 -m shiraz` command line.
+/// The launcher uses the Rust tools built in the selected checkout.
 public struct RuntimeLocation: Equatable, Sendable {
-    public var root: URL
-    public var python: URL
+    public let root: URL
+    public var cli: URL { root.appending(path: "build/bin/shiraz-cli") }
 
-    public init(root: URL, python: URL) {
+    public init(root: URL) {
         self.root = root
-        self.python = python
     }
 
     public struct Invalid: Error, LocalizedError, Sendable {
@@ -24,8 +21,8 @@ public struct RuntimeLocation: Equatable, Sendable {
         guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw Invalid(message: "\(root.path) is not a folder.")
         }
-        for marker in ["VERSION", "src/shiraz/__main__.py"]
-        where !fileManager.fileExists(atPath: root.appending(path: marker).path) {
+        for marker in ["VERSION", "rust/Cargo.toml"]
+            where !fileManager.fileExists(atPath: root.appending(path: marker).path) {
             throw Invalid(message: "\(root.path) is not a Shiraz checkout (missing \(marker)).")
         }
     }
@@ -50,7 +47,7 @@ public struct RuntimeLocation: Equatable, Sendable {
         }
         for start in [executable?.deletingLastPathComponent(), currentDirectory].compactMap({ $0 }) {
             var directory = start.standardizedFileURL
-            for _ in 0..<12 {
+            for _ in 0 ..< 12 {
                 candidates.append(directory)
                 let parent = directory.deletingLastPathComponent()
                 if parent == directory { break }
@@ -60,24 +57,9 @@ public struct RuntimeLocation: Equatable, Sendable {
         return candidates.first { (try? validate(root: $0, fileManager: fileManager)) != nil }
     }
 
-    /// A GUI app does not inherit the shell's PATH, so check fixed locations.
-    public static func detectPython(
-        environment: [String: String] = ProcessInfo.processInfo.environment,
-        fileManager: FileManager = .default
-    ) -> URL? {
-        var paths = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"]
-        if let override = environment["SHIRAZ_PYTHON"], !override.isEmpty { paths.insert(override, at: 0) }
-        return paths.first { fileManager.isExecutableFile(atPath: $0) }.map { URL(fileURLWithPath: $0) }
-    }
-
     public var environment: [String: String] {
         var env = ProcessInfo.processInfo.environment
-        env["PYTHONPATH"] = root.appending(path: "src").path
-        env["PYTHONDONTWRITEBYTECODE"] = "1"
+        env["SHIRAZ_HOME"] = root.path
         return env
-    }
-
-    public func arguments(_ shirazArguments: [String]) -> [String] {
-        ["-m", "shiraz"] + shirazArguments
     }
 }

@@ -16,7 +16,7 @@ from pathlib import Path, PurePosixPath
 
 from build_apk_fixture import fetch, install_aapt2
 
-from shiraz.framework_resources import ResourceIndex
+from shiraz_build.framework_resources import ResourceIndex
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMIT = '7e7ea0991020d15cdb69c5da933c282c92f884ef'

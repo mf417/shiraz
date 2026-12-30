@@ -11,24 +11,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
-import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
-TESTS_DIR = Path(__file__).resolve().parent
-RUST_ROOT = TESTS_DIR.parent.parent
-REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
-
-for p in (str(SRC_DIR), str(PY_TESTS_DIR)):
-    if p not in sys.path:
-        sys.path.insert(0, p)
-
-from shiraz import account_store, broker_wire, job_clock, job_constraints, job_store, job_work, job_work_wire
-from shiraz import pending_intent_store, service_broker, sync_dispatch, sync_requests
+from shiraz import broker_wire, job_clock, job_constraints, job_store, job_work, job_work_wire
+from shiraz import pending_intent_store, service_broker, sync_dispatch
 from shiraz.manifest import ANDROID
 from shiraz.package_registry import PackageRegistry
 from shiraz.pending_intent_store import (
@@ -40,6 +29,11 @@ from shiraz.pending_intent_store import (
     ONE_SHOT,
     UPDATE_CURRENT,
 )
+
+TESTS_DIR = Path(__file__).resolve().parent
+RUST_ROOT = TESTS_DIR.parent.parent
+REPO_ROOT = RUST_ROOT.parent
+
 
 SIGNER_A = "a" * 64
 SIGNER_B = "b" * 64
@@ -54,7 +48,9 @@ def _minimal_dex() -> bytes:
     return bytes(dex)
 
 
-def _build_apk(path: Path, package: str, version_code: int, body: str, extra: dict | None = None) -> tuple[Path, str]:
+def _build_apk(
+    path: Path, package: str, version_code: int, body: str, extra: dict | None = None
+) -> tuple[Path, str]:
     manifest_xml = (
         f'<manifest xmlns:android="{ANDROID}" package="{package}" '
         f'android:versionCode="{version_code}">{body}</manifest>'
@@ -163,7 +159,9 @@ class BrokerParityTests(unittest.TestCase):
                         broker_wire.write_packet(conn, {"msg": "hello-1zhs", "n": 42}, [r_fd])
                     except OSError as exc:
                         t.join(timeout=2)
-                        self.fail(f"write_packet failed ({exc}); rust wire_echo={res_box.get('rust')}")
+                        self.fail(
+                            f"write_packet failed ({exc}); rust wire_echo={res_box.get('rust')}"
+                        )
                     finally:
                         os.close(r_fd)
 
@@ -239,21 +237,60 @@ class BrokerParityTests(unittest.TestCase):
                 self.assertTrue(r_rs["ok"], f"Rust failed on {req}: {r_rs}")
                 return r_py, r_rs["result"]
 
-            self.assertEqual(*both({"action": "add", "type": "example.sync", "name": "alice", "password": "pw1", "extras": {"k": "v"}}))
+            self.assertEqual(
+                *both(
+                    {
+                        "action": "add",
+                        "type": "example.sync",
+                        "name": "alice",
+                        "password": "pw1",
+                        "extras": {"k": "v"},
+                    }
+                )
+            )
             self.assertEqual(*both({"action": "list", "type": "example.sync"}))
 
             snap_py, snap_rs = both({"action": "snapshot"})
             self.assertEqual(snap_py["accounts"], snap_rs["accounts"])
             self.assertEqual(len(snap_rs["revision"]), 64)
 
-            self.assertEqual(*both({"action": "get_password", "type": "example.sync", "name": "alice"}))
-            self.assertEqual(*both({"action": "set_password", "type": "example.sync", "name": "alice", "value": "pw2"}))
-            self.assertEqual(*both({"action": "get_password", "type": "example.sync", "name": "alice"}))
-            self.assertEqual(*both({"action": "get_data", "type": "example.sync", "name": "alice", "key": "k"}))
-            self.assertEqual(*both({"action": "set_data", "type": "example.sync", "name": "alice", "key": "k2", "value": "v2"}))
-            self.assertEqual(*both({"action": "get_data", "type": "example.sync", "name": "alice", "key": "k2"}))
+            self.assertEqual(
+                *both({"action": "get_password", "type": "example.sync", "name": "alice"})
+            )
+            self.assertEqual(
+                *both(
+                    {
+                        "action": "set_password",
+                        "type": "example.sync",
+                        "name": "alice",
+                        "value": "pw2",
+                    }
+                )
+            )
+            self.assertEqual(
+                *both({"action": "get_password", "type": "example.sync", "name": "alice"})
+            )
+            self.assertEqual(
+                *both({"action": "get_data", "type": "example.sync", "name": "alice", "key": "k"})
+            )
+            self.assertEqual(
+                *both(
+                    {
+                        "action": "set_data",
+                        "type": "example.sync",
+                        "name": "alice",
+                        "key": "k2",
+                        "value": "v2",
+                    }
+                )
+            )
+            self.assertEqual(
+                *both({"action": "get_data", "type": "example.sync", "name": "alice", "key": "k2"})
+            )
 
-            p_py, p_rs = both({"action": "prepare_token", "type": "example.sync", "name": "alice", "key": "oauth"})
+            p_py, p_rs = both(
+                {"action": "prepare_token", "type": "example.sync", "name": "alice", "key": "oauth"}
+            )
             self.assertEqual(p_py["custom_tokens"], p_rs["custom_tokens"])
             self.assertEqual(
                 reg_py.account_operation(
@@ -289,14 +326,49 @@ class BrokerParityTests(unittest.TestCase):
                     }
                 )["result"],
             )
-            self.assertEqual(*both({"action": "get_token", "type": "example.sync", "name": "alice", "key": "oauth"}))
-            self.assertEqual(*both({"action": "set_token", "type": "example.sync", "name": "alice", "key": "oauth", "value": "t2"}))
+            self.assertEqual(
+                *both(
+                    {"action": "get_token", "type": "example.sync", "name": "alice", "key": "oauth"}
+                )
+            )
+            self.assertEqual(
+                *both(
+                    {
+                        "action": "set_token",
+                        "type": "example.sync",
+                        "name": "alice",
+                        "key": "oauth",
+                        "value": "t2",
+                    }
+                )
+            )
             self.assertEqual(*both({"action": "invalidate", "type": "example.sync", "value": "t2"}))
-            self.assertEqual(*both({"action": "get_token", "type": "example.sync", "name": "alice", "key": "oauth"}))
+            self.assertEqual(
+                *both(
+                    {"action": "get_token", "type": "example.sync", "name": "alice", "key": "oauth"}
+                )
+            )
 
             # Custom token actions
-            self.assertEqual(*both({"action": "add", "type": "example.custom", "name": "bob", "password": None, "extras": {}}))
-            pc_py, pc_rs = both({"action": "prepare_custom_token", "type": "example.custom", "name": "bob", "key": "scope"})
+            self.assertEqual(
+                *both(
+                    {
+                        "action": "add",
+                        "type": "example.custom",
+                        "name": "bob",
+                        "password": None,
+                        "extras": {},
+                    }
+                )
+            )
+            pc_py, pc_rs = both(
+                {
+                    "action": "prepare_custom_token",
+                    "type": "example.custom",
+                    "name": "bob",
+                    "key": "scope",
+                }
+            )
             self.assertEqual(pc_py["custom_tokens"], pc_rs["custom_tokens"])
             self.assertTrue(
                 reg_py.account_operation(
@@ -345,14 +417,27 @@ class BrokerParityTests(unittest.TestCase):
             tmp_path = Path(tmp)
             reg_py = PackageRegistry(tmp_path / "reg_py")
             reg_rs = PackageRegistry(tmp_path / "reg_rs")
-            apk, _ = _build_apk(tmp_path / "pi.apk", "org.p7.pi", 1, "<application android:enabled=\"true\"/>")
+            apk, _ = _build_apk(
+                tmp_path / "pi.apk", "org.p7.pi", 1, "<application android:enabled=\"true\"/>"
+            )
             e_py = _enroll_py(reg_py, apk)
             e_rs = _enroll_py(reg_rs, apk)
             uid, sha = e_py["uid"], e_py["apk_sha256"]
+            self.assertEqual((uid, sha), (e_rs["uid"], e_rs["apk_sha256"]))
             store_py = pending_intent_store.PendingIntentStore(reg_py)
 
             # NO_CREATE returns None on both
-            self.assertIsNone(store_py.obtain(uid, sha, kind=1, request_code=7, identity=b"id", payload=b"p1", flags=IMMUTABLE | NO_CREATE))
+            self.assertIsNone(
+                store_py.obtain(
+                    uid,
+                    sha,
+                    kind=1,
+                    request_code=7,
+                    identity=b"id",
+                    payload=b"p1",
+                    flags=IMMUTABLE | NO_CREATE,
+                )
+            )
             r_nc = self.call(
                 {
                     "op": "pi_obtain",
@@ -369,7 +454,15 @@ class BrokerParityTests(unittest.TestCase):
             self.assertIsNone(r_nc["result"])
 
             # Create ONE_SHOT | MUTABLE -> inspect -> claim_send -> CanceledTokenError on 2nd inspect
-            f_py = store_py.obtain(uid, sha, kind=1, request_code=7, identity=b"id", payload=b"p1", flags=MUTABLE | ONE_SHOT)
+            f_py = store_py.obtain(
+                uid,
+                sha,
+                kind=1,
+                request_code=7,
+                identity=b"id",
+                payload=b"p1",
+                flags=MUTABLE | ONE_SHOT,
+            )
             f_rs = self.call(
                 {
                     "op": "pi_obtain",
@@ -387,7 +480,15 @@ class BrokerParityTests(unittest.TestCase):
                 self.assertEqual(f_py[k], f_rs[k])
 
             # UPDATE_CURRENT keeps same token
-            u_py = store_py.obtain(uid, sha, kind=1, request_code=7, identity=b"id", payload=b"p2", flags=MUTABLE | ONE_SHOT | UPDATE_CURRENT)
+            u_py = store_py.obtain(
+                uid,
+                sha,
+                kind=1,
+                request_code=7,
+                identity=b"id",
+                payload=b"p2",
+                flags=MUTABLE | ONE_SHOT | UPDATE_CURRENT,
+            )
             u_rs = self.call(
                 {
                     "op": "pi_obtain",
@@ -433,8 +534,18 @@ class BrokerParityTests(unittest.TestCase):
             self.assertEqual(miss_rs["canceled"], True)
 
             # CANCEL_CURRENT replaces existing token
-            o2_py = store_py.obtain(uid, sha, kind=2, request_code=9, identity=b"id2", payload=b"x", flags=IMMUTABLE)
-            r2_py = store_py.obtain(uid, sha, kind=2, request_code=9, identity=b"id2", payload=b"y", flags=IMMUTABLE | CANCEL_CURRENT)
+            o2_py = store_py.obtain(
+                uid, sha, kind=2, request_code=9, identity=b"id2", payload=b"x", flags=IMMUTABLE
+            )
+            r2_py = store_py.obtain(
+                uid,
+                sha,
+                kind=2,
+                request_code=9,
+                identity=b"id2",
+                payload=b"y",
+                flags=IMMUTABLE | CANCEL_CURRENT,
+            )
             self.assertNotEqual(o2_py["token"], r2_py["token"])
             o2_rs = self.call(
                 {
@@ -482,6 +593,7 @@ class BrokerParityTests(unittest.TestCase):
             e_py = _enroll_py(reg_py, apk)
             e_rs = _enroll_py(reg_rs, apk)
             uid, sha = e_py["uid"], e_py["apk_sha256"]
+            self.assertEqual((uid, sha), (e_rs["uid"], e_rs["apk_sha256"]))
 
             job_def = {
                 "version": 2,
@@ -549,7 +661,9 @@ class BrokerParityTests(unittest.TestCase):
             self.assertIsNotNone(cl_py)
             dq_py = job_work_wire.handle(reg_py, cl_py, {"op": "work_dequeue"})
             self.assertFalse(dq_py["drained"])
-            comp_py = job_work_wire.handle(reg_py, cl_py, {"op": "work_complete", "id": dq_py["item"]["id"]})
+            comp_py = job_work_wire.handle(
+                reg_py, cl_py, {"op": "work_complete", "id": dq_py["item"]["id"]}
+            )
             self.assertTrue(comp_py["completed"])
             self.assertTrue(comp_py["drained"])
 
@@ -586,10 +700,25 @@ class BrokerParityTests(unittest.TestCase):
             e_py = _enroll_py(reg_py, apk)
             e_rs = _enroll_py(reg_rs, apk)
             uid, sha = e_py["uid"], e_py["apk_sha256"]
+            self.assertEqual((uid, sha), (e_rs["uid"], e_rs["apk_sha256"]))
 
-            add_req = {"action": "add", "type": "example.sync", "name": "alice", "password": None, "extras": {}}
+            add_req = {
+                "action": "add",
+                "type": "example.sync",
+                "name": "alice",
+                "password": None,
+                "extras": {},
+            }
             reg_py.account_operation(uid, sha, add_req)
-            self.call({"op": "account_op", "registry_root": str(reg_rs.root), "caller_uid": uid, "caller_sha256": sha, "request": add_req})
+            self.call(
+                {
+                    "op": "account_op",
+                    "registry_root": str(reg_rs.root),
+                    "caller_uid": uid,
+                    "caller_sha256": sha,
+                    "request": add_req,
+                }
+            )
 
             # Compare request_id generation + backoff
             sync_req = {
@@ -604,7 +733,9 @@ class BrokerParityTests(unittest.TestCase):
             reg_shared.account_operation(uid_s, sha_s, add_req)
 
             ids_py = reg_shared.request_sync(uid_s, sha_s, sync_req)
-            rs_pending = self.call({"op": "sync_pending", "registry_root": str(reg_shared.root)})["pending"]
+            rs_pending = self.call({"op": "sync_pending", "registry_root": str(reg_shared.root)})[
+                "pending"
+            ]
             self.assertEqual([r["request_id"] for r in rs_pending], ids_py)
 
             # Re-enqueue same extras via Rust -> deduplicates to EXACT SAME SHA-256 request_id!
@@ -620,7 +751,14 @@ class BrokerParityTests(unittest.TestCase):
             self.assertEqual(ids_rs, ids_py)
 
             # Retry backoff 30_000ms parity
-            cl_rs = self.call({"op": "sync_claim", "registry_root": str(reg_shared.root), "request_id": ids_rs[0], "now_ms": 1000})["claim"]
+            cl_rs = self.call(
+                {
+                    "op": "sync_claim",
+                    "registry_root": str(reg_shared.root),
+                    "request_id": ids_rs[0],
+                    "now_ms": 1000,
+                }
+            )["claim"]
             self.assertIsNotNone(cl_rs)
             self.call(
                 {
@@ -637,7 +775,11 @@ class BrokerParityTests(unittest.TestCase):
             self.assertIsNone(reg_shared.claim_sync_request(ids_rs[0], now_ms=2000))
             cl_py2 = reg_shared.claim_sync_request(ids_rs[0], now_ms=31000)
             self.assertIsNotNone(cl_py2)
-            self.assertTrue(reg_shared.finish_sync_request(ids_rs[0], cl_py2["claim_token"], success=True, status="succeeded", now_ms=31000))
+            self.assertTrue(
+                reg_shared.finish_sync_request(
+                    ids_rs[0], cl_py2["claim_token"], success=True, status="succeeded", now_ms=31000
+                )
+            )
 
             # sync_dispatch.outcome parity
             for sample in (
@@ -716,13 +858,22 @@ class BrokerParityTests(unittest.TestCase):
             e_py = _enroll_py(reg_py, apk_a)
             e_rs = _enroll_py(reg_rs, apk_a)
             uid, sha = e_py["uid"], e_py["apk_sha256"]
+            self.assertEqual((uid, sha), (e_rs["uid"], e_rs["apk_sha256"]))
 
             sock_path = tmp_path / "broker.sock"
             self.assertTrue(
-                self.call({"op": "broker_start", "registry_root": str(reg_rs.root), "socket_path": str(sock_path)})["ok"]
+                self.call(
+                    {
+                        "op": "broker_start",
+                        "registry_root": str(reg_rs.root),
+                        "socket_path": str(sock_path),
+                    }
+                )["ok"]
             )
 
-            def open_rust_session(pkg: str, digest: str, proc_name: str | None = None) -> socket.socket:
+            def open_rust_session(
+                pkg: str, digest: str, proc_name: str | None = None
+            ) -> socket.socket:
                 cli = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 cli.connect(str(sock_path))
                 try:
@@ -756,14 +907,21 @@ class BrokerParityTests(unittest.TestCase):
                     process_terminator=py_terminator,
                 ) as py_broker:
                     with (
-                        py_broker.open_session("org.p7.alpha", sha, process_name="org.p7.alpha:main") as py_sock,
+                        py_broker.open_session(
+                            "org.p7.alpha", sha, process_name="org.p7.alpha:main"
+                        ) as py_sock,
                         open_rust_session("org.p7.alpha", sha, "org.p7.alpha:main") as rs_sock,
                     ):
+
                         def call_both(req: dict, expect_fd: bool = False):
                             broker_wire.write_packet(py_sock, req)
                             broker_wire.write_packet(rs_sock, req)
-                            r_py, f_py = broker_wire.read_packet(py_sock, idle_timeout=5.0, max_descriptors=1)
-                            r_rs, f_rs = broker_wire.read_packet(rs_sock, idle_timeout=5.0, max_descriptors=1)
+                            r_py, f_py = broker_wire.read_packet(
+                                py_sock, idle_timeout=5.0, max_descriptors=1
+                            )
+                            r_rs, f_rs = broker_wire.read_packet(
+                                rs_sock, idle_timeout=5.0, max_descriptors=1
+                            )
                             if not expect_fd:
                                 for fd in f_py + f_rs:
                                     os.close(fd)
@@ -775,9 +933,13 @@ class BrokerParityTests(unittest.TestCase):
                             meta = copied.get("metadata")
                             if isinstance(meta, dict):
                                 if "dataDir" in meta:
-                                    meta["dataDir"] = "<DATA_APPS>/" + meta["dataDir"].split("/data/apps/", 1)[-1]
+                                    meta["dataDir"] = (
+                                        "<DATA_APPS>/" + meta["dataDir"].split("/data/apps/", 1)[-1]
+                                    )
                                 if "sourceDir" in meta:
-                                    meta["sourceDir"] = meta["sourceDir"].replace(str(root), "<REG>")
+                                    meta["sourceDir"] = meta["sourceDir"].replace(
+                                        str(root), "<REG>"
+                                    )
                             return copied
 
                         for req in (
@@ -785,11 +947,29 @@ class BrokerParityTests(unittest.TestCase):
                             {"op": "terminate_process", "pid": 9999},
                             {"op": "list_packages"},
                             {"op": "lookup_package", "uid": uid},
-                            {"op": "compare_signatures", "kind": "uid", "first": uid, "second": uid},
-                            {"op": "check_permission", "permission": "android.permission.INTERNET", "kind": "package", "subject": "org.p7.alpha"},
+                            {
+                                "op": "compare_signatures",
+                                "kind": "uid",
+                                "first": uid,
+                                "second": uid,
+                            },
+                            {
+                                "op": "check_permission",
+                                "permission": "android.permission.INTERNET",
+                                "kind": "package",
+                                "subject": "org.p7.alpha",
+                            },
                             {"op": "package_metadata", "package": "org.p7.alpha"},
-                            {"op": "resolve_provider", "authority": "org.p7.alpha.prov", "access": "read"},
-                            {"op": "resolve_activity", "package": "org.p7.alpha", "component": "org.p7.alpha.Main"},
+                            {
+                                "op": "resolve_provider",
+                                "authority": "org.p7.alpha.prov",
+                                "access": "read",
+                            },
+                            {
+                                "op": "resolve_activity",
+                                "package": "org.p7.alpha",
+                                "component": "org.p7.alpha.Main",
+                            },
                             {"op": "list_authenticators"},
                             {"op": "list_sync_adapters"},
                             {"op": "list_selected_sync_adapters"},
@@ -816,9 +996,13 @@ class BrokerParityTests(unittest.TestCase):
                         with socket.socket(fileno=fp[0]) as sp, socket.socket(fileno=fr[0]) as sr:
                             self.assertEqual(sp.recv(64), b"activity-ok")
                             self.assertEqual(sr.recv(64), b"activity-ok")
-                        broker_wire.write_packet(py_sock, {"op": "release_activity", "lease": rp["lease"]})
+                        broker_wire.write_packet(
+                            py_sock, {"op": "release_activity", "lease": rp["lease"]}
+                        )
                         rel_py, _ = broker_wire.read_packet(py_sock, idle_timeout=5.0)
-                        broker_wire.write_packet(rs_sock, {"op": "release_activity", "lease": rr["lease"]})
+                        broker_wire.write_packet(
+                            rs_sock, {"op": "release_activity", "lease": rr["lease"]}
+                        )
                         rel_rs, _ = broker_wire.read_packet(rs_sock, idle_timeout=5.0)
                         self.assertEqual(rel_py, rel_rs)
 
@@ -852,19 +1036,37 @@ class BrokerParityTests(unittest.TestCase):
                             rr_q, _ = broker_wire.read_packet(rs_caller, idle_timeout=5.0)
                             self.assertEqual(len(rp_q["receivers"]), 1)
                             self.assertEqual(len(rr_q["receivers"]), 1)
-                            self.assertEqual(rp_q["receivers"][0]["process"], rr_q["receivers"][0]["process"])
-                            self.assertEqual(rp_q["receivers"][0]["receiver"], rr_q["receivers"][0]["receiver"])
-                        rp_unreg, _, rr_unreg, _ = call_both({"op": "unregister_dynamic_receiver", "receiver": dyn_id})
+                            self.assertEqual(
+                                rp_q["receivers"][0]["process"], rr_q["receivers"][0]["process"]
+                            )
+                            self.assertEqual(
+                                rp_q["receivers"][0]["receiver"], rr_q["receivers"][0]["receiver"]
+                            )
+                        rp_unreg, _, rr_unreg, _ = call_both(
+                            {"op": "unregister_dynamic_receiver", "receiver": dyn_id}
+                        )
                         self.assertEqual(rp_unreg, rr_unreg)
                         self.assertTrue(rr_unreg["ok"])
 
                         # "categories": null parity on query_receivers & resolve_service_action
                         for null_cat_req in (
-                            {"op": "query_receivers", "package": "org.p7.alpha", "action": "org.p7.NONE", "categories": None},
-                            {"op": "resolve_service_action", "package": "org.p7.alpha", "action": "org.p7.NONE", "categories": None},
+                            {
+                                "op": "query_receivers",
+                                "package": "org.p7.alpha",
+                                "action": "org.p7.NONE",
+                                "categories": None,
+                            },
+                            {
+                                "op": "resolve_service_action",
+                                "package": "org.p7.alpha",
+                                "action": "org.p7.NONE",
+                                "categories": None,
+                            },
                         ):
                             rp_nc, _, rr_nc, _ = call_both(null_cat_req)
-                            self.assertEqual(rp_nc, rr_nc, f"categories=None mismatch for {null_cat_req}")
+                            self.assertEqual(
+                                rp_nc, rr_nc, f"categories=None mismatch for {null_cat_req}"
+                            )
 
                         # Non-ASCII dynamic receiver byte limit (18000 UTF-8 bytes < 32768, > 36000 ASCII-escaped bytes)
                         snow_chunk = "\u2603" * 2000
@@ -888,7 +1090,9 @@ class BrokerParityTests(unittest.TestCase):
 
                         # watch_accounts + add notice + unwatch_accounts
                         broker_wire.write_packet(rs_sock, {"op": "watch_accounts"})
-                        rw, w_fds = broker_wire.read_packet(rs_sock, idle_timeout=5.0, max_descriptors=1)
+                        rw, w_fds = broker_wire.read_packet(
+                            rs_sock, idle_timeout=5.0, max_descriptors=1
+                        )
                         self.assertTrue(rw["ok"])
                         watch_sock = socket.socket(fileno=w_fds[0])
                         try:
@@ -909,24 +1113,54 @@ class BrokerParityTests(unittest.TestCase):
                             self.assertTrue(add_rep["result"])
                             notice, _ = broker_wire.read_packet(watch_sock, idle_timeout=5.0)
                             self.assertNotEqual(notice["revision"], rw["revision"])
-                            broker_wire.write_packet(rs_sock, {"op": "unwatch_accounts", "lease": rw["lease"]})
+                            broker_wire.write_packet(
+                                rs_sock, {"op": "unwatch_accounts", "lease": rw["lease"]}
+                            )
                             uw_rep, _ = broker_wire.read_packet(rs_sock, idle_timeout=5.0)
                             self.assertTrue(uw_rep["ok"])
                         finally:
                             watch_sock.close()
 
                         # Quiesce -> verify live session closed & new session rejected -> Resume -> verify restored
-                        q_res = self.call({"op": "broker_quiesce", "package": "org.p7.alpha", "expected_sha256": sha, "expected_uid": uid})
+                        q_res = self.call(
+                            {
+                                "op": "broker_quiesce",
+                                "package": "org.p7.alpha",
+                                "expected_sha256": sha,
+                                "expected_uid": uid,
+                            }
+                        )
                         self.assertTrue(q_res["changed"])
                         with self.assertRaises((EOFError, OSError)):
-                            broker_wire.write_packet(rs_sock, {"op": "resolve_activity", "package": "org.p7.alpha", "component": "org.p7.alpha.Main"})
+                            broker_wire.write_packet(
+                                rs_sock,
+                                {
+                                    "op": "resolve_activity",
+                                    "package": "org.p7.alpha",
+                                    "component": "org.p7.alpha.Main",
+                                },
+                            )
                             broker_wire.read_packet(rs_sock, idle_timeout=2.0)
 
                         # Wait for broker_resume -> new session works again!
-                        res_res = self.call({"op": "broker_resume", "package": "org.p7.alpha", "expected_sha256": sha, "expected_uid": uid})
+                        res_res = self.call(
+                            {
+                                "op": "broker_resume",
+                                "package": "org.p7.alpha",
+                                "expected_sha256": sha,
+                                "expected_uid": uid,
+                            }
+                        )
                         self.assertTrue(res_res["changed"])
                         with open_rust_session("org.p7.alpha", sha) as rs_sock2:
-                            broker_wire.write_packet(rs_sock2, {"op": "resolve_activity", "package": "org.p7.alpha", "component": "org.p7.alpha.Main"})
+                            broker_wire.write_packet(
+                                rs_sock2,
+                                {
+                                    "op": "resolve_activity",
+                                    "package": "org.p7.alpha",
+                                    "component": "org.p7.alpha.Main",
+                                },
+                            )
                             r_rep, _ = broker_wire.read_packet(rs_sock2, idle_timeout=5.0)
                             self.assertTrue(r_rep["ok"])
             finally:
@@ -957,21 +1191,37 @@ class BrokerParityTests(unittest.TestCase):
 
             sock_path = tmp_path / "broker.sock"
             self.assertTrue(
-                self.call({"op": "broker_start", "registry_root": str(reg_rs.root), "socket_path": str(sock_path)})["ok"]
+                self.call(
+                    {
+                        "op": "broker_start",
+                        "registry_root": str(reg_rs.root),
+                        "socket_path": str(sock_path),
+                    }
+                )["ok"]
             )
             try:
                 cli = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                 cli.connect(str(sock_path))
                 try:
-                    broker_wire.write_packet(cli, {"package": "org.p7.big", "apk_sha256": sha, "process_name": None})
+                    broker_wire.write_packet(
+                        cli, {"package": "org.p7.big", "apk_sha256": sha, "process_name": None}
+                    )
                     rep, fds = broker_wire.read_packet(cli, idle_timeout=5.0, max_descriptors=1)
                     self.assertTrue(rep["ok"])
                     rs_sock = socket.socket(fileno=fds[0])
                 finally:
                     cli.close()
 
-                with service_broker.ServiceBroker(reg_py) as py_broker, py_broker.open_session("org.p7.big", sha) as py_sock, rs_sock:
-                    big_req = {"op": "query_receivers", "package": "org.p7.big", "action": "org.p7.BIG_ACT"}
+                with (
+                    service_broker.ServiceBroker(reg_py) as py_broker,
+                    py_broker.open_session("org.p7.big", sha) as py_sock,
+                    rs_sock,
+                ):
+                    big_req = {
+                        "op": "query_receivers",
+                        "package": "org.p7.big",
+                        "action": "org.p7.BIG_ACT",
+                    }
                     broker_wire.write_packet(py_sock, big_req)
                     broker_wire.write_packet(rs_sock, big_req)
                     rp_big, _ = broker_wire.read_packet(py_sock, idle_timeout=5.0)

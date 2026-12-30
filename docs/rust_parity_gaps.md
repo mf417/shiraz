@@ -1,4 +1,6 @@
-# Shiraz Rust Implementation vs. Original Codebase: Definitive Parity & Gap Report
+# Historical Rust parity audit
+
+> Historical document. The paths, commands and status below describe the revision reviewed at the time. See the [current Rust workspace and tooling](RUST.md) for the active implementation.
 
 | Field | Value |
 | --- | --- |

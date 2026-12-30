@@ -23,6 +23,7 @@ FORBIDDEN_DIRS = {
 }
 PUBLIC_DOCS = {
     'docs/README.md',
+    'docs/RUST.md',
     'docs/DEVELOPMENT.md',
     'docs/BUILDER.md',
     'docs/WEB.md',

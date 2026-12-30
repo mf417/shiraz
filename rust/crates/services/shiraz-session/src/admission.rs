@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Foreground admission serialization against standalone persisted job ownership
-//! (`src/shiraz/foreground_admission.py`).
 
 use std::future::Future;
 use std::sync::Arc;

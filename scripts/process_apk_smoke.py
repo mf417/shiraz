@@ -8,7 +8,6 @@ import os
 from pathlib import Path
 import struct
 import subprocess
-import sys
 import zipfile
 from art_smoke import HOST, environment
 
@@ -60,7 +59,6 @@ for failure in (False, True):
     name = 'failure' if failure else 'success'
     env = dict(
         os.environ,
-        PYTHONPATH=str(ROOT / 'src'),
         SDL_VIDEODRIVER='dummy',
         SDL_RENDER_DRIVER='software',
         SHIRAZ_AUDIO_DEVICE='null',
@@ -68,9 +66,7 @@ for failure in (False, True):
     )
     result = subprocess.run(
         [
-            sys.executable,
-            '-m',
-            'shiraz',
+            str(ROOT / 'bin/shiraz'),
             'run',
             str(apk),
             '--width',

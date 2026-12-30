@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 [package]
 name = "shiraz-sandbox-exec"
-description = "Tiny zero-runtime pre-exec sandbox helper replacing Python sandbox_exec.py."
+description = "Apply Linux isolation and launch a Shiraz process."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

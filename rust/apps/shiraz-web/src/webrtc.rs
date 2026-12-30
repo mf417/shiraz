@@ -4,7 +4,7 @@
 
 use std::io::Read;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,10 +24,10 @@ use tokio::sync::{broadcast, mpsc};
 use crate::control::ControlCommand;
 use crate::session::{AppState, ServerEvent};
 
-/// Encoded stream dimensions and frame rate (matching `go-server/webrtc.go`).
+/// Encoded stream dimensions and frame rate.
 pub const VIDEO_WIDTH: usize = 360;
 pub const VIDEO_HEIGHT: usize = 640;
-pub const VIDEO_RATE: u64 = 10;
+pub const VIDEO_RATE: u64 = 30;
 const VIDEO_FRAME_BYTES: usize = VIDEO_WIDTH * VIDEO_HEIGHT * 3;
 const MAX_CONTROL_MESSAGE_BYTES: usize = 1024;
 const UNCONNECTED_PEER_TIMEOUT: Duration = Duration::from_secs(45);
@@ -285,9 +285,14 @@ async fn run_peer(state: Arc<AppState>, mut rtc: Rtc, socket: UdpSocket, local_a
 
 /// Read raw P6 360x640 RGB24 pixels from a PPM frame snapshot.
 pub fn read_ppm_pixels(path: &Path) -> Option<Vec<u8>> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let mut buf = Vec::with_capacity(VIDEO_FRAME_BYTES + 64);
-    file.read_to_end(&mut buf).ok()?;
+    const MAX_FRAME: usize = VIDEO_FRAME_BYTES + 64;
+    let file = std::fs::File::open(path).ok()?;
+    let info = file.metadata().ok()?;
+    if !info.is_file() || info.len() > MAX_FRAME as u64 {
+        return None;
+    }
+    let mut buf = Vec::with_capacity(MAX_FRAME);
+    file.take(MAX_FRAME as u64).read_to_end(&mut buf).ok()?;
     parse_ppm_pixels(&buf)
 }
 
@@ -337,49 +342,14 @@ pub fn parse_ivf_header(header: &[u8; 32]) -> Result<(), String> {
     Ok(())
 }
 
-fn find_ffmpeg(root: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
-    if let Ok(env_path) = std::env::var("SHIRAZ_FFMPEG")
-        && !env_path.is_empty()
-    {
-        let p = PathBuf::from(env_path);
-        if p.is_file() || which_on_path(&p).is_some() {
-            return Some((p, None));
-        }
-        return None;
-    }
-    let bundled = root.join(".local/system-codecs/usr/bin/ffmpeg");
-    if bundled.is_file() {
-        let lib = root.join(".local/system-codecs/usr/lib");
-        return Some((bundled, Some(lib)));
-    }
-    which_on_path(Path::new("ffmpeg")).map(|p| (p, None))
-}
-
-fn which_on_path(name: &Path) -> Option<PathBuf> {
-    if name.components().count() > 1 {
-        return name.is_file().then(|| name.to_path_buf());
-    }
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 /// Spawn `ffmpeg` to encode live RGB24 PPM snapshots into VP8 IVF frames.
 async fn stream_video_ivf(state: Arc<AppState>, frame_tx: mpsc::Sender<Vec<u8>>) {
-    let Some((ffmpeg_path, lib_dir)) = find_ffmpeg(&state.root) else {
-        state.broadcast(ServerEvent::new(
-            "error",
-            "FFmpeg is required for WebRTC video: ffmpeg not found",
-        ));
-        return;
-    };
-
-    let mut cmd = Command::new(&ffmpeg_path);
+    // A session root is writable input. Never search it for programs or libraries.
+    let encoder = std::env::var_os("SHIRAZ_FFMPEG")
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "ffmpeg".into());
+    let mut cmd = Command::new(encoder);
+    cmd.env_remove("SHIRAZ_WEB_TOKEN").kill_on_drop(true);
     cmd.args([
         "-hide_banner",
         "-loglevel",
@@ -389,9 +359,9 @@ async fn stream_video_ivf(state: Arc<AppState>, frame_tx: mpsc::Sender<Vec<u8>>)
         "-pixel_format",
         "rgb24",
         "-video_size",
-        "360x640",
+        &format!("{VIDEO_WIDTH}x{VIDEO_HEIGHT}"),
         "-framerate",
-        "10",
+        &VIDEO_RATE.to_string(),
         "-i",
         "pipe:0",
         "-an",
@@ -402,9 +372,11 @@ async fn stream_video_ivf(state: Arc<AppState>, frame_tx: mpsc::Sender<Vec<u8>>)
         "-cpu-used",
         "8",
         "-b:v",
-        "900k",
+        "1400k",
+        "-lag-in-frames",
+        "0",
         "-g",
-        "30",
+        &VIDEO_RATE.to_string(),
         "-f",
         "ivf",
         "pipe:1",
@@ -412,11 +384,6 @@ async fn stream_video_ivf(state: Arc<AppState>, frame_tx: mpsc::Sender<Vec<u8>>)
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::null());
-
-    if let Some(lib) = lib_dir {
-        let current = std::env::var("LD_LIBRARY_PATH").unwrap_or_default();
-        cmd.env("LD_LIBRARY_PATH", format!("{}:{current}", lib.display()));
-    }
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -442,17 +409,15 @@ async fn stream_video_ivf(state: Arc<AppState>, frame_tx: mpsc::Sender<Vec<u8>>)
     let feed_state = Arc::clone(&state);
     let feed_task = tokio::spawn(async move {
         let black = vec![0u8; VIDEO_FRAME_BYTES];
-        let mut ticker = tokio::time::interval(Duration::from_millis(1000 / VIDEO_RATE));
+        let mut ticker = tokio::time::interval(Duration::from_secs_f64(1.0 / VIDEO_RATE as f64));
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 _ = shutdown_rx.changed() => break,
                 _ = ticker.tick() => {
                     let frame_path = feed_state.current_frame_path();
-                    let pixels = frame_path
-                        .as_deref()
-                        .and_then(read_ppm_pixels)
-                        .unwrap_or_else(|| black.clone());
-                    if stdin.write_all(&pixels).await.is_err() {
+                    let pixels = frame_path.as_deref().and_then(read_ppm_pixels);
+                    if stdin.write_all(pixels.as_deref().unwrap_or(&black)).await.is_err() {
                         break;
                     }
                 }

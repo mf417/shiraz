@@ -13,20 +13,16 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from build_appimage import elf, require_architecture, require_rust_launcher  # noqa: E402
-from ostree_bundle import (  # noqa: E402
-    DEFAULT_RUNTIME_BRANCH,
-    DEFAULT_RUNTIME_REPO,
-    build_flatpak_base_from_files_dir,
-)
+from shiraz_build.elf import elf, require_architecture, require_rust_launcher  # noqa: E402
+from shiraz_build.cli import flatpak  # noqa: E402
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('stage', type=Path, help='No-AOT Flatpak stage directory (contains files/)')
     parser.add_argument('output', type=Path, help='Output path under dist/ ending in .flatpak-base')
-    parser.add_argument('--runtime-branch', default=DEFAULT_RUNTIME_BRANCH)
-    parser.add_argument('--runtime-repo', default=DEFAULT_RUNTIME_REPO)
+    parser.add_argument('--runtime-branch')
+    parser.add_argument('--runtime-repo')
     parser.add_argument('--work-dir', type=Path, help='Override temporary working directory')
     args = parser.parse_args()
 
@@ -71,23 +67,22 @@ def main():
             if binary.is_file() and not binary.is_symlink() and elf(binary):
                 require_architecture(binary, architecture)
 
-        base_bytes = build_flatpak_base_from_files_dir(
-            files_dir=staged_files,
+        result = flatpak(
+            'base',
+            architecture,
+            files=staged_files,
             version=version,
-            architecture=architecture,
             runtime_branch=args.runtime_branch,
             runtime_repo=args.runtime_repo,
-            compress=True,
+            output=output,
         )
-        temp_output = output.with_suffix('.flatpak-base.tmp')
-        temp_output.write_bytes(base_bytes)
-        temp_output.replace(output)
 
-    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+    with output.open('rb') as release:
+        digest = hashlib.file_digest(release, 'sha256').hexdigest()
     output.with_suffix('.flatpak-base.sha256').write_text(
         f'{digest}  {output.name}\n', encoding='utf-8'
     )
-    print(f'FLATPAK_BASE_READY {output} ({len(base_bytes)} bytes)')
+    print(f"FLATPAK_BASE_READY {output} ({result['bytes']} bytes)")
 
 
 if __name__ == '__main__':

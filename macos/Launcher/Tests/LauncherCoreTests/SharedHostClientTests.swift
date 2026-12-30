@@ -12,7 +12,7 @@ import Testing
         let digest = try #require(env["SHIRAZ_TEST_SHARED_HOST_SHA256"])
         let root = try #require(RuntimeLocation.detectRoot(executable: nil,
                                                            currentDirectory: URL(filePath: #filePath).deletingLastPathComponent()))
-        let runtime = RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython()))
+        let runtime = RuntimeLocation(root: root)
         let library = FileManager.default.temporaryDirectory.appending(path: "host-library-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: library.appending(path: "apps"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: library) }
@@ -144,7 +144,7 @@ import Testing
                                                            currentDirectory: URL(filePath: #filePath).deletingLastPathComponent()))
         let directory = FileManager.default.temporaryDirectory.appending(path: "host-client-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let runtime = RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython()))
+        let runtime = RuntimeLocation(root: root)
         let host = try await SharedHostClient.connect(runtime: runtime, registry: directory)
         await #expect(throws: (any Error).self) {
             try await RuntimeTools(runtime: runtime).launchRegistered(package: "org.missing.app",
@@ -173,9 +173,10 @@ import Testing
     func badOrMissingReplyClosesConnection(_ mode: String) async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "host-fake-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        let module = root.appending(path: "src/shiraz")
+        let module = root.appending(path: "build/bin")
         try FileManager.default.createDirectory(at: module, withIntermediateDirectories: true)
         try """
+        #!/usr/bin/env python3
         import sys
         print('{"ready":true,"protocol":1}', flush=True)
         sys.stdin.buffer.readline()
@@ -185,8 +186,10 @@ import Testing
         elif mode == 'oversized':
             print('x' * 140000, flush=True)
         sys.stdin.buffer.read()
-        """.write(to: module.appending(path: "__main__.py"), atomically: true, encoding: .utf8)
-        let runtime = RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython()))
+        """.write(to: module.appending(path: "shiraz-cli"), atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                              ofItemAtPath: module.appending(path: "shiraz-cli").path)
+        let runtime = RuntimeLocation(root: root)
         let host = try await SharedHostClient.connect(runtime: runtime, registry: root.appending(path: "registry"), timeout: .seconds(2))
         if mode == "cancel" {
             let request = Task { try await host.status() }

@@ -6,12 +6,12 @@ import os
 from pathlib import Path
 import subprocess
 import zipfile
-from shiraz.manifest import inspect_manifest
+import json
+from shiraz_build.cli import tool
 
 ROOT = Path(__file__).resolve().parents[1]
 apk = ROOT / 'build/apk-fixture/fixture.apk'
-with zipfile.ZipFile(apk) as archive:
-    resource = inspect_manifest(archive.read('AndroidManifest.xml'))['application_label_resource']
+resource = json.loads(tool('manifest', apk))['application_label_resource']
 if not resource:
     raise SystemExit('Fixture requires a compiled resource label')
 classes = ROOT / 'build/resource-smoke'

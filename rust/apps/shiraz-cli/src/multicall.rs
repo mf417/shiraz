@@ -63,43 +63,27 @@ pub fn dispatch_argv0(argv0: &OsStr, rest: &[OsString]) -> Argv0Action {
     }
 }
 
-/// Finds and execs sibling `shiraz-daemon` (never re-execs self).
-pub fn exec_sibling_daemon(daemon_args: &[OsString]) -> std::io::Error {
-    let self_exe = std::env::current_exe().ok();
-    let self_canon = self_exe
-        .as_deref()
-        .and_then(|p| std::fs::canonicalize(p).ok());
-
-    let mut candidate: Option<PathBuf> = None;
-    if let Some(ref exe) = self_canon
-        && let Some(dir) = exe.parent()
-    {
-        let sib = dir.join("shiraz-daemon");
-        if sib.is_file() {
-            candidate = Some(sib);
-        }
-    }
-    if candidate.is_none()
-        && let Some(ref exe) = self_exe
-        && let Some(dir) = exe.parent()
-    {
-        let sib = dir.join("shiraz-daemon");
-        if sib.is_file() {
-            candidate = Some(sib);
-        }
-    }
-
-    let program = candidate.unwrap_or_else(|| PathBuf::from("shiraz-daemon"));
-    if let (Some(sc), Ok(pc)) = (&self_canon, std::fs::canonicalize(&program))
-        && sc == &pc
-    {
-        return std::io::Error::new(
+/// Used by both explicit daemon commands and automatic startup.
+pub(crate) fn daemon_path() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let path = shiraz_platform::paths::HostTool::Daemon.path()?;
+    let daemon = std::fs::metadata(&path)
+        .map_err(|err| std::io::Error::new(err.kind(), format!("{}: {err}", path.display())))?;
+    let this = std::env::current_exe()?.metadata()?;
+    if (daemon.dev(), daemon.ino()) == (this.dev(), this.ino()) {
+        return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "Refusing recursive shiraz-daemon exec",
-        );
+        ));
     }
+    Ok(path)
+}
 
-    Command::new(&program).args(daemon_args).exec()
+pub fn exec_sibling_daemon(daemon_args: &[OsString]) -> std::io::Error {
+    match daemon_path() {
+        Ok(program) => Command::new(program).args(daemon_args).exec(),
+        Err(err) => err,
+    }
 }
 
 pub(crate) fn exec_sibling_daemon_result(daemon_args: &[OsString]) -> Result<(), String> {
@@ -133,7 +117,7 @@ pub fn sort_json_keys(val: Value) -> Value {
     }
 }
 
-/// Pre-`clap` pure-std `UnixStream` fast-path IPC matching `src/shiraz/__main__.py:10-84`.
+/// Pre-`clap` pure-std `UnixStream` fast-path IPC.
 /// Returns `None` to fall back to `clap` + full command dispatch on help, invalid args,
 /// missing/unreachable socket, or unsupported commands.
 pub fn try_fast_ipc(effective_args: &[OsString]) -> Option<ExitCode> {

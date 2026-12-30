@@ -27,14 +27,14 @@ class BrowserSiteTests(unittest.TestCase):
     def prepare(self, root):
         (root / 'VERSION').write_text('1.2.3\n')
         for name in (
-            'demo.html',
-            'shiraz-assemble.wasm',
-            'wasm_exec.js',
-            'fonts/Manrope-wght.ttf',
-            'fonts/OFL.txt',
-            'fonts/README.md',
+            'landing/offline/index.html',
+            'build/builder/shiraz-assemble.wasm',
+            'landing/src/lib/shiraz-builder.mjs',
+            'landing/offline/fonts/Manrope-wght.ttf',
+            'landing/offline/fonts/OFL.txt',
+            'landing/offline/fonts/README.md',
         ):
-            file = root / 'go-wasm' / name
+            file = root / name
             file.parent.mkdir(parents=True, exist_ok=True)
             file.write_bytes(b'fixture')
         (root / 'landing/build').mkdir(parents=True)
@@ -48,11 +48,56 @@ class BrowserSiteTests(unittest.TestCase):
         data[:6] = b'\x7fELF\x02\x01'
         struct.pack_into('<H', data, 18, machine)
         base = root / 'dist' / f'Shiraz-Browser-Base-1.2.3-{arch}.AppImage'
+        data.extend(f'\x00SHIRAZ-RUST-BASE-1 {arch} 1.2.3\n'.encode('ascii'))
         base.write_bytes(data)
         base.with_suffix('.AppImage.sha256').write_text(
             hashlib.sha256(data).hexdigest() + '  ' + base.name + '\n'
         )
         return base
+
+    def test_matching_checksum_does_not_authorize_an_obsolete_launcher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.prepare(root)
+            path = self.base(root, 'x86_64', 62)
+            data = path.read_bytes()[:64]
+            path.write_bytes(data)
+            path.with_suffix('.AppImage.sha256').write_text(
+                f'{hashlib.sha256(data).hexdigest()}  {path.name}'
+            )
+            with self.assertRaisesRegex(RuntimeError, 'Rust AppImage launcher'):
+                runtime.install_runtime(root / 'landing/build', root / 'dist', '1.2.3')
+
+    def test_pages_omits_unmarked_flatpak_while_new_releases_require_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.prepare(root)
+            output = root / 'landing/build'
+            path = root / 'dist/Shiraz-Flatpak-Base-1.2.3-x86_64.flatpak-base'
+
+            def write(**metadata):
+                index = json.dumps(
+                    dict(architecture='x86_64', version='1.2.3', **metadata)
+                ).encode()
+                data = b'SHIRAZFP' + struct.pack('<II', 1, len(index)) + index + b'part'
+                path.write_bytes(data)
+                Path(f'{path}.sha256').write_text(
+                    f'{hashlib.sha256(data).hexdigest()}  {path.name}'
+                )
+
+            write()
+            runtime.install_runtime(output, root / 'dist', '1.2.3')
+            self.assertFalse((output / 'base' / path.name).exists())
+            release = json.loads((output / 'release.json').read_text())
+            self.assertEqual(list(release['architectures']['x86_64']['formats']), ['appimage'])
+            with self.assertRaisesRegex(RuntimeError, 'Rust Flatpak'):
+                site.verify_flatpak_base(path, 'x86_64', '1.2.3')
+            write(launcher='legacy')
+            with self.assertRaisesRegex(RuntimeError, 'Unsupported Flatpak launcher'):
+                runtime.install_runtime(output, root / 'dist', '1.2.3')
+            write(launcher='shiraz-appimage-run')
+            runtime.install_runtime(output, root / 'dist', '1.2.3')
+            self.assertTrue((output / 'base' / path.name).is_file())
 
     def test_manifest_contains_verified_bases(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -67,7 +112,10 @@ class BrowserSiteTests(unittest.TestCase):
             self.assertEqual(set(manifest['architectures']), {'x86_64', 'aarch64'})
             for arch, entry in manifest['architectures'].items():
                 self.assertIn(arch, entry['base_file'])
-                self.assertEqual(entry['base_size'], 64)
+                self.assertEqual(
+                    entry['base_size'],
+                    (root / 'build/pages-site' / entry['base_file']).stat().st_size,
+                )
                 self.assertTrue((root / 'build/pages-site' / entry['base_file']).is_file())
 
     def test_independent_pages_uses_latest_complete_published_release(self):

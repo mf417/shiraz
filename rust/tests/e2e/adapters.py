@@ -22,12 +22,13 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 SHIRAZ_ROOT = Path(__file__).resolve().parents[3]
 RUST_ROOT = SHIRAZ_ROOT / 'rust'
 E2E_DIR = Path(__file__).resolve().parent
-SRC_DIR = SHIRAZ_ROOT / 'src'
-PY_TESTS_DIR = SHIRAZ_ROOT / 'tests'
+REFERENCE = Path(os.environ.get('SHIRAZ_TEST_REFERENCE', SHIRAZ_ROOT))
+SRC_DIR = REFERENCE / 'src'
+PY_TESTS_DIR = REFERENCE / 'tests'
 SCRIPTS_DIR = SHIRAZ_ROOT / 'scripts'
 
 VALID_MODES = ('python', 'rust', 'parity', 'dry-run')
-_ACTIVE_MODE: str = os.environ.get('SHIRAZ_E2E_MODE', 'python').strip().lower() or 'python'
+_ACTIVE_MODE: str = os.environ.get('SHIRAZ_E2E_MODE', 'rust').strip().lower() or 'rust'
 
 _CRATE_VERIFY_CACHE: Dict[str, Optional[str]] = {}
 _PARITY_SCRIPT_CACHE: Dict[str, Optional[str]] = {}
@@ -351,7 +352,7 @@ def _run_cli_single(
         if argv0_name == 'shiraz':
             cmd = [sys.executable, '-m', 'shiraz', *arg_list]
         else:
-            bin_script = SHIRAZ_ROOT / 'bin' / argv0_name
+            bin_script = REFERENCE / 'bin' / argv0_name
             if not bin_script.is_file():
                 raise FileNotFoundError(f'Missing Shiraz wrapper script: {bin_script}')
             cmd = [str(bin_script), *arg_list]
@@ -700,7 +701,7 @@ def _popen_cli_single(
         if argv0_name == 'shiraz':
             cmd = [sys.executable, '-m', 'shiraz', *arg_list]
         else:
-            bin_script = SHIRAZ_ROOT / 'bin' / argv0_name
+            bin_script = REFERENCE / 'bin' / argv0_name
             if not bin_script.is_file():
                 raise FileNotFoundError(f'Missing Shiraz wrapper script: {bin_script}')
             cmd = [str(bin_script), *arg_list]
@@ -907,7 +908,13 @@ class DaemonHandle:
             if self.sock_path.exists():
                 try:
                     resp = self.request({'cmd': 'status'}, timeout=2.0)
-                    if resp.get('ok'):
+                    # The socket answers during startup. Consumers also read the
+                    # atomically published file as soon as this handle is returned.
+                    if (
+                        resp.get('ok')
+                        and resp.get('status', {}).get('state') == 'ready'
+                        and self.read_status_json().get('state') == 'ready'
+                    ):
                         return resp
                 except (OSError, ValueError) as exc:
                     last_err = exc
@@ -1118,7 +1125,7 @@ def start_daemon(
     mode: Optional[str] = None,
     timeout: float = 15.0,
 ) -> Union[DaemonHandle, ParityDaemonHandle]:
-    """Start an isolated `shiraz-daemon` subprocess and wait until control.sock responds."""
+    """Start an isolated daemon and wait for both status channels to report ready."""
     effective = get_active_mode() if mode is None else mode
     if effective == 'dry-run':
         effective = 'python'

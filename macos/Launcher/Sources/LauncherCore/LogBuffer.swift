@@ -14,7 +14,7 @@ public struct LogLine: Identifiable, Hashable, Sendable {
     }
 
     /// Severity read from the line itself: Android logcat priority
-    /// (`E/Tag(`), Shiraz markers, and Python failures.
+    /// (`E/Tag(`), Shiraz markers, and CLI failures.
     public var level: Level { Self.level(of: text) }
 
     public static func level(of text: String) -> Level {

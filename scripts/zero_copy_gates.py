@@ -79,7 +79,6 @@ def run(args, out):
     }
     env.update(
         {
-            'PYTHONPATH': str(ROOT / 'src'),
             'SDL_RENDER_DRIVER': 'opengles2',
             'SHIRAZ_RENDERER': 'gpu',
             'SHIRAZ_CANVAS': 'gpu',
@@ -97,9 +96,7 @@ def run(args, out):
     if args.samples:
         env['SHIRAZ_PRESENT_SAMPLES'] = f'{samples},full_every={args.full_every}'
     command = [
-        sys.executable,
-        '-m',
-        'shiraz',
+        str(ROOT / 'bin/shiraz'),
         'run',
         str(apk),
         '--frames',

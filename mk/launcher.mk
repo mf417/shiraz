@@ -8,7 +8,7 @@ macos-icons:
 launcher-test:
 	swift test --package-path macos/Launcher --scratch-path build/launcher/swiftpm-test
 
-launcher-app:
+launcher-app: cli
 	macos/Launcher/bundle.sh build/launcher
 
 launcher-run: launcher-app

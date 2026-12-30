@@ -9,7 +9,7 @@ from pathlib import Path
 from build_api_probe import append_dex
 from build_apk_fixture import TOOLS, tools
 
-from shiraz.host_layout import host_out_dir
+from shiraz_build.layout import host_out_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 

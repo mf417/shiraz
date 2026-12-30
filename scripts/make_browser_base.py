@@ -26,7 +26,7 @@ def main():
     architecture = platform.machine()
     if architecture not in ('x86_64', 'aarch64'):
         parser.error('unsupported build architecture')
-    from build_appimage import elf, require_architecture, require_rust_launcher
+    from shiraz_build.elf import elf, require_architecture, require_rust_launcher
 
     version = (ROOT / 'VERSION').read_text().strip()
     tools = ROOT / '.deps/appimage-tools' / architecture

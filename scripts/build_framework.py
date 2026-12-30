@@ -8,7 +8,6 @@ import re
 import shutil
 import struct
 import subprocess
-import sys
 import tempfile
 import zipfile
 from pathlib import Path
@@ -17,9 +16,8 @@ from bootstrap_maps import RESOURCE, compile_map, sources as geography
 from bootstrap_zxing import prepare_sources
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from shiraz.android_attributes import ANDROID_ATTRIBUTE_NAMES  # noqa: E402
-from shiraz.host_layout import host_out_dir  # noqa: E402
+from shiraz_build.cli import tool  # noqa: E402
+from shiraz_build.layout import host_out_dir  # noqa: E402
 
 
 def service_catalog(path):
@@ -94,12 +92,12 @@ def main():
     )
     attributes = generated.with_name('FrameworkAttributeNames.java')
     cases = []
-    for ident, name in sorted(ANDROID_ATTRIBUTE_NAMES.items()):
+    for ident, name in json.loads(tool('attributes')):
         if ident >> 24 != 1 or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
             raise SystemExit('Invalid framework attribute name fact')
         cases.append(f'case 0x{ident:08x}: return "{name}";')
     attributes.write_text(
-        '// Generated from shiraz.android_attributes; see that table for provenance.\n'
+        '// Generated from the Rust shiraz-apk attribute table.\n'
         'package shiraz.runtime;\nfinal class FrameworkAttributeNames {\n'
         'private FrameworkAttributeNames() {}\n'
         'static String name(int id) { switch(id) {\n'

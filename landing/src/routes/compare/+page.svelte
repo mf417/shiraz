@@ -114,7 +114,7 @@
         'On by default across CLI, desktop launchers, macOS Launcher, daemon, and Linux AppImages (--no-sandbox opt-out, --no-network/--no-internet): Linux Landlock LSM + PR_SET_NO_NEW_PRIVS + optional seccomp-BPF (no PID/network/mount/user namespaces yet — unlike ACL’s namespace split — and /tmp, /dev/shm & XDG_RUNTIME_DIR stay RW), macOS Seatbelt SBPL + App Sandbox entitlements, Windows Job Object + Restricted Token, plus Flatpak bubblewrap bundles.',
         'good'
       ],
-      dist: ['Browser Go/WASM builder emits per-app Linux AppImages, sandboxed Flatpak (.flatpak) bundles & verified macOS .app sidecar zips (Digitalis ARM64 bundling is CLI-only until published browser bases ship it); CLI builds Developer ID signed/notarizable macOS .app, Windows portable/MSIX bundles & .deb (amd64); shiraz install-desktop on all 3 OSes; WebRTC browser streaming; unkernel in-browser aarch64 runner (shiraz.foo/run/).', 'good'],
+      dist: ['Browser Rust/WASM builder emits per-app Linux AppImages, sandboxed Flatpak (.flatpak) bundles & verified macOS .app sidecar zips (Digitalis ARM64 bundling is CLI-only until published browser bases ship it); CLI builds Developer ID signed/notarizable macOS .app, Windows portable/MSIX bundles & .deb (amd64); shiraz install-desktop on all 3 OSes; WebRTC browser streaming; unkernel in-browser aarch64 runner (shiraz.foo/run/).', 'good'],
       license: ['GPL-3.0-only.'],
       repo: [`spectre-oss/shiraz, version ${__SHIRAZ_VERSION__} (6 Dec 2026).`],
       apps: [

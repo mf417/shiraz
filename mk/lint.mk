@@ -8,7 +8,7 @@ lint-dup:
 	@test -x $(CPD_BIN) || { echo 'Missing PMD; run make lint-tools'; exit 0; }
 	@mkdir -p build/lint
 	@: > $(CPD_REPORT)
-	@for spec in java:java cpp:native,include python:src,scripts; do \
+	@for spec in java:java cpp:native,include python:scripts,tests; do \
 		lang=$${spec%%:*}; dirs=$${spec#*:}; set --; \
 		for d in $$(echo $$dirs | tr , ' '); do [ -d $$d ] && set -- "$$@" --dir $$d; done; \
 		[ $$# -gt 0 ] || continue; \

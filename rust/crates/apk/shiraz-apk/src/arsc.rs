@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Bounded `resources.arsc` parser and `<5 ms` targeted `resolve_label` (`src/shiraz/app_icon.py`).
+//! Bounded `resources.arsc` parser and `<5 ms` targeted `resolve_label`.
 
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek, SeekFrom};

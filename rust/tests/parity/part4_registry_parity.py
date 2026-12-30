@@ -14,8 +14,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tests"))
+sys.path.insert(0, str(Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"))
+sys.path.insert(0, str(Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "tests"))
 
 from shiraz.apk import FormatError
 from shiraz.manifest import ANDROID
@@ -25,7 +25,7 @@ from shiraz.runtime import ROOT as PY_RUNTIME_ROOT
 SIGNER_A = "a" * 64
 SIGNER_B = "b" * 64
 RUST_ROOT = Path(__file__).resolve().parents[2]
-SRC_DIR = RUST_ROOT.parent / "src"
+SRC_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"
 DELTACHAT_APK = Path(os.environ.get("SHIRAZ_TEST_DELTACHAT_APK", ""))
 OSMAND_APK = Path(os.environ.get("SHIRAZ_TEST_OSMAND_APK", ""))
 

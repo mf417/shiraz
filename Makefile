@@ -8,7 +8,7 @@ CPPFLAGS += -Iinclude -Ibuild
 CXXFLAGS ?= -O2 -g
 CXXFLAGS += -std=c++17 -Wall -Wextra -Wpedantic -Werror
 export MSG
-export PYTHONPATH := $(CURDIR)/src
+export PYTHONPATH := $(CURDIR)/scripts
 export PKG_CONFIG_PATH := $(CURDIR)/.local/lib/pkgconfig:$(CURDIR)/.local/lib64/pkgconfig:$(PKG_CONFIG_PATH)
 SDL_LOCAL_LIBRARY := $(wildcard .local/lib/libSDL2.a) build/libshiraz-gpu.so
 SDL_CFLAGS = $(shell .local/bin/sdl2-config --cflags 2>/dev/null || pkg-config --cflags sdl2 2>/dev/null)
@@ -77,7 +77,7 @@ build/test-archive-path: tests/native/archive_path.cpp include/shiraz/archive_pa
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) tests/native/archive_path.cpp -o $@
 
-test: build/test-surface-lifetime build/test-archive-path build/test-shared-memory build/test-compositor build/test-native-window build/test-pointer build/test-audio build/test-egl-window build/shiraz-app build/libshiraz-android-process.so build/libshiraz-android-fonts.so gles-smoke
+test: web build-tools builder build/test-surface-lifetime build/test-archive-path build/test-shared-memory build/test-compositor build/test-native-window build/test-pointer build/test-audio build/test-egl-window appimage-launcher build/libshiraz-android-process.so build/libshiraz-android-fonts.so gles-smoke
 	./build/test-surface-lifetime
 	./build/test-archive-path
 	./build/test-shared-memory
@@ -88,7 +88,7 @@ test: build/test-surface-lifetime build/test-archive-path build/test-shared-memo
 	./build/test-audio
 	./build/test-egl-window
 	python3 -m unittest discover -s tests -v
-check: test
+check: test rust-test rust-cmd-check builder-js-test
 	python3 scripts/version.py --check
 	python3 scripts/commit_guard.py
 hooks:
@@ -109,15 +109,15 @@ lint-ci:
 COMPILE_DB ?= build
 lint-cpp:
 	@test -f "$(COMPILE_DB)/compile_commands.json" || { echo 'Missing compile_commands.json'; exit 1; }
-	.local/lint/venv/bin/python .local/lint/venv/bin/run-clang-tidy.py -clang-tidy-binary "$(CURDIR)/.local/lint/venv/bin/clang-tidy" -p "$(COMPILE_DB)" '$(CURDIR)/(native|src|tests)/'
-version:
-	python3 -m shiraz --version
-inspect:
-	python3 -m shiraz inspect "$(APK)"
-plan:
-	python3 -m shiraz plan "$(APK)" --output build/app-plan.json
-run:
-	python3 -m shiraz run "$(APK)"
+	.local/lint/venv/bin/python .local/lint/venv/bin/run-clang-tidy.py -clang-tidy-binary "$(CURDIR)/.local/lint/venv/bin/clang-tidy" -p "$(COMPILE_DB)" '$(CURDIR)/(native|packaging|tests)/'
+version: cli
+	./bin/shiraz --version
+inspect: cli
+	./bin/shiraz inspect "$(APK)"
+plan: cli
+	./bin/shiraz plan "$(APK)" --output build/app-plan.json
+run: runtime
+	./bin/shiraz run "$(APK)" $(ARGS)
 preview: build
 	./build/shiraz-preview
 smoke: build
@@ -168,7 +168,7 @@ runtime-aot-smoke: framework build/libshiraz-jni.so build/libshiraz-test-input.s
 	python3 scripts/art_smoke.py --program surface --aot
 
 framework: build/shiraz-framework.jar
-build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') src/shiraz/android_attributes.py scripts/build_framework.py scripts/bootstrap_maps.py scripts/bootstrap_zxing.py scripts/pinned_source.py rust/crates/services/shiraz-play-services/services.json VERSION
+build/shiraz-framework.jar: $(shell rg --files java optional-java/icu-inner-overlay -g '*.java') rust/crates/apk/shiraz-apk/src/attributes.rs rust/tools/shiraz-build/src/main.rs scripts/build_framework.py scripts/bootstrap_maps.py scripts/bootstrap_zxing.py scripts/pinned_source.py rust/crates/services/shiraz-play-services/services.json VERSION | build-tools
 	python3 scripts/build_framework.py
 
 .PHONY: map-deps zxing-deps
@@ -178,7 +178,7 @@ map-deps:
 zxing-deps:
 	python3 scripts/bootstrap_zxing.py
 apk-fixture: build/apk-fixture/fixture.apk
-build/apk-fixture/fixture.apk: $(shell rg --files tests/apk) scripts/build_apk_fixture.py scripts/fixture_images.py
+build/apk-fixture/fixture.apk: $(shell rg --files tests/apk) scripts/build_apk_fixture.py scripts/fixture_images.py scripts/bootstrap_builder_font.py landing/offline/fonts/OFL.txt
 	python3 scripts/build_apk_fixture.py
 apk-smoke: build framework apk-fixture
 	python3 scripts/apk_smoke.py
@@ -208,10 +208,6 @@ presentation-smoke: build/test-presentation
 build/libshiraz-host.so: native/host_process.cpp native/fds.cpp native/file_observer.cpp native/gles_version.cpp native/ipc_channel.cpp native/ipc_jni.cpp native/ipc_spawn.cpp include/shiraz/ipc_channel.hpp
 	@mkdir -p build
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -fPIC -shared -Wl,-z,defs native/host_process.cpp native/fds.cpp native/file_observer.cpp native/gles_version.cpp native/ipc_channel.cpp native/ipc_jni.cpp native/ipc_spawn.cpp -o $@ -lEGL -ldl
-
-build/libshiraz-warm-pool.so: native/warm_pool.cpp
-	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(JNI_CFLAGS) -fPIC -shared -Wl,-z,defs native/warm_pool.cpp -o $@ -ldl
 
 build/test-gles-probe: tests/native/gles_probe.cpp native/gles_version.cpp
 	@mkdir -p build
@@ -329,7 +325,7 @@ digitalis-thread-smoke:
 
 .PHONY: framework-resources
 framework-resources: build/framework-res/framework-res.apk
-build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py src/shiraz/framework_resources.py scripts/build_apk_fixture.py
+build/framework-res/framework-res.apk: scripts/bootstrap_framework_resources.py scripts/shiraz_build/framework_resources.py scripts/build_apk_fixture.py
 	python3 scripts/bootstrap_framework_resources.py
 build: build/framework-res/framework-res.apk
 
@@ -372,7 +368,7 @@ build/runtime-xml.stamp: scripts/bootstrap_runtime.py scripts/bootstrap_boot.py 
 	$(MAKE) runtime-xml
 	@touch $@
 build: build/runtime-xml.stamp
-build/shiraz-framework.jar: build/runtime-xml.stamp
+build/shiraz-framework.jar: build/runtime-xml.stamp | build-tools
 
 .PHONY: xml-smoke
 xml-smoke: framework
@@ -1038,46 +1034,12 @@ uri-matcher-smoke: build framework
 line-smoke: build framework
 	python3 scripts/line_smoke.py
 
-.PHONY: appimage osmand-appimage appimage-launcher flatpak flatpak-smoke packaging-tools
-packaging-tools:
-	python3 scripts/bootstrap_patchelf.py
-appimage osmand-appimage flatpak: packaging-tools
 HOST_ARCH := $(shell uname -m)
-OSMAND_APK := context/apks/net.osmand.plus_$(if $(filter aarch64,$(HOST_ARCH)),541003,541002).apk
-build/shiraz-app: packaging/app_run.cpp packaging/desktop_install.h packaging/offline.h native/sandbox_linux.cpp include/shiraz/sandbox.hpp include/shiraz/pipewire_socket.hpp
-	@mkdir -p build
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) packaging/app_run.cpp native/sandbox_linux.cpp -o $@
-# Resolve the whole locked workspace on each invocation so a framework or
-# launcher change cannot silently reuse the old C++ executable. Only discard
-# the scratch target created here. Respect an explicit shared Cargo cache.
-appimage-launcher:
-	@mkdir -p build
-	@set -eu; target="$(CARGO_TARGET_DIR)"; \
-	if test -z "$$target"; then \
-		target=$$(mktemp -d "$$PWD/build/appimage-cargo.XXXXXXXX"); \
-		trap 'rm -rf -- "$$target"' EXIT; \
-	fi; \
-	$(CARGO) build --release --locked --manifest-path "$(RUST_MANIFEST)" \
-		--target-dir "$$target" -p shiraz-appimage-run -p shiraz-art \
-		--bin shiraz-appimage-run --bin shiraz-appimage-framework; \
-	install -m755 "$$target/release/shiraz-appimage-framework" build/shiraz-appimage-framework; \
-	install -m755 "$$target/release/shiraz-appimage-run" build/shiraz-appimage-run
-appimage: build framework appimage-launcher build/libEGL_shim.so
-	@test -n "$(APK)" || { echo 'Usage: make appimage APK=/absolute/path/app.apk [NAME=Title] [AOT=0]'; exit 1; }
-	python3 scripts/build_appimage.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(filter 0,$(AOT)),--no-aot,)
-flatpak: build framework appimage-launcher build/libEGL_shim.so
-	@test -n "$(APK)" || { echo 'Usage: make flatpak APK=/absolute/path/app.apk [NAME=Title] [APP_ID=id] [AOT=0] [NO_INTERNET=1]'; exit 1; }
-	python3 scripts/build_flatpak.py --apk "$(APK)" $(if $(NAME),--name "$(NAME)",) $(if $(APP_ID),--app-id "$(APP_ID)",) $(if $(filter 0,$(AOT)),--no-aot,) $(if $(filter 1,$(NO_INTERNET)),--no-internet,)
-osmand-appimage: build framework appimage-launcher build/libEGL_shim.so
-	python3 scripts/build_appimage.py --apk "$(if $(APK),$(APK),$(OSMAND_APK))" $(if $(filter 0,$(AOT)),--no-aot,)
-
-test: build/shiraz-app
-.PHONY: appimage-smoke
-appimage-smoke:
-	python3 scripts/appimage_smoke.py "$(if $(IMAGE),$(IMAGE),dist/OsmAnd-Shiraz-$(shell cat VERSION)-$(HOST_ARCH).AppImage)" $(if $(filter 1,$(AOT)),--require-aot,)
-flatpak-smoke:
-	@test -n "$(BUNDLE)" || { echo 'Usage: make flatpak-smoke BUNDLE=dist/App.flatpak [REQUIRE_RUN=1]'; exit 1; }
-	python3 scripts/flatpak_smoke.py "$(BUNDLE)" $(if $(filter 1,$(REQUIRE_RUN)),--require-install --require-run,)
+CARGO ?= cargo
+RUST_MANIFEST ?= rust/Cargo.toml
+include mk/products.mk
+include mk/rust.mk
+include mk/packaging.mk
 
 .PHONY: asset-list-smoke
 asset-list-smoke: build framework apk-fixture
@@ -1187,16 +1149,6 @@ android-bitmap-smoke: framework build/libshiraz-test-android-bitmap.so
 .PHONY: png-encoder-smoke
 png-encoder-smoke: framework build/libshiraz-image.so
 	python3 scripts/png_encoder_smoke.py
-
-build/libshiraz-android-fonts.so: native/android_font_files.c
-	@mkdir -p build
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs $< -o $@ -ldl -pthread
-build: build/libshiraz-android-fonts.so
-
-build/libshiraz-android-process.so: native/android_process_compat.c native/android_profile_properties.h native/virtual_file_metadata.h
-	@mkdir -p build
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -fPIC -shared -Wl,-z,defs $< -o $@ -ldl
-build: build/libshiraz-android-process.so
 
 build/test-android-font-files: tests/android_font_files.c
 	@mkdir -p build
@@ -1888,7 +1840,7 @@ bionic-elf-exports-smoke:
 	$(CC) -Wall -Wextra -Werror tests/bionic_elf_exports.c -o build/test-bionic-elf-exports -ldl
 	LD_LIBRARY_PATH="$(CURDIR)/.local/lib" build/test-bionic-elf-exports "$(CURDIR)/.local/lib/libc_bio.so.0"
 
-# Static SvelteKit site and integrated browser builder; Go/WASM output stays local.
+# Static SvelteKit site and integrated browser builder; Rust/WASM output stays local.
 .PHONY: landing-dev landing-build landing-check
 landing-dev:
 	npm --prefix landing run dev
@@ -1899,7 +1851,7 @@ landing-check:
 
 # Optional ARM64 platform proxies; build the pinned bridge first.
 .PHONY: digitalis-platform-proxies digitalis-platform-smoke
-digitalis-platform-proxies: build/libandroid.so build/libEGL_shiraz.so.1 build/libOpenSLES.so.1
+digitalis-platform-proxies: rust-digitalis-proxies build/libandroid.so build/libEGL_shiraz.so.1
 	@test -f build/digitalis-host/libberberis_arm64.so || { echo 'Run make runtime-digitalis first'; exit 1; }
 	@set -e; for kind in nativewindow egl gles2 gles3 android_runtime android opensles mediandk; do python3 scripts/digitalis/build_nativewindow_proxy.py --kind $$kind; done
 
@@ -1940,7 +1892,7 @@ ui-performance-smoke:
 	uv run --no-project python scripts/ui_performance_smoke.py
 
 .PHONY: compatibility-apks
-compatibility-apks:
+compatibility-apks: cli
 	uv run --no-project python scripts/fetch_compatibility_apks.py
 
 .PHONY: probe-interaction-benchmark
@@ -1948,8 +1900,7 @@ probe-interaction-benchmark: api-probe-ready
 	uv run --no-project python scripts/benchmark_probe_interaction.py
 
 .PHONY: launcher
-launcher:
-	cd go-server && task run
+launcher: web-run
 
 include mk/network.mk
 
@@ -1987,21 +1938,17 @@ legacy-http:
 	uv run --no-project python scripts/build_legacy_http.py $(foreach jar,$(LEGACY_HTTP_JARS),--jar $(jar)) $(foreach notice,$(LEGACY_HTTP_NOTICES),--notice $(notice)) $(LEGACY_HTTP_OPTIONS)
 
 .PHONY: authenticator-metadata-smoke
-authenticator-metadata-smoke: macos-framework
-	uv run --no-project python scripts/bootstrap_apksig.py
-	uv run --no-project python scripts/build_macos_fixture.py --fixture background
-	uv run --no-project python scripts/build_macos_fixture.py --fixture authenticator
-	SHIRAZ_TEST_AUTHENTICATOR=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
+authenticator-metadata-smoke: cli build-tools
+	python3 scripts/build_macos_fixture.py --fixture authenticator
+	./bin/shiraz inspect build/macos-apk/authenticator.apk
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-registry authenticator
 
 .PHONY: explicit-activity-smoke
-explicit-activity-smoke: macos-framework
-	uv run --no-project python scripts/bootstrap_apksig.py
-	uv run --no-project python scripts/build_macos_fixture.py --fixture background
-	uv run --no-project python scripts/build_macos_fixture.py --fixture authenticator
-	uv run --no-project python scripts/build_macos_fixture.py --fixture activity-caller
-	SHIRAZ_TEST_EXPLICIT_ACTIVITY=1 uv run --no-project python -m unittest discover -s tests -p test_apk_verifier.py -v
+explicit-activity-smoke: cli build-tools
+	python3 scripts/build_macos_fixture.py --fixture activity-caller
+	./bin/shiraz inspect build/macos-apk/activity-caller.apk
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-session explicit_activity
 
-# Passive native host observation; independent of the ART/JNI library.
 .PHONY: macos-job-network
 macos-job-network: build/macos/libshiraz-job-network.dylib
 build/macos/libshiraz-job-network.dylib: native/darwin/job_network.cpp
@@ -2094,10 +2041,10 @@ job-work-channel-smoke:
 	python3 scripts/java_framework_smoke.py shiraz.runtime.JobWorkChannelSmoke --marker JOB_WORK_CHANNEL_OK
 
 .PHONY: job-work-apk-fixture job-work-apk-smoke
-job-work-apk-fixture:
+job-work-apk-fixture: cli
 	python3 scripts/build_macos_fixture.py --fixture job-work
-job-work-apk-smoke: macos-framework apksig-deps job-work-apk-fixture
-	PYTHONPATH=src uv run --no-project python tests/job_work_apk_probe.py
+job-work-apk-smoke: cli job-work-apk-fixture job-work-channel-smoke job-store-unit-test
+	./bin/shiraz inspect build/macos-apk/job-work.apk
 
 .PHONY: secure-long-setting-smoke
 secure-long-setting-smoke:
@@ -2108,10 +2055,12 @@ add-account-endpoint-smoke: macos-framework
 	uv run --no-project python scripts/java_framework_smoke.py shiraz.runtime.AddAccountEndpointSmoke --marker ADD_ACCOUNT_ENDPOINT_OK
 
 .PHONY: cross-signer-add-account-smoke
-cross-signer-add-account-smoke: macos-framework apksig-deps
-	uv run --no-project python scripts/build_macos_fixture.py --fixture authenticator
-	uv run --no-project python scripts/build_macos_fixture.py --fixture activity-caller
-	PYTHONPATH=src uv run --no-project python tests/cross_signer_add_account_probe.py
+cross-signer-add-account-smoke: cli build-tools add-account-endpoint-smoke
+	python3 scripts/build_macos_fixture.py --fixture authenticator
+	python3 scripts/build_macos_fixture.py --fixture activity-caller
+	./bin/shiraz inspect build/macos-apk/authenticator.apk
+	./bin/shiraz inspect build/macos-apk/activity-caller.apk
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker accounts
 
 .PHONY: delete-preferences-smoke
 delete-preferences-smoke: macos-framework
@@ -2151,7 +2100,7 @@ package-metadata-stream-smoke: macos-framework
 
 .PHONY: pending-intent-authority-test
 pending-intent-authority-test:
-	PYTHONPATH=src:tests uv run --no-project --python 3.12 python -m unittest test_pending_intent_store
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker pending_intent
 
 .PHONY: pending-intent-wire-smoke
 pending-intent-wire-smoke: macos-framework
@@ -2159,7 +2108,7 @@ pending-intent-wire-smoke: macos-framework
 
 .PHONY: pending-intent-dispatch-test
 pending-intent-dispatch-test:
-	PYTHONPATH=src:tests uv run --no-project --python 3.12 python -m unittest test_pending_intent_dispatch
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-wire -p shiraz-broker pending_intent
 
 .PHONY: pending-intent-delivery-smoke
 pending-intent-delivery-smoke: macos-framework
@@ -2173,141 +2122,6 @@ parcel-byte-array-slice-smoke: macos-framework
 pending-intent-snapshot-smoke: macos-framework
 	uv run --no-project --python 3.12 python scripts/java_framework_smoke.py shiraz.runtime.PendingIntentSnapshotSmoke --marker PENDING_INTENT_SNAPSHOT_OK
 	uv run --no-project --python 3.12 python scripts/java_framework_smoke.py shiraz.runtime.ParcelOwnedCopySmoke --marker PARCEL_OWNED_COPY_OK --runtime art
-
-CARGO ?= cargo
-RUST_MANIFEST ?= rust/Cargo.toml
-
-# The Python development launcher uses the same fail-closed Linux helper
-# as the standalone CLI, including its private mount namespace.
-ifeq ($(shell uname -s),Linux)
-build: build/shiraz-sandbox-exec
-build/shiraz-sandbox-exec: $(shell rg --files rust/apps/shiraz-sandbox-exec rust/crates/host/shiraz-sandbox rust/crates/host/shiraz-platform rust/crates/core/shiraz-types) rust/Cargo.toml rust/Cargo.lock
-	@mkdir -p build
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked -p shiraz-sandbox-exec --target-dir "$(RUST_STANDALONE_DIR)"
-	install -m 755 "$(RUST_STANDALONE_DIR)/debug/shiraz-sandbox-exec" $@
-endif
-RUST_NDK_LIBS := -p shiraz-binder -p shiraz-elf-loader -p shiraz-icu -p shiraz-media -p shiraz-window
-RUST_NDK_PACKAGES := -p shiraz-ndk $(RUST_NDK_LIBS)
-
-.PHONY: rust-cmd rust-cmd-check
-rust-cmd:
-	python3 scripts/generate_rust_cmd.py
-rust-cmd-check:
-	python3 scripts/generate_rust_cmd.py --check
-	python3 rust/tests/test_generate_cmd.py
-	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-cli --test cmd_catalog
-
-.PHONY: rust-ndk-test rust-ndk-audit rust-ndk-check
-rust-ndk-test:
-	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES)
-rust-ndk-audit:
-	# Rustdoc resolves links to other crates only once their HTML is available.
-	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -Dwarnings" $(CARGO) doc --locked --no-deps --manifest-path $(RUST_MANIFEST) $(RUST_NDK_LIBS)
-	RUSTDOCFLAGS="$(RUSTDOCFLAGS) -Dwarnings" $(CARGO) doc --locked --no-deps --manifest-path $(RUST_MANIFEST) -p shiraz-ndk
-	python3 scripts/check_rust_ndk.py --cargo "$(CARGO)" --manifest "$(RUST_MANIFEST)" --docs
-rust-ndk-check: rust-ndk-test rust-ndk-audit
-	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES) -- --check
-	$(CARGO) clippy --locked --manifest-path $(RUST_MANIFEST) $(RUST_NDK_PACKAGES) --all-targets -- -D warnings
-
-.PHONY: rust-build rust-release rust-check rust-clippy rust-fmt rust-test rust-wasm-check rust-parity rust-e2e rust-warm-pool rust-android-fonts rust-android-process
-rust-build:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace
-rust-release:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) --workspace --release
-
-# Use Cargo's separate build directory so cleanup never touches final outputs,
-# the developer's incremental cache, or another concurrent build.
-.PHONY: rust-build-clean rust-release-clean
-rust-build-clean rust-release-clean:
-	@set -eu; mkdir -p build; \
-	scratch=$$(mktemp -d "$$PWD/build/rust-cargo.XXXXXXXX"); \
-	trap 'rm -rf -- "$$scratch"' EXIT; \
-	trap 'exit 1' HUP INT TERM; \
-	CARGO_BUILD_BUILD_DIR="$$scratch" $(MAKE) $(@:-clean=)
-
-# Copyable Linux CLI. Keep the Cargo-only developer build independent of ART.
-RUST_STANDALONE_TARGET := $(HOST_ARCH)-unknown-linux-musl
-RUST_MUSL_CC := CC_$(subst -,_,$(RUST_STANDALONE_TARGET))
-RUST_MUSL_LINKER := CARGO_TARGET_$(shell echo $(RUST_STANDALONE_TARGET) | tr 'a-z-' 'A-Z_')_LINKER
-RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
-.PHONY: rust-launch-bridges rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
-# ART is a host glibc process even when its launcher is a static musl binary.
-# Keep the Rust libraries separate from the legacy launcher's native targets.
-rust-launch-bridges:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked --release --target-dir "$(RUST_STANDALONE_DIR)" \
-		-p shiraz-android-process -p shiraz-warm-pool-jni
-	install -Dm755 "$(RUST_STANDALONE_DIR)/release/libshiraz_android_process.so" build/libshiraz_android_process.so
-	install -Dm755 "$(RUST_STANDALONE_DIR)/release/libshiraz_warm_pool_jni.so" build/libshiraz_warm_pool_jni.so
-
-rust-standalone:
-	$(MAKE) runtime-art
-	$(MAKE) build framework ndk-build system-video build/libEGL_shiraz.so.1
-	$(MAKE) rust-standalone-package
-
-rust-standalone-bins:
-	@set -e; \
-	compiler=$$(command -v musl-gcc || true); \
-	if [ -z "$$compiler" ] && command -v zig >/dev/null; then \
-		compiler="$(CURDIR)/scripts/zig_musl_cc.sh"; \
-		export SHIRAZ_MUSL_ARCH="$(HOST_ARCH)"; \
-		if [ "$(HOST_ARCH)" = aarch64 ]; then \
-			export $(RUST_MUSL_LINKER)="$${$(RUST_MUSL_LINKER):-rust-lld}"; \
-		fi; \
-		export ZIG_GLOBAL_CACHE_DIR="$${ZIG_GLOBAL_CACHE_DIR:-$(abspath $(RUST_STANDALONE_DIR))/zig-cache}"; \
-	fi; \
-	if [ -n "$$compiler" ]; then \
-		export $(RUST_MUSL_CC)="$${$(RUST_MUSL_CC):-$$compiler}"; \
-		export $(RUST_MUSL_LINKER)="$${$(RUST_MUSL_LINKER):-$$compiler}"; \
-	fi; \
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) --locked --release --bins \
-		--target $(RUST_STANDALONE_TARGET) --target-dir "$(RUST_STANDALONE_DIR)" \
-		-p shiraz-cli -p shiraz-daemon -p shiraz-sandbox-exec -p shiraz-standalone
-
-rust-standalone-package: rust-standalone-bins rust-launch-bridges
-	python3 scripts/build_standalone_cli.py --bin-dir "$(RUST_STANDALONE_DIR)/$(RUST_STANDALONE_TARGET)/release" \
-		$(if $(filter yes,$(RUST_STANDALONE_RELEASE)),--release-manifest "$(RUST_MANIFEST)")
-
-rust-standalone-release:
-	$(MAKE) rust-standalone RUST_STANDALONE_RELEASE=yes
-	$(MAKE) rust-standalone-smoke
-	cd dist/rust-cli/bin && sha256sum --check shiraz.sha256
-
-build/test-pipewire-capture: tests/native/pipewire_capture.cpp build/libshiraz-capture.so
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< -o $@ -Lbuild -lshiraz-capture
-
-rust-standalone-smoke: $(if $(filter yes,$(TEST_PIPEWIRE)),build/test-pipewire-capture)
-	python3 scripts/build_macos_fixture.py --fixture standalone
-	$(CC) -shared -fPIC -nostdlib -Wl,-z,defs $(JNI_CFLAGS) tests/bionic_load.c -o build/standalone-apk/libshiraz-bionic-probe.so
-	# Require Android libc so a host dlopen fallback cannot mask a broken guest loader.
-	$(if $(wildcard .local/bin/patchelf),.local/bin/patchelf,patchelf) --add-needed libc.so build/standalone-apk/libshiraz-bionic-probe.so
-	python3 scripts/standalone_smoke.py $(if $(filter yes,$(TEST_PIPEWIRE)),--pipewire-probe build/test-pipewire-capture) \
-		$(if $(filter yes,$(TEST_HOSTED_USERNS)),--github-hosted-userns)
-
-rust-check:
-	$(CARGO) check --manifest-path $(RUST_MANIFEST) --workspace --all-targets
-rust-clippy:
-	$(CARGO) clippy --manifest-path $(RUST_MANIFEST) --workspace --all-targets -- -D warnings
-rust-fmt:
-	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) --all -- --check
-rust-test:
-	$(CARGO) test --manifest-path $(RUST_MANIFEST) --workspace
-rust-wasm-check:
-	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree -p shiraz-ndk
-	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-pkg
-	$(CARGO) check --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown --no-default-features -p shiraz-fdroid
-rust-parity:
-	@for s in rust/tests/parity/part*.py; do \
-		echo "==> $$s"; \
-		python3 "$$s" || exit 1; \
-	done
-rust-e2e:
-	python3 rust/tests/e2e/runner.py --tier all --mode rust
-rust-warm-pool:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-warm-pool-jni
-rust-android-fonts:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-fonts
-rust-android-process:
-	$(CARGO) build --manifest-path $(RUST_MANIFEST) -p shiraz-android-process
 
 ifeq ($(shell uname -s),Linux)
 .PHONY: installed-launcher-smoke

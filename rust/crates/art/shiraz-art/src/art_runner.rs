@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Activity, service, receiver, and job ART execution runners, live log forwarding,
-//! sandboxed `RLIMIT_NPROC` headroom, and post-run diagnostics (`src/shiraz/runtime.py`).
+//! sandboxed `RLIMIT_NPROC` headroom, and post-run diagnostics.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{File, OpenOptions};
@@ -227,6 +227,11 @@ where
 #[derive(Debug, Clone)]
 pub enum LaunchTargetKind {
     LauncherActivity,
+    /// Host-selected activity from the same APK. It has no broker or caller identity.
+    DirectActivity {
+        component: String,
+    },
+    /// A broker-authorized launch with an inherited registered session.
     ExplicitActivity {
         component: String,
         activity_channel: Option<(RawFd, u32)>,
@@ -365,6 +370,13 @@ pub(crate) fn run_inner(
     let mut inherited: Vec<RawFd> = Vec::new();
     match &opts.target {
         LaunchTargetKind::LauncherActivity => {}
+        LaunchTargetKind::DirectActivity { .. } => {
+            if opts.registry.is_some() || opts.broker_fd.is_some() {
+                return Err(ArtError::Format(
+                    "A direct activity cannot use a broker session".into(),
+                ));
+            }
+        }
         LaunchTargetKind::ExplicitActivity {
             activity_channel, ..
         } => {
@@ -514,6 +526,7 @@ pub(crate) fn run_inner(
                 ArtError::Format("APK has no supported MAIN/LAUNCHER activity".to_owned())
             })?
             .to_owned(),
+        LaunchTargetKind::DirectActivity { component } => explicit_activity(&manifest, component)?,
         LaunchTargetKind::ExplicitActivity {
             component,
             activity_channel,
@@ -1260,7 +1273,9 @@ pub(crate) fn run_inner(
         && system == HostOs::Linux
         && matches!(
             &opts.target,
-            LaunchTargetKind::LauncherActivity | LaunchTargetKind::ExplicitActivity { .. }
+            LaunchTargetKind::LauncherActivity
+                | LaunchTargetKind::DirectActivity { .. }
+                | LaunchTargetKind::ExplicitActivity { .. }
         ) {
         let camera =
             crate::attach_camera(&mut env, &mut inherited, &package, &manifest.permissions)?;

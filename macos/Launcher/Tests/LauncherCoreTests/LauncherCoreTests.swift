@@ -224,10 +224,10 @@ private let sampleReport = Data("""
     @Test func validatesCheckoutMarkers() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "rt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
-        try FileManager.default.createDirectory(at: root.appending(path: "src/shiraz"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appending(path: "rust"), withIntermediateDirectories: true)
         #expect(throws: RuntimeLocation.Invalid.self) { try RuntimeLocation.validate(root: root) }
         try "1.2.3\n".write(to: root.appending(path: "VERSION"), atomically: true, encoding: .utf8)
-        try "".write(to: root.appending(path: "src/shiraz/__main__.py"), atomically: true, encoding: .utf8)
+        try "".write(to: root.appending(path: "rust/Cargo.toml"), atomically: true, encoding: .utf8)
         try RuntimeLocation.validate(root: root)
         #expect(RuntimeLocation.version(root: root) == "1.2.3")
         let detected = RuntimeLocation.detectRoot(environment: ["SHIRAZ_ROOT": root.path], executable: nil,
@@ -235,10 +235,10 @@ private let sampleReport = Data("""
         #expect(detected?.standardizedFileURL.path == root.standardizedFileURL.path)
     }
 
-    @Test func environmentPointsPythonAtSources() {
-        let location = RuntimeLocation(root: URL(filePath: "/opt/shiraz"), python: URL(filePath: "/usr/bin/python3"))
-        #expect(location.environment["PYTHONPATH"] == "/opt/shiraz/src")
-        #expect(location.arguments(["inspect", "a.apk"]) == ["-m", "shiraz", "inspect", "a.apk"])
+    @Test func environmentAndBinaryBelongToTheSelectedCheckout() {
+        let location = RuntimeLocation(root: URL(filePath: "/opt/shiraz"))
+        #expect(location.environment["SHIRAZ_HOME"] == "/opt/shiraz")
+        #expect(location.cli.path == "/opt/shiraz/build/bin/shiraz-cli")
     }
 }
 
@@ -278,7 +278,7 @@ private let sampleReport = Data("""
     }
 }
 
-/// Drives the real `python3 -m shiraz inspect` on a real APK. Skipped when
+/// Drives the real `shiraz inspect` on a real APK. Skipped when
 /// no checkout (with APKs under context/apks) is found from the test's location.
 @Suite struct RealRuntimeIntegrationTests {
     private static var checkout: URL? {
@@ -294,8 +294,7 @@ private let sampleReport = Data("""
     func importsRealAPKThroughRuntimeInspect() async throws {
         let root = try #require(Self.checkout)
         let apk = try #require(Self.apk)
-        let python = try #require(RuntimeLocation.detectPython())
-        let runtime = RuntimeLocation(root: root, python: python)
+        let runtime = RuntimeLocation(root: root)
 
         let directory = FileManager.default.temporaryDirectory.appending(path: "launcher-real-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -303,7 +302,7 @@ private let sampleReport = Data("""
 
         let entry = try await store.importAPK(from: apk) { staged in
             let output = try await ProcessRunner.run(
-                executable: runtime.python, arguments: runtime.arguments(RuntimeCommand.inspect(apk: staged)),
+                executable: runtime.cli, arguments: RuntimeCommand.inspect(apk: staged),
                 environment: runtime.environment, workingDirectory: runtime.root)
             #expect(output.status.succeeded, "\(output.stderr)")
             return try InspectReport.decode(output.stdout)
@@ -317,7 +316,7 @@ private let sampleReport = Data("""
 
         await store.extractIcon(for: entry.packageName) { apk, output in
             let result = try await ProcessRunner.run(
-                executable: runtime.python, arguments: runtime.arguments(RuntimeCommand.icon(apk: apk, outputDirectory: output)),
+                executable: runtime.cli, arguments: RuntimeCommand.icon(apk: apk, outputDirectory: output),
                 environment: runtime.environment, workingDirectory: runtime.root)
             #expect(result.status.succeeded, "\(result.stderr)")
         }
@@ -713,7 +712,7 @@ private let sampleReport = Data("""
         let seconds = env["SHIRAZ_TEST_INBOX_SECONDS"].flatMap(Double.init) ?? 900
         let root = try #require(RuntimeLocation.detectRoot(
             executable: nil, currentDirectory: URL(filePath: #filePath).deletingLastPathComponent()))
-        let tools = RuntimeTools(runtime: RuntimeLocation(root: root, python: try #require(RuntimeLocation.detectPython())))
+        let tools = RuntimeTools(runtime: RuntimeLocation(root: root))
         try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
         let requester = try await tools.add(apk: requesterAPK, to: store)
         for path in (env["SHIRAZ_TEST_INBOX_SEED"] ?? "").split(separator: ":") {

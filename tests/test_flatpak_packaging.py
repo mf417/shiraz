@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Unit and cross-language verification tests for Shiraz Flatpak packaging."""
 
+import base64
 import ctypes
 import hashlib
 import json
@@ -16,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 
 import flatpak_smoke as fs  # noqa: E402
-import ostree_bundle as ob  # noqa: E402
+from shiraz_build.cli import flatpak  # noqa: E402
+from package_fixtures import apk  # noqa: E402
 import package_browser_site as pbs  # noqa: E402
 import prepare_pages_runtime as ppr  # noqa: E402
 
@@ -48,47 +50,46 @@ def _stage_minimal_files(files_dir: Path, machine: int = 62) -> None:
 
 class FlatpakPackagingTests(unittest.TestCase):
     def test_app_id_sanitization_matches_flatpak_rules(self):
-        self.assertEqual(ob.flatpak_app_id('chat.delta'), 'io.github.spectre_oss.shiraz.chat_delta')
+        def app_id(package):
+            return flatpak('layout', 'x86_64', package=package, title='Fixture')['app_id']
+
+        self.assertEqual(app_id('chat.delta'), 'io.github.spectre_oss.shiraz.chat_delta')
         self.assertEqual(
-            ob.flatpak_app_id('org.shiraz.fixture'),
+            app_id('org.shiraz.fixture'),
             'io.github.spectre_oss.shiraz.org_shiraz_fixture',
         )
         self.assertEqual(
-            ob.flatpak_app_id('123.weird-pkg.app'),
+            app_id('123.weird-pkg.app'),
             'io.github.spectre_oss.shiraz.p123_weird_pkg_app',
         )
-        long_id = ob.flatpak_app_id('com.' + 'segment.' * 40 + 'app')
+        long_id = app_id('com.' + 'segment.' * 40 + 'app')
         self.assertLessEqual(len(long_id), 255)
-        self.assertTrue(long_id.startswith(ob.APP_ID_PREFIX + '.'))
+        self.assertTrue(long_id.startswith('io.github.spectre_oss.shiraz.'))
 
     def test_metadata_ini_network_toggle(self):
-        online = ob.flatpak_metadata_ini(
-            'io.github.spectre_oss.shiraz.app', 'x86_64', allow_network=True
-        )
-        offline = ob.flatpak_metadata_ini(
-            'io.github.spectre_oss.shiraz.app', 'x86_64', allow_network=False
-        )
+        args = dict(package='app', title='Example')
+        online = flatpak('layout', 'x86_64', **args)['metadata']
+        offline = flatpak('layout', 'x86_64', no_network=True, **args)['metadata']
         self.assertIn('shared=ipc;network;\n', online)
         self.assertIn('devices=dri;\n', online)
         self.assertIn('filesystems=xdg-run/pipewire-0:ro;\n', online)
         self.assertIn('shared=ipc;\n', offline)
         self.assertNotIn('network;', offline)
 
-    def test_pure_python_bundle_is_glib_normal_form(self):
+    def test_native_bundle_is_glib_normal_form(self):
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp) / 'stage'
             _stage_minimal_files(stage / 'files', machine=62)
-            app_id = ob.flatpak_app_id('org.shiraz.fixture')
+            layout = flatpak('layout', 'x86_64', package='org.shiraz.fixture', title='Fixture')
+            app_id = layout['app_id']
             (stage / 'export/share/applications').mkdir(parents=True)
             (stage / 'export/share/applications' / f'{app_id}.desktop').write_text(
-                ob.flatpak_desktop_entry(app_id, 'Fixture'), encoding='utf-8'
+                layout['desktop'], encoding='utf-8'
             )
-            (stage / 'metadata').write_text(
-                ob.flatpak_metadata_ini(app_id, 'x86_64'), encoding='utf-8'
-            )
+            (stage / 'metadata').write_text(layout['metadata'], encoding='utf-8')
             bundle = Path(tmp) / 'fixture.flatpak'
-            bundle.write_bytes(
-                ob.build_flatpak_bundle_from_tree(stage, app_id, 'x86_64', timestamp=1700000000)
+            flatpak(
+                'bundle', 'x86_64', stage=stage, app_id=app_id, timestamp=1700000000, output=bundle
             )
             fs.verify_gvariant_superblock(bundle)
 
@@ -97,23 +98,25 @@ class FlatpakPackagingTests(unittest.TestCase):
             tmp_path = Path(tmp)
             files_x86 = tmp_path / 'files-x86'
             _stage_minimal_files(files_x86, machine=62)
-            base_bytes = ob.build_flatpak_base_from_files_dir(files_x86, '1.2.3', 'x86_64')
             source = tmp_path / 'release'
             source.mkdir()
             ai_name = 'Shiraz-Browser-Base-1.2.3-x86_64.AppImage'
-            ai_bytes = _make_elf(62)
+            ai_bytes = _make_elf(62) + b'\x00SHIRAZ-RUST-BASE-1 x86_64 1.2.3\n'
             (source / ai_name).write_bytes(ai_bytes)
             (source / (ai_name + '.sha256')).write_text(
                 f'{hashlib.sha256(ai_bytes).hexdigest()}  {ai_name}\n', encoding='utf-8'
             )
             fp_name = 'Shiraz-Flatpak-Base-1.2.3-x86_64.flatpak-base'
-            (source / fp_name).write_bytes(base_bytes)
+            flatpak('base', 'x86_64', files=files_x86, version='1.2.3', output=source / fp_name)
+            base_bytes = (source / fp_name).read_bytes()
             (source / (fp_name + '.sha256')).write_text(
                 f'{hashlib.sha256(base_bytes).hexdigest()}  {fp_name}\n', encoding='utf-8'
             )
-            pbs.verify_flatpak_base(source / fp_name, 'x86_64')
+            pbs.verify_flatpak_base(source / fp_name, 'x86_64', '1.2.3')
+            with self.assertRaisesRegex(RuntimeError, 'Rust Flatpak launcher'):
+                pbs.verify_flatpak_base(source / fp_name, 'x86_64', '1.2.2')
             with self.assertRaises(RuntimeError):
-                pbs.verify_flatpak_base(source / fp_name, 'aarch64')
+                pbs.verify_flatpak_base(source / fp_name, 'aarch64', '1.2.3')
 
             site = tmp_path / 'site'
             site.mkdir()
@@ -125,41 +128,71 @@ class FlatpakPackagingTests(unittest.TestCase):
             self.assertEqual(formats['flatpak']['base_file'], 'base/' + fp_name)
             self.assertEqual(formats['flatpak']['base_size'], len(base_bytes))
 
-    def test_cross_language_python_base_to_wasm_flatpak(self):
-        wasm_path = ROOT / 'go-wasm/shiraz-assemble.wasm'
+    def test_flatpak_rejects_apk_above_bundled_sdk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _stage_minimal_files(root / 'files', machine=62)
+            base = root / 'base.flatpak-base'
+            flatpak('base', 'x86_64', files=root / 'files', version='1.0.0', output=base)
+            app = apk(root / 'sdk33.apk', minimum=33)
+            output = root / 'never.flatpak'
+            for command in (
+                [
+                    'node',
+                    ROOT / 'landing/scripts/builder.mjs',
+                    'flatpak',
+                    base,
+                    app,
+                    '1.0.0',
+                    output,
+                ],
+                [
+                    ROOT / 'build/bin/shiraz-cli',
+                    'pkg',
+                    'flatpak',
+                    '--version',
+                    '1.0.0',
+                    '--base',
+                    base,
+                    '--apk',
+                    app,
+                    '--output',
+                    output,
+                ],
+            ):
+                with self.subTest(tool=command[0]):
+                    result = subprocess.run(command, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('minSdk 33 exceeds runtime API 32', result.stderr)
+                    self.assertFalse(output.exists())
+
+    def test_rust_base_to_wasm_flatpak(self):
+        wasm_path = ROOT / 'build/builder/shiraz-assemble.wasm'
         apk_path = ROOT / 'build/apk-fixture/fixture.apk'
         if not wasm_path.is_file() or not apk_path.is_file():
             self.skipTest(
-                'Requires built go-wasm/shiraz-assemble.wasm and build/apk-fixture/fixture.apk'
+                'Requires built build/builder/shiraz-assemble.wasm and build/apk-fixture/fixture.apk'
             )
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             files_dir = tmp_path / 'files'
             _stage_minimal_files(files_dir, machine=62)
             base_path = tmp_path / 'base.flatpak-base'
-            base_path.write_bytes(
-                ob.build_flatpak_base_from_files_dir(files_dir, '0.360.0', 'x86_64')
-            )
+            flatpak('base', 'x86_64', files=files_dir, version='0.360.0', output=base_path)
             out_path = tmp_path / 'wasm.flatpak'
-            script = (
-                "const fs = require('node:fs');"
-                "const crypto = require('node:crypto');"
-                "globalThis.crypto = crypto.webcrypto;"
-                f"require({str(ROOT / 'go-wasm/wasm_exec.js')!r});"
-                "(async () => {"
-                "const go = new Go();"
-                f"const wasm = fs.readFileSync({str(wasm_path)!r});"
-                "const {instance} = await WebAssembly.instantiate(wasm, go.importObject);"
-                "go.run(instance);"
-                f"const base = fs.readFileSync({str(base_path)!r});"
-                f"const apk = fs.readFileSync({str(apk_path)!r});"
-                "const res = shirazBuildFlatpakFromApk(new Uint8Array(base), new Uint8Array(apk), '0.360.0', {allowNetwork: false});"
-                "if (res.error) throw new Error(res.error);"
-                f"fs.writeFileSync({str(out_path)!r}, Buffer.from(res.bytes));"
-                "process.exit(0);"
-                "})().catch(err => { console.error(err); process.exit(1); });"
+            subprocess.run(
+                [
+                    'node',
+                    str(ROOT / 'landing/scripts/builder.mjs'),
+                    'flatpak',
+                    str(base_path),
+                    str(apk_path),
+                    '0.360.0',
+                    str(out_path),
+                    '--no-network',
+                ],
+                check=True,
             )
-            subprocess.run(['node', '-e', script], check=True)
             fs.verify_gvariant_superblock(out_path)
             raw = out_path.read_bytes()
             self.assertIn(b'shared=ipc;\n', raw)
@@ -214,9 +247,10 @@ class FlatpakPackagingTests(unittest.TestCase):
             )
             payload_type = glib.g_variant_type_new(b'(a(uuu)aa(ayay)ayay)')
             yay_type = glib.g_variant_type_new(b'(yay)')
+            digest = base64.b64encode(to_bytes).rstrip(b'=').replace(b'/', b'_')
             for idx in (0, 1):
                 part_v = glib.g_variant_lookup_value(
-                    meta, ob.ostree_delta_part_key(to_bytes, idx).encode('ascii'), yay_type
+                    meta, b'deltas/%s/%s/%d' % (digest[:2], digest[2:], idx), yay_type
                 )
                 self.assertTrue(part_v, f'missing inline part {idx}')
                 part_raw = ctypes.string_at(
@@ -258,17 +292,16 @@ class FlatpakPackagingTests(unittest.TestCase):
             (files_dir / 'usr/android-lib/libguest_arm64.so').write_bytes(_make_elf(183))
             ba.validate_bundle_architectures(files_dir, 'x86_64', digitalis_enabled=True)
 
-            app_id = ob.flatpak_app_id('org.shiraz.arm64demo')
+            layout = flatpak('layout', 'x86_64', package='org.shiraz.arm64demo', title='Arm64Demo')
+            app_id = layout['app_id']
             (stage / 'export/share/applications').mkdir(parents=True)
             (stage / 'export/share/applications' / f'{app_id}.desktop').write_text(
-                ob.flatpak_desktop_entry(app_id, 'Arm64Demo'), encoding='utf-8'
+                layout['desktop'], encoding='utf-8'
             )
-            (stage / 'metadata').write_text(
-                ob.flatpak_metadata_ini(app_id, 'x86_64'), encoding='utf-8'
-            )
+            (stage / 'metadata').write_text(layout['metadata'], encoding='utf-8')
             bundle = tmp_path / 'arm64demo.flatpak'
-            bundle.write_bytes(
-                ob.build_flatpak_bundle_from_tree(stage, app_id, 'x86_64', timestamp=1700000000)
+            flatpak(
+                'bundle', 'x86_64', stage=stage, app_id=app_id, timestamp=1700000000, output=bundle
             )
             fs.verify_gvariant_superblock(bundle)
 

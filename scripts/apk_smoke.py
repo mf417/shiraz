@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import time
 import zipfile
 
@@ -37,7 +36,6 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
         'SHIRAZ_FIXTURE_TOAST_MODE': toast_mode,
         'SHIRAZ_FIXTURE_INPUT': '1',
         'SHIRAZ_FIXTURE_LOCALE': locale,
-        'PYTHONPATH': str(ROOT / 'src'),
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
     }
@@ -51,9 +49,7 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
     env['SHIRAZ_FIXTURE_PLAY'] = 'on' if play else 'off'
     env['SHIRAZ_INTERNAL_GOOGLE_SERVICES'] = '0' if play else '1'
     command = [
-        sys.executable,
-        '-m',
-        'shiraz',
+        str(ROOT / 'bin/shiraz'),
         'run',
         str(apk),
         '--width',
@@ -108,7 +104,7 @@ def run(locale, toast_mode='show', teardown=False, preference_mode=''):
         if marker not in stdout.splitlines():
             raise SystemExit('Missing process-shutdown marker: ' + marker)
     expected_identity = (
-        'SHIRAZ_FIXTURE_BUILD_IDENTITY Shiraz/shiraz/linux:8.1/shiraz/'
+        'SHIRAZ_FIXTURE_BUILD_IDENTITY Shiraz/shiraz/linux:12/shiraz/'
         + (ROOT / 'VERSION').read_text().strip()
         + ':host/unsigned'
     )
@@ -294,7 +290,6 @@ def dialog_run():
     env = {
         **os.environ,
         'SHIRAZ_AUDIO_DEVICE': 'null',
-        'PYTHONPATH': str(ROOT / 'src'),
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
         'SHIRAZ_FIXTURE_DIALOG': '1',
@@ -312,9 +307,7 @@ def dialog_run():
         env.pop(key, None)
     subprocess.run(
         [
-            sys.executable,
-            '-m',
-            'shiraz',
+            str(ROOT / 'bin/shiraz'),
             'run',
             str(apk),
             '--width',
@@ -361,7 +354,6 @@ def callback_failure(pointer=False):
     env = {
         **os.environ,
         'SHIRAZ_AUDIO_DEVICE': 'null',
-        'PYTHONPATH': str(ROOT / 'src'),
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
         'SHIRAZ_FIXTURE_LOCALE': 'en',
@@ -377,9 +369,7 @@ def callback_failure(pointer=False):
         env['SHIRAZ_FIXTURE_POINTER_FAIL'] = '1'
     result = subprocess.run(
         [
-            sys.executable,
-            '-m',
-            'shiraz',
+            str(ROOT / 'bin/shiraz'),
             'run',
             str(apk),
             '--width',
@@ -422,7 +412,6 @@ def async_failure(kind):
     env = {
         **os.environ,
         'SHIRAZ_AUDIO_DEVICE': 'null',
-        'PYTHONPATH': str(ROOT / 'src'),
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
         'SHIRAZ_FIXTURE_ASYNC_TEARDOWN': '0',
@@ -438,9 +427,7 @@ def async_failure(kind):
         env.pop(key, None)
     result = subprocess.run(
         [
-            sys.executable,
-            '-m',
-            'shiraz',
+            str(ROOT / 'bin/shiraz'),
             'run',
             str(apk),
             '--width',
@@ -477,7 +464,6 @@ def keyboard_failure(kind):
     env = {
         **os.environ,
         'SHIRAZ_AUDIO_DEVICE': 'null',
-        'PYTHONPATH': str(ROOT / 'src'),
         'SDL_VIDEODRIVER': 'dummy',
         'SDL_RENDER_DRIVER': 'software',
         'SHIRAZ_FIXTURE_INPUT': '1',
@@ -498,9 +484,7 @@ def keyboard_failure(kind):
     ] = '1'
     result = subprocess.run(
         [
-            sys.executable,
-            '-m',
-            'shiraz',
+            str(ROOT / 'bin/shiraz'),
             'run',
             str(apk),
             '--width',
@@ -542,13 +526,12 @@ def fragment_failure():
     env = {key: value for key, value in os.environ.items() if not key.startswith('SHIRAZ_FIXTURE_')}
     env.update(
         SHIRAZ_AUDIO_DEVICE='null',
-        PYTHONPATH=str(ROOT / 'src'),
         SDL_VIDEODRIVER='dummy',
         SDL_RENDER_DRIVER='software',
         SHIRAZ_FIXTURE_FRAGMENT_FAIL='1',
     )
     result = subprocess.run(
-        [sys.executable, '-m', 'shiraz', 'run', str(apk), '--frames', '2', '--timeout', '30'],
+        [str(ROOT / 'bin/shiraz'), 'run', str(apk), '--frames', '2', '--timeout', '30'],
         cwd=ROOT,
         env=env,
         capture_output=True,

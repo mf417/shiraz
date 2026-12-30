@@ -14,6 +14,29 @@ pub use crate::paths_host::{
     xdg_state_home,
 };
 
+/// Host programs are installed together, in a directory controlled by the
+/// installer. A missing companion must never select another build on PATH.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HostTool {
+    Cli,
+    Daemon,
+    SandboxExec,
+}
+
+impl HostTool {
+    /// Resolve the absolute path even when assembling a launch plan before
+    /// installation. The caller checks availability or passes it to exec.
+    pub fn path(self) -> std::io::Result<PathBuf> {
+        let name = match self {
+            Self::Cli => "shiraz-cli",
+            Self::Daemon => "shiraz-daemon",
+            Self::SandboxExec => "shiraz-sandbox-exec",
+        };
+        let exe = std::env::current_exe()?;
+        Ok(exe.with_file_name(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+    }
+}
+
 /// Captures a snapshot of the current process environment.
 pub fn current_env() -> BTreeMap<String, String> {
     std::env::vars().collect()

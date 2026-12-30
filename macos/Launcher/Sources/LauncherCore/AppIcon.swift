@@ -5,7 +5,7 @@ import ImageIO
 
 /// The launcher icon `shiraz icon` extracted from an APK:
 ///
-///     icon/icon.json            kind plus layer file names (see src/shiraz/app_icon.py)
+///     icon/icon.json            kind plus layer file names (see shiraz-apk)
 ///     icon/icon.png|webp|jpg    a legacy raster icon, or
 ///     icon/foreground.*, icon/background.*   adaptive-icon layers
 ///     icon/error.txt            why extraction failed (suppresses retries)
@@ -89,7 +89,7 @@ public struct AppIcon: Decodable, Equatable, Sendable {
             context.clip()
             context.setFillColor(backColor ?? CGColor(gray: 1, alpha: 1))
             context.fill(canvas)
-            let layer = canvas.insetBy(dx: -side / 4, dy: -side / 4)  // 108 dp over a 72 dp window.
+            let layer = canvas.insetBy(dx: -side / 4, dy: -side / 4) // 108 dp over a 72 dp window.
             if let back { context.draw(back, in: layer) }
             if let frontColor {
                 context.setFillColor(frontColor)

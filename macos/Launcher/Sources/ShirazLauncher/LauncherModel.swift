@@ -288,10 +288,11 @@ final class LauncherModel {
                 return .unavailable(error.localizedDescription)
             }
         }
-        guard let python = RuntimeLocation.detectPython() else {
-            return .unavailable("python3 not found. Install it (for example with Homebrew) or set SHIRAZ_PYTHON.")
+        let runtime = RuntimeLocation(root: root)
+        guard FileManager.default.isExecutableFile(atPath: runtime.cli.path) else {
+            return .unavailable("Shiraz CLI missing. Run make runtime in the selected checkout.")
         }
-        return .ready(RuntimeLocation(root: root, python: python), version: RuntimeLocation.version(root: root))
+        return .ready(runtime, version: RuntimeLocation.version(root: root))
     }
 
     // MARK: Library

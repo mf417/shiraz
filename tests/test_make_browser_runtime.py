@@ -19,6 +19,13 @@ import package_aot  # noqa: E402
 
 
 class MakeBrowserRuntimeTest(unittest.TestCase):
+    def _launcher(self) -> bytes:
+        header = bytearray(64)
+        header[:6] = b'\x7fELF\x02\x01'
+        struct.pack_into('<H', header, 18, 183)
+        version = (ROOT / 'VERSION').read_text().strip()
+        return bytes(header) + f'Shiraz Rust AppImage launcher {version}\n'.encode()
+
     def _create_fake_appdir(self, root: Path) -> None:
         required = [
             'usr/bin/shiraz-app',
@@ -42,6 +49,24 @@ class MakeBrowserRuntimeTest(unittest.TestCase):
             target = root / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b'test-payload-' + rel.encode('utf-8'))
+
+        (root / 'usr/bin/shiraz-app').write_bytes(self._launcher())
+
+    def test_runtime_requires_the_current_rust_launcher_before_recording_features(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'appdir'
+            self._create_fake_appdir(src)
+            for index, launcher in enumerate(
+                [
+                    self._launcher()[:64],
+                    self._launcher()[:64] + b'Shiraz Rust AppImage launcher 0.1.0\n',
+                ]
+            ):
+                (src / 'usr/bin/shiraz-app').write_bytes(launcher)
+                target = Path(tmp) / f'staged-{index}'
+                with self.assertRaisesRegex(RuntimeError, 'Rebuild the Rust'):
+                    mbr.stage_tree(src, target)
+                self.assertFalse((target / 'shiraz-browser-features').exists())
 
     def test_should_drop_rules(self) -> None:
         self.assertTrue(mbr.should_drop('usr/lib/libLLVM.so.20.1'))
@@ -77,7 +102,8 @@ class MakeBrowserRuntimeTest(unittest.TestCase):
             self.assertFalse((dst / 'usr/lib/swrast_dri.so').exists())
             self.assertFalse((dst / 'usr/share/shiraz/original.apk').exists())
             self.assertEqual(
-                (dst / 'shiraz-browser-features').read_text(), 'FB=0\nAOT_MODE=0\nCONSOLE=0\n'
+                (dst / 'shiraz-browser-features').read_text(),
+                'RUST=1\nFB=0\nAOT_MODE=0\nCONSOLE=0\n',
             )
 
     def test_browser_features_describe_the_staged_binaries(self) -> None:
@@ -88,11 +114,12 @@ class MakeBrowserRuntimeTest(unittest.TestCase):
             (src / 'shiraz-browser-features').write_text('stale flags')
             (src / 'usr/lib/libshiraz-jni.so').write_bytes(b'\0SHIRAZ_PRESENT_FB\0')
             (src / 'usr/bin/shiraz-app').write_bytes(
-                b'\0SHIRAZ_BROWSER_RUNTIME\0SHIRAZ_ART_INIT_HEAP_MB\0'
+                self._launcher() + b'\0SHIRAZ_BROWSER_RUNTIME\0SHIRAZ_ART_INIT_HEAP_MB\0'
             )
             mbr.stage_tree(src, dst)
             self.assertEqual(
-                (dst / 'shiraz-browser-features').read_text(), 'FB=1\nAOT_MODE=1\nCONSOLE=1\n'
+                (dst / 'shiraz-browser-features').read_text(),
+                'RUST=1\nFB=1\nAOT_MODE=1\nCONSOLE=1\n',
             )
 
     def test_main_builds_ext4_and_sha256(self) -> None:

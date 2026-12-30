@@ -7,14 +7,12 @@ import hashlib
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from shiraz.host_layout import host_out_dir  # noqa: E402
+from shiraz_build.layout import host_out_dir  # noqa: E402
 
 
 def main():

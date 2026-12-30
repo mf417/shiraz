@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Bounded DEX parser and APK inventory inspector (`src/shiraz/apk.py`).
+//! Bounded DEX parser and APK inventory inspector.
 
 use std::collections::BTreeSet;
 use std::io::{Read, Seek, SeekFrom};

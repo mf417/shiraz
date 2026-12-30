@@ -448,7 +448,7 @@
 
     try {
       // Reject oversized selections before the inspector allocates the
-      // archive buffer. The Go manifest reader also bounds expanded data.
+      // archive buffer. The Rust APK reader also bounds expanded data.
       if (file.size > 768 * 1024 * 1024) throw new Error('The browser runner accepts APKs up to 768 MiB.');
       const [header] = await Promise.all([file.slice(0, 4).arrayBuffer(), previous]);
       signal.throwIfAborted();

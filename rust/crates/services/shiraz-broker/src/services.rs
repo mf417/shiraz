@@ -154,10 +154,37 @@ impl ServiceStartState {
     }
 }
 
+/// The broker and the session host dispatch the same CLI protocol.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkerKind {
+    Service,
+    Receiver,
+    Job,
+}
+
+impl WorkerKind {
+    pub fn subcommand(self) -> &'static str {
+        match self {
+            Self::Service => "service-worker",
+            Self::Receiver => "receiver-worker",
+            Self::Job => "job-worker",
+        }
+    }
+}
+
+impl std::fmt::Display for WorkerKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Service => "service",
+            Self::Receiver => "receiver",
+            Self::Job => "job",
+        })
+    }
+}
+
 /// Specification passed to `WorkerSpawner::spawn` when launching a worker process.
 pub struct WorkerSpawnSpec {
-    pub worker_kind: String,
-    pub worker_module: String,
+    pub worker_kind: WorkerKind,
     pub registry_root: PathBuf,
     pub package: String,
     pub apk_sha256: String,
@@ -182,25 +209,9 @@ pub trait WorkerSpawner: Send + Sync {
 }
 
 /// Default POSIX process spawner (`setsid`, `killpg SIGKILL`, stripped broker env vars).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct CommandWorkerSpawner {
-    pub python_executable: PathBuf,
-    pub python_src_dir: Option<PathBuf>,
     pub work_root: Option<PathBuf>,
-}
-
-impl Default for CommandWorkerSpawner {
-    fn default() -> Self {
-        let python_exe = std::env::var_os("SHIRAZ_PYTHON")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("/usr/bin/python3"));
-        let src_dir = std::env::var_os("SHIRAZ_PYTHON_SRC").map(PathBuf::from);
-        Self {
-            python_executable: python_exe,
-            python_src_dir: src_dir,
-            work_root: None,
-        }
-    }
 }
 
 struct ChildWorkerHandle {
@@ -263,36 +274,6 @@ fn status_to_code(status: std::process::ExitStatus) -> i32 {
         .unwrap_or_else(|| status.signal().map_or(1, |s| -s))
 }
 
-fn find_rust_worker_subcommand(worker_kind: &str) -> Option<&'static str> {
-    match worker_kind {
-        "service" => Some("service-worker"),
-        "receiver" => Some("receiver-worker"),
-        "job" => Some("job-worker"),
-        _ => None,
-    }
-}
-
-fn find_sibling_rust_cli() -> Option<PathBuf> {
-    if let Some(explicit) = std::env::var_os("SHIRAZ_WORKER_BIN") {
-        let p = PathBuf::from(explicit);
-        if p.is_file() {
-            return Some(p);
-        }
-    }
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    for name in ["shiraz-cli", "shiraz"] {
-        let cand = dir.join(name);
-        if cand.is_file() && cand != exe {
-            return Some(cand);
-        }
-    }
-    if exe.file_name().and_then(|s| s.to_str()) == Some("shiraz-cli") {
-        return Some(exe);
-    }
-    None
-}
-
 impl WorkerSpawner for CommandWorkerSpawner {
     fn spawn(&self, spec: WorkerSpawnSpec) -> Result<Box<dyn WorkerHandle>> {
         let work_base = self
@@ -310,24 +291,9 @@ impl WorkerSpawner for CommandWorkerSpawner {
         let session_num = spec.session_fd.as_raw_fd();
         let lifetime_num = spec.lifetime_fd.as_ref().map(|f| f.as_raw_fd());
 
-        let force_python = std::env::var("SHIRAZ_USE_PYTHON_WORKERS")
-            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-        let rust_sub = if force_python {
-            None
-        } else {
-            find_rust_worker_subcommand(&spec.worker_kind)
-                .and_then(|sub| find_sibling_rust_cli().map(|bin| (bin, sub)))
-        };
-
-        let mut cmd = if let Some((cli_bin, sub)) = rust_sub {
-            let mut c = Command::new(cli_bin);
-            c.arg(sub);
-            c
-        } else {
-            let mut c = Command::new(&self.python_executable);
-            c.arg("-m").arg(&spec.worker_module);
-            c
-        };
+        let cli = shiraz_platform::paths::HostTool::Cli.path()?;
+        let mut cmd = Command::new(cli);
+        cmd.arg(spec.worker_kind.subcommand());
         cmd.arg(&spec.registry_root)
             .arg(&spec.package)
             .arg(&spec.apk_sha256)
@@ -343,18 +309,6 @@ impl WorkerSpawner for CommandWorkerSpawner {
         cmd.env_remove("SHIRAZ_BROKER_FD");
         cmd.env_remove("SHIRAZ_LAUNCHER_APPS");
         cmd.env_remove("SHIRAZ_LAUNCHER_INBOX");
-        if let Some(ref src) = self.python_src_dir {
-            let existing = std::env::var_os("PYTHONPATH").unwrap_or_default();
-            let joined = if existing.is_empty() {
-                src.as_os_str().to_os_string()
-            } else {
-                let mut s = src.as_os_str().to_os_string();
-                s.push(":");
-                s.push(existing);
-                s
-            };
-            cmd.env("PYTHONPATH", joined);
-        }
 
         cmd.stdin(Stdio::null());
         cmd.stdout(Stdio::from(stdout_file));
@@ -432,7 +386,7 @@ pub struct ServiceProcess {
     pub id: u64,
     pub key: (String, String, String),
     pub service: Value,
-    pub worker_kind: &'static str,
+    pub worker_kind: WorkerKind,
     pub meta: std::sync::Mutex<ServiceRuntimeMeta>,
     io_lock: AsyncMutex<()>,
     endpoint: StdUnixStream,
@@ -468,8 +422,7 @@ impl ServiceProcess {
             open_session,
             abort_session,
             service,
-            "service",
-            "shiraz.service_worker",
+            WorkerKind::Service,
             None,
             true,
             None,
@@ -485,8 +438,7 @@ impl ServiceProcess {
         open_session: &SessionOpenFn,
         abort_session: impl FnOnce(),
         service: Value,
-        worker_kind: &'static str,
-        worker_module: &'static str,
+        worker_kind: WorkerKind,
         lifetime: Option<Duration>,
         service_session: bool,
         parent_pid: Option<u32>,
@@ -531,8 +483,7 @@ impl ServiceProcess {
             }
         };
         let spec = WorkerSpawnSpec {
-            worker_kind: worker_kind.to_owned(),
-            worker_module: worker_module.to_owned(),
+            worker_kind,
             registry_root: registry.root().to_path_buf(),
             package: pkg.clone(),
             apk_sha256: sha.clone(),

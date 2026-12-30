@@ -15,8 +15,7 @@ from pathlib import Path
 
 from art_smoke import HOST, JARS, NATIVE, ROOT, environment
 
-from shiraz.apk import inspect_apk
-from shiraz.runtime import application_metadata, properties_text
+from shiraz_build.cli import tool
 
 
 def fail_vm(message, result):
@@ -213,9 +212,8 @@ try:
         fail_vm('Custom TLS defaults test failed', custom)
     if args.apk:
         apk = args.apk.resolve()
-        facts = application_metadata(inspect_apk(apk)['manifest'], apk, work / 'apk-data')
         metadata = work / 'application.properties'
-        metadata.write_text(properties_text(facts))
+        metadata.write_text(tool('metadata', apk, work / 'apk-data'))
         command.extend([str(apk), f'http://127.0.0.1:{http_server.server_port}', str(metadata)])
     result = subprocess.run(
         command, env=environment(work), capture_output=True, text=True, timeout=30

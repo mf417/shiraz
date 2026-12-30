@@ -13,6 +13,7 @@
       forSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
       rustToolchain = system: rust-overlay.packages.${system}.rust.minimal.override {
         extensions = [ "clippy" "rustfmt" ];
+        targets = [ "wasm32-unknown-unknown" ];
       };
     in {
       packages = forSystems (system:
@@ -29,8 +30,8 @@
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
-                ./VERSION ./LICENSES ./rust/Cargo.toml ./rust/Cargo.lock
-                ./rust/apps ./rust/crates ./rust/third_party
+                ./VERSION ./LICENSE ./LICENSES ./packaging/web ./rust/Cargo.toml ./rust/Cargo.lock
+                ./rust/apps ./rust/crates ./rust/tools ./rust/third_party
               ];
             };
             cargoRoot = "rust";
@@ -62,6 +63,8 @@
             packages = [
               (rustToolchain system)
               pkgs.gnumake
+              pkgs.git
+              pkgs.nodejs_24
               pkgs.python3
             ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
               (import ./packaging/nix-rust-test-env.nix { inherit pkgs; })
@@ -79,9 +82,10 @@
 
           default = pkgs.mkShellNoCC {
             packages = with pkgs; [
-              autoconf automake bison cargo clippy cmake curl erofs-utils file flex
-              gettext git go gnumake gzip jdk17_headless libtool libunwind meson ninja
-              nodejs_22 patchelf python3 ripgrep rustc rustfmt unzip uv xz zip zstd
+              (rustToolchain system)
+              autoconf automake bison cmake curl erofs-utils file flex
+              gettext git gnumake gzip jdk17_headless libtool libunwind meson ninja
+              nodejs_24 patchelf python3 ripgrep unzip uv xz zip zstd
             ];
             shellHook = ''
               export PKG_CONFIG_PATH="${pkgs.libunwind.dev}/lib/pkgconfig''${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"

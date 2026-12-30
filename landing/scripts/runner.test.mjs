@@ -3,7 +3,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createFrameReader } from '../src/lib/runner-display.js';
 import { exitMessage, guestCommand, launchActivity } from '../src/lib/runner-activity.js';
-import { keyboardEventToLiveCommands, publishedDiskIdentity, runtimeReadPlan } from '../src/lib/unkernel-runner.js';
+import { keyboardEventToLiveCommands, probeGuestRuntimeCapabilities, publishedDiskIdentity, runtimeReadPlan } from '../src/lib/unkernel-runner.js';
+
+test('the browser accepts only runtime probes with a Rust launcher', async () => {
+  const guest = (stdout, exitCode = 0) => ({ exec: async () => ({ stdout, exitCode }) });
+  for (const vm of [guest('FB=1 AOT=1'), guest('RUST=10'), guest('RUST=1', 1)]) {
+    await assert.rejects(probeGuestRuntimeCapabilities(vm, true), /Rust launcher/);
+  }
+  const vm = guest('RUST=1\nFB=1\nAOT_MODE=1\nCONSOLE=1\nAOT=1 DRI=0\n');
+  assert.deepEqual(await probeGuestRuntimeCapabilities(vm, false), {
+    hasBootArt: true,
+    hasDirectFb: true,
+    hasAotLauncher: true,
+    hasMesaDri: false,
+    directConsole: true
+  });
+});
 
 test('skip identical frames while preserving the previous buffer and one-pixel edits', () => {
   const reader = createFrameReader();

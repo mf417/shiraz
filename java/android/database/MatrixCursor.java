@@ -44,8 +44,8 @@ public class MatrixCursor implements Cursor {
     public boolean moveToPrevious() { return move(-1); }
     public boolean isFirst() { return getCount() != 0 && position == 0; }
     public boolean isLast() { return getCount() != 0 && position == rows.size() - 1; }
-    public boolean isBeforeFirst() { return getCount() != 0 && position < 0; }
-    public boolean isAfterLast() { return getCount() != 0 && position >= rows.size(); }
+    public boolean isBeforeFirst() { return getCount() == 0 || position < 0; }
+    public boolean isAfterLast() { return getCount() == 0 || position >= rows.size(); }
     public int getColumnIndex(String name) { live(); if (name == null) return -1; int dot = name.lastIndexOf('.'); if (dot >= 0) name = name.substring(dot + 1); for (int i = 0; i < columns.length; ++i) if (name.equalsIgnoreCase(columns[i])) return i; return -1; }
     public int getColumnIndexOrThrow(String name) { int found = getColumnIndex(name); if (found < 0) throw new IllegalArgumentException("No column: " + name); return found; }
     private void column(int index) { live(); if (index < 0 || index >= columns.length) throw new CursorIndexOutOfBoundsException(index, columns.length); }

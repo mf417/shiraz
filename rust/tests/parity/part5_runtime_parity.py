@@ -21,8 +21,8 @@ import zipfile
 TESTS_DIR = Path(__file__).resolve().parent
 RUST_ROOT = TESTS_DIR.parent.parent
 REPO_ROOT = RUST_ROOT.parent
-SRC_DIR = REPO_ROOT / "src"
-PY_TESTS_DIR = REPO_ROOT / "tests"
+SRC_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "src"
+PY_TESTS_DIR = Path(os.environ["SHIRAZ_TEST_REFERENCE"]) / "tests"
 
 for entry in (str(SRC_DIR), str(PY_TESTS_DIR), str(RUST_ROOT)):
     if entry not in sys.path:

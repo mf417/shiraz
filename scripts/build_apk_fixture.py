@@ -18,11 +18,11 @@ import wave
 import zipfile
 from pathlib import Path
 
+from bootstrap_builder_font import ensure_manrope
 from fixture_images import prepare
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / 'src'))
-from shiraz.host_layout import host_out_dir  # noqa: E402
+from shiraz_build.layout import host_out_dir  # noqa: E402
 
 TOOLS = ROOT / '.deps/android-sdk'
 DOWNLOADS = {
@@ -302,6 +302,10 @@ def main():
     if assets.exists():
         shutil.rmtree(assets)
     shutil.copytree(ROOT / 'tests/apk/assets', assets)
+    # Exercise variable font shaping independently of the host font collection.
+    font = ensure_manrope()
+    shutil.copyfile(font, assets / font.name)
+    shutil.copyfile(font.with_name('OFL.txt'), assets / 'Manrope-OFL.txt')
     # Generated compressed asset larger than the old whole-buffer limit.
     import zlib
 

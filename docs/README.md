@@ -1,5 +1,7 @@
 # Shiraz documentation
 
+Start with the [Rust workspace and tooling guide](RUST.md) for the current host, CLI, web service and browser builder. The specifications include historical design decisions.
+
 - [Architecture & Technical Specification](spec/README.md): complete subsystem specifications (APK/Registry, Runtime/WarmPool/AOT, ServiceBroker/IPC, Security/Sandboxing, Native Graphics/Media, Core NDK/Guest Loaders/Patches, Java Runtime/Framework, Companions/Build/Testing) and the [Incremental Rust Refactor Blueprint](spec/rust-refactor-blueprint.md).
 - [Cross-platform host architecture](cross_platform.md): Linux, macOS, and Windows backend matrix and shared layers.
 - [Tested applications](tested.md): observed compatibility and known limits.
@@ -10,7 +12,7 @@
 - [Framework experiments](experiments/README.md): per-platform and per-app investigations.
 - [Development](DEVELOPMENT.md): project structure, environment setup, builds, tests, and contributions.
 - [AI-assisted contributions](AI_CONTRIBUTING.md): isolated app testing, evidence collection, bug reports, and fixes.
-- [Builder](BUILDER.md): package an APK into an AppImage locally in a browser.
+- [Builder](BUILDER.md): build an AppImage, Flatpak or macOS sidecar locally in a browser.
 - [Web](WEB.md): run apps on a Linux host and interact through a browser.
 - [macOS goal](macos_final_goal.md): native macOS (Apple Silicon, Metal) port target and API checklist.
 - [Windows goal](windows_final_goal.md): native Windows (`x64` / `arm64`) port target and API checklist.

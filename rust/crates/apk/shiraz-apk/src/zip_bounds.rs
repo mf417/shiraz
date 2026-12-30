@@ -45,7 +45,7 @@ pub fn is_native_so_path(name: &str) -> bool {
     p0 == "lib" && !p1.is_empty() && p2.len() > 3 && p2.ends_with(".so")
 }
 
-/// Compute per-entry uncompressed size limit matching `src/shiraz/apk.py:173-175`.
+/// Compute per-entry uncompressed size limit.
 pub fn entry_limit(name: &str) -> u64 {
     if is_native_so_path(name) {
         MAX_NATIVE_ENTRY

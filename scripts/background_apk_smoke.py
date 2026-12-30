@@ -6,12 +6,10 @@ import hashlib
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from shiraz.apk import inspect_apk  # noqa: E402
+from shiraz_build.cli import inspect_apk  # noqa: E402
 
 
 def main():
@@ -50,12 +48,10 @@ def main():
     for key in list(env):
         if key.startswith("SHIRAZ_"):
             del env[key]
-    env.update(PYTHONPATH=str(ROOT / "src"), SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software")
+    env.update(SDL_VIDEODRIVER="dummy", SDL_RENDER_DRIVER="software")
     env.update(SHIRAZ_PACKAGE_UID="19999", SHIRAZ_SERVICE_CALLER_UID="19998")
     command = [
-        sys.executable,
-        "-m",
-        "shiraz",
+        str(ROOT / 'bin/shiraz'),
         "run",
         str(apk),
         "--timeout",

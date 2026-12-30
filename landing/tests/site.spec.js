@@ -5,7 +5,8 @@ import catalog from '../src/lib/compatibility.json' with {type:'json'};
 import media from '../src/lib/media.json' with {type:'json'};
 import hosts from '../src/lib/host-platforms.json' with {type:'json'};
 import inventory from '../src/lib/android-inventory.json' with {type:'json'};
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { base as appImageBase, digest, version as buildVersion, writeFixtures } from './builder-fixtures.mjs';
 const require = createRequire(import.meta.url);
 
 // No test may depend on GitHub's live API or its current star count.
@@ -44,7 +45,7 @@ test('each command block copies its own commands', async ({page, context, browse
   await page.goto('/');
   await page.getByText('Get an app from F-Droid').click();
   await page.getByRole('button', {name:'Copy F-Droid commands'}).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('python3 -m shiraz fdroid fetch');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('./bin/shiraz fdroid fetch');
   await page.getByText('Build from source').click();
   await page.getByRole('button', {name:'Copy build commands'}).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('make build\nmake appimage APK=/path/to/app.apk\nmake flatpak APK=/path/to/app.apk');
@@ -73,6 +74,36 @@ test('builder anchor stays on the page and missing APK fails before loading WASM
   await page.locator('#assemble').click();
   await expect(page.locator('#status')).toHaveText('Select an APK to begin.');
   expect(wasmRequests).toBe(0);
+});
+
+test('builder downloads a Rust AppImage from the worker without uploading the APK', async ({page}, testInfo) => {
+  writeFixtures(testInfo.outputDir);
+  const bytes = appImageBase('x86_64', 62);
+  const runtime = {
+    base_file: 'base/Shiraz-Browser-Base-' + buildVersion + '-x86_64.AppImage',
+    base_size: bytes.length,
+    base_sha256: digest(bytes)
+  };
+  const writes = [];
+  await page.route('**/release.json', route => route.fulfill({
+    json: { version: buildVersion, architectures: { x86_64: runtime } }
+  }));
+  await page.route('**/base/*.AppImage', route => route.fulfill({body: bytes}));
+  await page.goto('/');
+  await expect(page.locator('.builder-base strong')).toHaveText('v' + buildVersion);
+  page.on('request', request => {
+    if (request.method() !== 'GET' && request.method() !== 'HEAD') writes.push(request.method());
+  });
+  await page.locator('#apk').setInputFiles(testInfo.outputPath('x86.apk'));
+  const ready = page.waitForEvent('download');
+  await page.locator('#assemble').click();
+  const file = await ready;
+  expect(file.suggestedFilename()).toBe('org.example.app-Shiraz-' + buildVersion + '-x86_64.AppImage');
+  const output = readFileSync(await file.path());
+  expect(output.subarray(0, bytes.length).equals(bytes)).toBe(true);
+  expect(output.subarray(-8).toString()).toBe('SHIRAZ01');
+  await expect(page.locator('#status')).toContainText(digest(output));
+  expect(writes).toEqual([]);
 });
 
 test('builder refreshes the runtime before download and rejects a bad checksum', async ({page}) => {

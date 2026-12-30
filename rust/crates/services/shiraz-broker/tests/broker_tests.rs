@@ -1853,7 +1853,7 @@ async fn test_sticky_service_crash_restart_with_slow_owned_receiver_lease() {
 
     impl WorkerSpawner for SlowOwnedSpawner {
         fn spawn(&self, spec: WorkerSpawnSpec) -> shiraz_broker::Result<Box<dyn WorkerHandle>> {
-            if spec.worker_kind == "receiver" {
+            if spec.worker_kind == shiraz_broker::WorkerKind::Receiver {
                 let exit_code = Arc::new(Mutex::new(None));
                 let ctrl_dup =
                     StdUnixStream::from(shiraz_broker::ipc::dup_cloexec(&spec.control_fd)?);

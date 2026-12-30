@@ -100,17 +100,6 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
                 packaging.package_bionic_libc(libraries)
             self.assertEqual((directory / 'bionic/libc.so').read_bytes(), b'existing')
 
-    def report(self):
-        return {
-            'host_native_candidate': True,
-            'native_abis': [],
-            'manifest': {
-                'package': 'org.example.app',
-                'min_sdk': '21',
-                'launcher_activities': [{'target': 'org.example.app.Main'}],
-            },
-        }
-
     def test_appimage_sdk_comes_from_the_matching_host_builder(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -138,50 +127,6 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
                 with self.assertRaises(RuntimeError):
                     packaging.framework_builder('aarch64', '1.2.3')
                 query.assert_not_called()
-
-    def test_managed_sdk_accepts_only_supported_minimum_versions(self):
-        report = self.report()
-        for minimum in ('28', '31', '32'):
-            report['manifest']['min_sdk'] = minimum
-            self.assertEqual(
-                packaging.validate_report(report, runtime_api=32)[0], 'org.example.app'
-            )
-        for minimum in ('33', 'invalid', '9' * 20000):
-            report['manifest']['min_sdk'] = minimum
-            with self.assertRaises(packaging.FormatError):
-                packaging.validate_report(report, runtime_api=32)
-
-    def test_rejects_unlaunchable_or_incompatible_apks(self):
-        self.assertEqual(
-            packaging.validate_report(self.report()),
-            ['org.example.app', 'android.app.Application', 'org.example.app.Main'],
-        )
-        for minimum in ('28', 'not-an-api'):
-            report = self.report()
-            report['manifest']['min_sdk'] = minimum
-            with self.assertRaises(packaging.FormatError):
-                packaging.validate_report(report)
-        for key, value in [
-            ('application_enabled', 'false'),
-            ('package', 'bad\npackage'),
-            ('launcher_activities', []),
-        ]:
-            report = self.report()
-            report['manifest'][key] = value
-            with self.assertRaises(packaging.FormatError):
-                packaging.validate_report(report)
-        report = self.report()
-        report['native_abis'] = ['arm64-v8a']
-        with self.assertRaises(packaging.FormatError):
-            packaging.validate_report(report)
-
-    def test_arm64_requires_matching_native_abi(self):
-        report = self.report()
-        report['native_abis'] = ['arm64-v8a']
-        self.assertEqual(packaging.validate_report(report, 'aarch64')[0], 'org.example.app')
-        report['native_abis'] = ['x86_64']
-        with self.assertRaises(packaging.FormatError):
-            packaging.validate_report(report, 'aarch64')
 
     def test_rejects_mixed_architecture_package_elf(self):
         with tempfile.TemporaryDirectory() as work:
@@ -327,20 +272,6 @@ assert str(Path(sys.argv[1]).resolve()) in Path('/proc/self/maps').read_text()
                 packaging.remove_staging_tree(stage)
 
     def test_digitalis_validation_bundling_and_mixed_guest_arch_verification(self):
-        report = self.report()
-        report['native_abis'] = ['arm64-v8a']
-        self.assertTrue(packaging.needs_digitalis(report, 'x86_64'))
-        self.assertFalse(packaging.needs_digitalis(report, 'aarch64'))
-        self.assertEqual(
-            packaging.validate_report(report, 'x86_64', allow_digitalis=True)[0],
-            'org.example.app',
-        )
-        # 32-bit ARM stays rejected even with Digitalis enabled.
-        report['native_abis'] = ['armeabi-v7a']
-        self.assertFalse(packaging.needs_digitalis(report, 'x86_64'))
-        with self.assertRaises(packaging.FormatError):
-            packaging.validate_report(report, 'x86_64', allow_digitalis=True)
-
         def make_elf(machine):
             header = bytearray(64)
             header[:6] = b'\x7fELF\x02\x01'

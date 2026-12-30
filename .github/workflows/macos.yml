@@ -17,6 +17,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -57,9 +63,10 @@ jobs:
           c++ -Iinclude -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -fPIC -c native/darwin/video_codec.cpp -o /tmp/video_codec.o
           c++ -Iinclude -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -fPIC -c native/darwin/opus_codec.cpp -o /tmp/opus_codec.o
           rm -f /tmp/video_codec.o /tmp/opus_codec.o
-      - name: Run Python unit tests on macOS
+      - name: Build the Rust products and test the macOS tooling
         env:
-          PYTHONPATH: src
+          PYTHONPATH: scripts
         run: |
           python3 -m pip install -r config/test-requirements.txt
+          make products RUST_PROFILE=debug
           python3 -m unittest discover -s tests -p 'test_*.py'
