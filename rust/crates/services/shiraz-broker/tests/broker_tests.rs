@@ -6,7 +6,6 @@ use std::fs;
 use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream as StdUnixStream;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,133 +19,11 @@ use shiraz_broker::ipc::{
 };
 use shiraz_broker::server::{BrokerOptions, ServiceBroker};
 use shiraz_broker::services::{WorkerHandle, WorkerSpawnSpec, WorkerSpawner};
-use shiraz_registry::{EnrollOptions, PackageRegistry, StaticSignerVerifier};
-use shiraz_types::Sha256;
 use shiraz_wire::broker_1zhs::{MAGIC, encode_header};
-use tempfile::TempDir;
 
-const SIGNER_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const SIGNER_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
-
-fn build_stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut central = Vec::new();
-    for &(name, data) in entries {
-        let offset = out.len() as u32;
-        let name_bytes = name.as_bytes();
-        let sum = crc32(data);
-        let size = data.len() as u32;
-
-        out.extend_from_slice(&0x0403_4B50u32.to_le_bytes());
-        out.extend_from_slice(&20u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&sum.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());
-        out.extend_from_slice(&size.to_le_bytes());
-        out.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(name_bytes);
-        out.extend_from_slice(data);
-
-        central.extend_from_slice(&0x0201_4B50u32.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&20u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&sum.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&size.to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes());
-        central.extend_from_slice(&0u32.to_le_bytes());
-        central.extend_from_slice(&offset.to_le_bytes());
-        central.extend_from_slice(name_bytes);
-    }
-    let cd_offset = out.len() as u32;
-    let cd_size = central.len() as u32;
-    out.extend_from_slice(&central);
-
-    out.extend_from_slice(&0x0605_4B50u32.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
-    out.extend_from_slice(&cd_size.to_le_bytes());
-    out.extend_from_slice(&cd_offset.to_le_bytes());
-    out.extend_from_slice(&0u16.to_le_bytes());
-    out
-}
-
-fn minimal_dex() -> Vec<u8> {
-    let mut dex = vec![0u8; 112];
-    dex[..8].copy_from_slice(b"dex\n035\0");
-    dex[32..36].copy_from_slice(&112u32.to_le_bytes());
-    dex[36..40].copy_from_slice(&112u32.to_le_bytes());
-    dex[40..44].copy_from_slice(&0x1234_5678u32.to_le_bytes());
-    dex
-}
-
-fn enroll_apk(
-    reg: &PackageRegistry,
-    dir: &Path,
-    package: &str,
-    signer_hex: &str,
-    body_xml: &str,
-    extra: &[(&str, &[u8])],
-) -> (u32, String) {
-    let xml = format!(
-        r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{package}" android:versionCode="1">{body_xml}</manifest>"#
-    );
-    let dex = minimal_dex();
-    let mut entries = vec![
-        ("AndroidManifest.xml", xml.as_bytes()),
-        ("classes.dex", dex.as_slice()),
-    ];
-    entries.extend_from_slice(extra);
-    let zip = build_stored_zip(&entries);
-    let apk_path = dir.join(format!("{package}.apk"));
-    fs::write(&apk_path, &zip).unwrap();
-    let verifier = StaticSignerVerifier::new(vec![Sha256::parse(signer_hex).unwrap()]).unwrap();
-    let enrolled = reg
-        .enroll_with(&apk_path, &verifier, EnrollOptions::default())
-        .unwrap();
-    (enrolled.uid, enrolled.apk_sha256)
-}
-
-fn setup_registry() -> (TempDir, PackageRegistry) {
-    let dir = tempfile::Builder::new()
-        .prefix("shiraz-broker-test-")
-        .tempdir()
-        .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let reg_dir = dir.path().join("reg");
-    let reg = PackageRegistry::open(&reg_dir).unwrap();
-    (dir, reg)
-}
+mod support;
+use support::worker::{FnWorkerSpawner, ThreadWorkerHandle};
+use support::{SIGNER_A, SIGNER_B, enroll_apk, setup_registry};
 
 fn broker_call(sock: &StdUnixStream, req: &Value) -> (Value, Vec<OwnedFd>) {
     write_packet_sync(sock, req, &[]).unwrap();
@@ -325,84 +202,6 @@ fn wait_for_start_reply(mut fds: Vec<OwnedFd>) {
 // ---------------------------------------------------------------------------
 // In-process real-socket WorkerSpawner for testing ServiceProcess / ReceiverProcess
 // ---------------------------------------------------------------------------
-
-type WorkerHandler = Arc<dyn Fn(WorkerSpawnSpec, Arc<Mutex<Option<i32>>>) + Send + Sync>;
-
-struct ThreadWorkerHandle {
-    exit_code: Arc<Mutex<Option<i32>>>,
-    join: Option<std::thread::JoinHandle<()>>,
-    control_shutdown: Option<StdUnixStream>,
-    session_shutdown: Option<StdUnixStream>,
-}
-
-impl WorkerHandle for ThreadWorkerHandle {
-    fn pid(&self) -> Option<u32> {
-        Some(std::process::id())
-    }
-
-    fn try_wait(&mut self) -> shiraz_broker::Result<Option<i32>> {
-        Ok(*self.exit_code.lock().unwrap())
-    }
-
-    fn wait_timeout(&mut self, timeout: Duration) -> shiraz_broker::Result<Option<i32>> {
-        let deadline = std::time::Instant::now() + timeout;
-        loop {
-            // The worker needs the exit-code lock to finish. Release it before joining.
-            if let Some(code) = self.try_wait()? {
-                if let Some(j) = self.join.take() {
-                    let _ = j.join();
-                }
-                return Ok(Some(code));
-            }
-            let now = std::time::Instant::now();
-            if now >= deadline {
-                return Ok(None);
-            }
-            std::thread::sleep(Duration::from_millis(5).min(deadline - now));
-        }
-    }
-
-    fn kill_group(&mut self) -> shiraz_broker::Result<()> {
-        if let Some(ref s) = self.control_shutdown {
-            shiraz_broker::ipc::shutdown_fd(s.as_fd());
-        }
-        if let Some(ref s) = self.session_shutdown {
-            shiraz_broker::ipc::shutdown_fd(s.as_fd());
-        }
-        let mut g = self.exit_code.lock().unwrap();
-        if g.is_none() {
-            *g = Some(-9);
-        }
-        Ok(())
-    }
-}
-
-struct FnWorkerSpawner {
-    handler: WorkerHandler,
-}
-
-impl WorkerSpawner for FnWorkerSpawner {
-    fn spawn(&self, spec: WorkerSpawnSpec) -> shiraz_broker::Result<Box<dyn WorkerHandle>> {
-        let exit_code = Arc::new(Mutex::new(None));
-        let ec_clone = Arc::clone(&exit_code);
-        let h = Arc::clone(&self.handler);
-        let ctrl_dup = StdUnixStream::from(shiraz_broker::ipc::dup_cloexec(&spec.control_fd)?);
-        let sess_dup = StdUnixStream::from(shiraz_broker::ipc::dup_cloexec(&spec.session_fd)?);
-        let join = std::thread::spawn(move || {
-            h(spec, ec_clone.clone());
-            let mut g = ec_clone.lock().unwrap();
-            if g.is_none() {
-                *g = Some(0);
-            }
-        });
-        Ok(Box::new(ThreadWorkerHandle {
-            exit_code,
-            join: Some(join),
-            control_shutdown: Some(ctrl_dup),
-            session_shutdown: Some(sess_dup),
-        }))
-    }
-}
 
 // ---------------------------------------------------------------------------
 // 1. 1ZHS Wire + SCM_RIGHTS + Close-all-FDs-on-error tests

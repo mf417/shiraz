@@ -58,7 +58,17 @@ rust-ipc-check:
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-daemon --test daemon_tests resource_attach -- --test-threads=1
 
 # These integration checks need host dependencies outside a Cargo checkout.
-.PHONY: rust-sdk-check rust-platforms-check rust-audio-check
+.PHONY: rust-sdk-check rust-platforms-check rust-audio-check rust-broker-check
+ifeq ($(shell uname -s),Linux)
+check service-broker-art-smoke: rust-broker-check
+rust-broker-check: runtime
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-broker --test broker_art -- --ignored --nocapture
+else
+rust-broker-check:
+	@echo 'rust-broker-check requires standalone Linux ART' >&2
+	@exit 1
+endif
+
 rust-sdk-check: runtime apk-fixture
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib managed_sdk -- --include-ignored --test-threads=1
 rust-platforms-check:

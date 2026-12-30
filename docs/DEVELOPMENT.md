@@ -271,6 +271,15 @@ to disable automatic registration. Explicit window controls require the
 sandbox. Batch runs with `--frames`, `--timeout` or `--network-check` start
 separately. Use `launch-app` for enrolled packages instead of `run --registry`.
 
+A completed `--frames` run can reach its limit while the app still has
+startup work in progress. After the window closes, the runtime stops
+accepting new handler work and allows up to 15 seconds for callbacks
+already running to finish. Closing an interactive window, stopping a
+service or handling an early failure keeps the five-second limit. Both
+paths exit as soon as the workers finish. The host still enforces
+`--timeout` across execution and cleanup. A snapshot can exist even
+when cleanup fails, so check the CLI exit status.
+
 For a new process, set `SHIRAZ_ANIMATION_PROFILE=1` before launching.
 Compare the monotonic microsecond timestamps in `SHIRAZ_MOTION` for
 `request`, `spawn`, `start`, `activity_created`, `submit` and `swap`.
@@ -452,6 +461,27 @@ first interrupt. On 32 and 33 the test also checks Parcelable creators,
 geometry, XML streams, audio spatialization flags and parcel transport.
 The test needs no third-party APK, display or network. The regular unit
 suite checks the generated classes even without ART.
+
+### Check the service broker
+
+Run `make rust-broker-check` on Linux with standalone ART, the JDK and
+GNU `timeout` available. The [integration test](../rust/crates/services/shiraz-broker/tests/broker_art)
+compiles the Android client fixtures, builds the packaged SDK 32 framework
+and connects independent ART processes to the Rust broker with private
+Unix sockets. The test uses a temporary package registry and synthetic
+app data. It requires no network, display or third-party APK.
+
+The suite covers service and provider lookup, account notifications,
+cross-process callbacks, file descriptors, durable job recovery and
+invalid replies. A one-frame app queries a second package while finishing
+a slow callback. The test checks the captured pixels, release of the broker
+session and the order of worker completion and process cleanup.
+Closing the same app interactively must still report a timeout when
+the worker exceeds the five-second deadline.
+
+Both `make check` and `make service-broker-art-smoke` include this
+integration test on Linux. For quick host tests without ART, use
+`make service-broker-test`.
 
 ### Check online launches
 

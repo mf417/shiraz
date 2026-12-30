@@ -21,6 +21,8 @@ import java.nio.charset.StandardCharsets;
 
 /** Initial host activity lifecycle and programmatic View startup frame. */
 public final class ActivityRunner {
+    private static final long HANDLER_TIMEOUT_MS = 5_000;
+    private static final long CAPTURE_HANDLER_TIMEOUT_MS = 15_000;
     private static final boolean MOBILE = "mobile".equalsIgnoreCase(System.getenv("SHIRAZ_FORM_FACTOR"))
             || "phone".equalsIgnoreCase(System.getenv("SHIRAZ_FORM_FACTOR"));
     static String activityProcessName(String pkg,String declared) {
@@ -248,8 +250,12 @@ public final class ActivityRunner {
             }
             return resources;
         }
-        void close() {try{closeServices();}finally{if(power!=null)power.shirazClose();}}
-        private void closeServices() {
+        void close() { close(HANDLER_TIMEOUT_MS); }
+        private void close(long handlerTimeoutMs) {
+            try { closeServices(handlerTimeoutMs); }
+            finally { if (power != null) power.shirazClose(); }
+        }
+        private void closeServices(long handlerTimeoutMs) {
             if(connectivity!=null)connectivity.shirazClose();
             if(receiverHost!=null)receiverHost.close();
             if(jobs!=null)jobs.shirazClose();
@@ -265,7 +271,7 @@ public final class ActivityRunner {
                 // On timeout keep resources alive until DedicatedProcess exits.
                 shirazSyncAdapters().close(5000);
                 shirazContentObservers().close();
-                android.os.HandlerThread.shirazShutdown(5000);
+                android.os.HandlerThread.shirazShutdown(handlerTimeoutMs);
                 try{try{preferences.finishProcess();}finally{if(deviceStorage!=null)deviceStorage.finishProcess();}}finally{if(resources!=null)resources.shirazClose();}
             }
         }
@@ -413,6 +419,7 @@ public final class ActivityRunner {
         if(profileMotion)startupStage("process_ready");
         Application app = Class.forName(args[1]).asSubclass(Application.class).newInstance();
         HostContext context = new HostContext(name, new File(args[6]), storage, app, metadata, width, height, startupDensity);
+        long handlerTimeoutMs = HANDLER_TIMEOUT_MS;
         android.os.StrictMode.ThreadPolicy oldPolicy = android.os.StrictMode.getThreadPolicy();
         if (context.getApplicationInfo().targetSdkVersion >= 11)
             android.os.StrictMode.setThreadPolicy(new android.os.StrictMode.ThreadPolicy.Builder().detectNetwork().penaltyDeathOnNetwork().build());
@@ -994,9 +1001,14 @@ public final class ActivityRunner {
                     }
                 });
             }
+            // A frame limit can end the window during startup. Only a
+            // completed batch run gets extra time for in-flight callbacks.
+            // Early failure, interactive exit and services keep the normal
+            // budget. The host still enforces the overall launch timeout.
+            if (frames > 0) handlerTimeoutMs = CAPTURE_HANDLER_TIMEOUT_MS;
         } finally {
             context.foreground(false);
-            try { context.close(); } finally { android.os.StrictMode.setThreadPolicy(oldPolicy); }
+            try { context.close(handlerTimeoutMs); } finally { android.os.StrictMode.setThreadPolicy(oldPolicy); }
         }
         System.out.println("SHIRAZ_ACTIVITY_EXITED " + name + " " + args[2]);
         }

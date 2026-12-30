@@ -43,6 +43,7 @@ help:
 		'make rust-doc        Generate and check the Rust workspace documentation' \
 		'make products-check  Check the CLI, WebRTC, site and browser builder' \
 		'make launcher-check  Build and test the SwiftUI launcher on macOS 27' \
+		'make rust-broker-check  Test the Android service client against the Rust broker on Linux' \
 		'make rust-sdk-check  Exercise SDKs 27, 32 and 33 in standalone ART on Linux' \
 		'make rust-platforms-check  Import SDK 27 through 33 from ANDROID_HOME' \
 		'make rust-audio-check  Record a generated tone on a private PipeWire server' \

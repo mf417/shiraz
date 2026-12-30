@@ -180,11 +180,12 @@ the Rust host and verifies the local signature on the app bundle.
 Use `make rust-ipc-check` for a focused check of warm pool sockets and
 daemon resource ownership on Linux or macOS. This check needs no ART setup.
 
-Three Rust integration tests need additional dependencies and are ignored
+Four Rust integration tests need additional dependencies and are ignored
 by the default workspace run. Each target below includes its integration test.
 
 | Command | Requirements and coverage |
 | --- | --- |
+| `make rust-broker-check` | Linux and standalone ART. Exercises the [Android service client and Rust broker](DEVELOPMENT.md#check-the-service-broker) across process boundaries. Included in `make check` on Linux. |
 | `make rust-sdk-check` | Linux and standalone ART. Builds the runtime and fixture and exercises [managed SDK behavior](DEVELOPMENT.md) on 27, 32 and 33. |
 | `make rust-platforms-check` | Set `ANDROID_HOME` to an SDK with `platforms/android-27/android.jar` through `android-33/android.jar`. Verifies the resource importer against every platform in a temporary directory. |
 | `make rust-audio-check` | Linux with PipeWire, PipeWire-Pulse, WirePlumber and the SPA test plugins. Checks mono and stereo input with a generated tone on a private server. |

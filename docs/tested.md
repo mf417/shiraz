@@ -50,6 +50,15 @@ On SDK 32, a later offline test opened both the phone and email login
 forms. No account details or birthday were submitted. Sign-in,
 feeds, video playback and posting remain unverified.
 
+Four later offline SDK 32 captures with 45 or 126 frames failed during
+shutdown while a startup callback was still running. With the bounded
+[frame capture cleanup](DEVELOPMENT.md#measure-app-opening), all 12
+offline captures rendered and exited cleanly. Six ran on SDK 32 and
+three each on SDK 27 and 33. At 260 frames all three profiles showed
+the login screen. Shorter runs also captured the splash screen or the
+terms prompt. These checks cover `--frames` and process cleanup.
+Interactive sessions retain the five-second handler deadline.
+
 Delta Chat and OsmAnd ran offline. App-scoped input opened and dismissed the
 Delta Chat dialog and resized the window. In OsmAnd the walkthrough skipped
 downloads, zoomed the base map, resized to landscape, searched for Accra,

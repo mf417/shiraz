@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
+package test.jobs;
 import android.app.Application;
 import android.app.job.*;
 import android.content.*;

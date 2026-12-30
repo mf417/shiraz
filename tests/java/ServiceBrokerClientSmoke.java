@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import shiraz.runtime.ServiceBrokerClient;
+import test.jobs.JobBrokerSmoke;
 public final class ServiceBrokerClientSmoke {
     private static void publicPendingIntent(final ServiceBrokerClient client)throws Exception{
         Class<?> runtime=Class.forName("shiraz.runtime.RuntimeBroker");
@@ -37,31 +38,6 @@ public final class ServiceBrokerClientSmoke {
             java.lang.reflect.Method shutdown=Class.forName("shiraz.runtime.HostPendingIntents").getDeclaredMethod("shutdown");shutdown.setAccessible(true);shutdown.invoke(null);field.set(null,null);
         }
     }
-    private static void openAuthenticator(ServiceBrokerClient client)throws Exception {
-        java.lang.reflect.Constructor<ServiceBrokerClient.AuthenticatorResolution> constructor=ServiceBrokerClient.AuthenticatorResolution.class.getDeclaredConstructor(android.accounts.AuthenticatorDescription.class,String.class,String.class,String.class,int.class);
-        constructor.setAccessible(true);
-        ServiceBrokerClient.AuthenticatorResolution target=constructor.newInstance(new android.accounts.AuthenticatorDescription("test.accounts","test.target",0,0,0,0,false),"test.target.Auth",":accounts",new String(new char[64]).replace('\0','a'),10001);
-        client.openAuthenticator(target).close();
-    }
-    private static void openReceiver(ServiceBrokerClient client)throws Exception {
-        java.lang.reflect.Method method=ServiceBrokerClient.class.getDeclaredMethod("openReceiver",android.content.Intent.class,String.class);
-        method.setAccessible(true);
-        try{method.invoke(client,new android.content.Intent().setComponent(new android.content.ComponentName("test.target","test.target.Receiver")),null);}
-        catch(java.lang.reflect.InvocationTargetException error){throw (Exception)error.getCause();}
-    }
-    private static void dynamicReceiver(ServiceBrokerClient client,boolean register)throws Exception {
-        java.lang.reflect.Method method=register?ServiceBrokerClient.class.getDeclaredMethod("registerDynamicReceiver",String.class,android.content.IntentFilter.class,String.class,int.class):ServiceBrokerClient.class.getDeclaredMethod("unregisterDynamicReceiver",String.class);
-        method.setAccessible(true);
-        try{if(register)method.invoke(client,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",new android.content.IntentFilter("test.EVENT","text/*"),null,0);else method.invoke(client,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");}
-        catch(java.lang.reflect.InvocationTargetException error){throw (Exception)error.getCause();}
-    }
-    private static void openDynamic(ServiceBrokerClient client)throws Exception {
-        java.lang.reflect.Constructor<ServiceBrokerClient.DynamicResolution> constructor=ServiceBrokerClient.DynamicResolution.class.getDeclaredConstructor(String.class,String.class,String.class,String.class,String.class,int.class,int.class);
-        constructor.setAccessible(true);
-        ServiceBrokerClient.DynamicResolution target=constructor.newInstance("test.target","test.target:events",new String(new char[64]).replace('\0','a'),new String(new char[32]).replace('\0','a'),new String(new char[32]).replace('\0','b'),10001,5);
-        java.lang.reflect.Method method=ServiceBrokerClient.class.getDeclaredMethod("openDynamicReceiver",android.content.Intent.class,String.class,ServiceBrokerClient.DynamicResolution.class);method.setAccessible(true);
-        try{method.invoke(client,new android.content.Intent("test.EVENT"),null,target);}catch(java.lang.reflect.InvocationTargetException error){throw (Exception)error.getCause();}
-    }
     private static void authenticatorResponse()throws Exception {
         final int[] calls=new int[3];
         final android.accounts.IAccountAuthenticatorResponse.Stub target=new android.accounts.IAccountAuthenticatorResponse.Stub(){
@@ -98,7 +74,8 @@ public final class ServiceBrokerClientSmoke {
         if(calls[1]!=1)throw new AssertionError("Malformed callback invoked");
     }
     public static void main(String[] args)throws Exception {
-        if(args.length>1&&!args[1].startsWith("malformed")){AccountFutureSmoke.run();AuthenticatorActivitySmoke.run();}
+        AccountFutureSmoke.run();
+        AuthenticatorActivitySmoke.run();
         authenticatorResponse();
         AbstractAuthenticatorSmoke.run();
         shiraz.runtime.AuthenticatorEndpointSmoke.run();
@@ -143,21 +120,6 @@ public final class ServiceBrokerClientSmoke {
                 System.out.println("ART_ACCOUNT_WATCH_OK");
                 System.out.println("ART_ACCOUNT_SNAPSHOT_OK");
                 System.out.println("ART_CUSTOM_TOKEN_CACHE_OK");return;
-            }
-            if(args.length==2&&args[1].startsWith("malformed-account-notice")){
-                ServiceBrokerClient.AccountWatch watch=client.watchAccounts();
-                try{watch.readRevision();throw new AssertionError("Malformed notice accepted");}catch(java.io.IOException expected){}
-                try{watch.readRevision();throw new AssertionError("Closed watch reused");}catch(java.io.IOException expected){}
-                watch.close();
-                if(!client.accountSnapshot().revision.equals(watch.initialRevision))throw new AssertionError("Notice failure broke broker");
-                System.out.println("ART_SERVICE_BROKER_MALFORMED_REJECTED");return;
-            }
-            if(args.length==2&&args[1].startsWith("malformed")){
-                try{if(args[1].equals("malformed-provider"))client.resolveProvider("test.data","read");else if(args[1].equals("malformed-selected-sync"))client.listSelectedSyncAdapters();else if(args[1].equals("malformed-sync"))client.listSyncAdapters();else if(args[1].equals("malformed-job"))client.resolveJob("test.jobs","JobBrokerSmoke$Worker");else if(args[1].startsWith("malformed-account-watch"))client.watchAccounts();else if(args[1].equals("malformed-account-snapshot"))client.accountSnapshot();else if(args[1].equals("malformed-account"))client.accountOperation("get_password",new android.accounts.Account("fixture-user","test.accounts"),null,null,null);else if(args[1].equals("malformed-custom-token"))client.prepareCustomToken(new android.accounts.Account("fixture-user","test.accounts"),"fixture-token-type");else if(args[1].startsWith("malformed-activity-open"))client.openActivity(client.resolveActivity("test.auth","test.auth.Login"));else if(args[1].equals("malformed-activity"))client.resolveActivity("test.auth","test.auth.Login");else if(args[1].equals("malformed-token-preparation"))client.prepareToken(new android.accounts.Account("fixture-user","test.accounts"),"fixture-token-type");else if(args[1].equals("malformed-account-list"))client.accountOperation("list",null,"test.accounts",null,null);else if(args[1].equals("malformed-account-add"))client.accountOperation("add",new android.accounts.Account("fixture-user","test.accounts"),null,null,null);else if(args[1].equals("malformed-authenticator-open"))openAuthenticator(client);else if(args[1].equals("malformed-authenticator-resolution"))client.resolveAuthenticator("test.accounts");else if(args[1].equals("malformed-authenticators"))client.listAuthenticators();else if(args[1].equals("malformed-dynamic-open"))openDynamic(client);else if(args[1].equals("malformed-dynamic-query"))client.queryDynamicReceivers(new android.content.Intent("test.EVENT").setPackage("test.target"),null);else if(args[1].equals("malformed-dynamic"))dynamicReceiver(client,true);else if(args[1].equals("malformed-dynamic-remove"))dynamicReceiver(client,false);else if(args[1].equals("malformed-receiver-open"))openReceiver(client);else if(args[1].equals("malformed-receiver"))client.queryReceivers(new android.content.Intent("test.EVENT").setPackage("test.target"),null);else if(args[1].equals("malformed-permission"))client.checkPermission("test.PRIVATE","package","test.caller");else if(args[1].equals("malformed-signature"))client.compareSignatures("test.target","test.target");else if(args[1].equals("malformed-lookup"))client.lookupUid(10000);else client.resolve("test.target","test.target.Worker");throw new AssertionError("Malformed reply accepted");}
-                catch(java.io.IOException expected){}
-                try{client.resolve("test.target","test.target.Worker");throw new AssertionError("Malformed channel reused");}
-                catch(java.io.IOException expected){}
-                System.out.println("ART_SERVICE_BROKER_MALFORMED_REJECTED");return;
             }
             shiraz.runtime.SyncAdapterDiscovery.Declaration[] sync=client.listSyncAdapters();
             if(sync.length!=2||!sync[0].type.authority.equals("test.data")||!sync[0].type.accountType.equals("test.accounts")||!sync[0].type.getPackageName().equals("test.sync")||!sync[0].type.supportsUploading()||sync[0].type.isUserVisible()||!sync[0].component.equals("test.sync.Adapter")||!sync[0].process.equals(":sync")||!sync[0].apkSha256.matches("[0-9a-f]{64}"))throw new AssertionError("Sync declaration discovery");
