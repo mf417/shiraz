@@ -382,6 +382,18 @@ pub fn build_overlay_tar_gz(
     digitalis: Option<&DigitalisMetadata>,
     extra_files: &[(&str, &[u8])],
 ) -> Result<Vec<u8>> {
+    let mut payload = Vec::new();
+    append_overlay(&mut payload, apk_bytes, meta, digitalis, extra_files)?;
+    Ok(payload)
+}
+
+fn append_overlay(
+    output: &mut Vec<u8>,
+    apk_bytes: &[u8],
+    meta: &AppImageMetadata,
+    digitalis: Option<&DigitalisMetadata>,
+    extra_files: &[(&str, &[u8])],
+) -> Result<()> {
     let launch_props = build_launch_properties(meta);
     let bundle_json = build_bundle_json(meta, digitalis)?;
     let desktop = format!(
@@ -389,43 +401,58 @@ pub fn build_overlay_tar_gz(
         meta.title.replace(['\n', '\r'], "")
     );
 
-    let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut hashes: BTreeMap<String, String> = BTreeMap::new();
-
-    let mut insert_file = |path: &str, data: &[u8]| -> Result<()> {
-        let clean = clean_relative_path(path)?;
-        hashes.insert(clean.clone(), hex_lower(&sha256_bytes(data)));
-        files.insert(clean, data.to_vec());
-        Ok(())
-    };
-
-    insert_file("usr/share/shiraz/original.apk", apk_bytes)?;
-    insert_file(
-        "usr/share/shiraz/launch.properties",
-        launch_props.as_bytes(),
-    )?;
-    insert_file(
-        "usr/share/shiraz/application.properties",
-        meta.application_properties.as_bytes(),
-    )?;
-    insert_file("usr/share/shiraz/bundle.json", bundle_json.as_bytes())?;
-    insert_file("shiraz.desktop", desktop.as_bytes())?;
+    // Keep borrowed slices. A large APK plus the selected native libraries can
+    // already occupy most of the available WebAssembly address space.
+    let mut files: BTreeMap<String, &[u8]> = BTreeMap::from([
+        ("usr/share/shiraz/original.apk".into(), apk_bytes),
+        (
+            "usr/share/shiraz/launch.properties".into(),
+            launch_props.as_bytes(),
+        ),
+        (
+            "usr/share/shiraz/application.properties".into(),
+            meta.application_properties.as_bytes(),
+        ),
+        (
+            "usr/share/shiraz/bundle.json".into(),
+            bundle_json.as_bytes(),
+        ),
+        ("shiraz.desktop".into(), desktop.as_bytes()),
+    ]);
+    const HASH_FILE: &str = "usr/share/shiraz/files.sha256.json";
     for (path, data) in extra_files {
-        insert_file(path, data)?;
+        let clean = clean_relative_path(path)?;
+        if clean == HASH_FILE || clean == ".DirIcon" || files.insert(clean, data).is_some() {
+            return Err(PkgError::InvalidInput(format!(
+                "duplicate overlay file {path}"
+            )));
+        }
     }
-
+    let hashes = files
+        .iter()
+        .map(|(name, data)| (name.clone(), hex_lower(&sha256_bytes(data))))
+        .collect();
     let files_sha_json = build_files_sha256_json(&hashes)?;
-    files.insert(
-        "usr/share/shiraz/files.sha256.json".to_owned(),
-        files_sha_json.into_bytes(),
-    );
+    files.insert(HASH_FILE.to_owned(), files_sha_json.as_bytes());
 
-    let gz_buf = Vec::new();
-    let encoder = GzEncoder::new(gz_buf, Compression::default());
+    // Reserve room once for already-compressed APKs. The launcher applies the
+    // same aggregate limit to the expanded file contents.
+    let bytes = files
+        .values()
+        .try_fold(0usize, |total, file| {
+            total
+                .checked_add(file.len())
+                .filter(|&n| n <= MAX_PAYLOAD_SIZE as usize)
+        })
+        .ok_or_else(|| PkgError::SizeLimit("expanded overlay exceeds 1 GiB".to_owned()))?;
+    output
+        .try_reserve_exact(bytes)
+        .map_err(|_| PkgError::SizeLimit("insufficient memory for AppImage overlay".to_owned()))?;
+    let encoder = GzEncoder::new(output, Compression::default());
     let mut builder = tar::Builder::new(encoder);
     builder.mode(tar::HeaderMode::Deterministic);
 
-    for (name, data) in &files {
+    for (name, data) in files {
         let mut header = tar::Header::new_gnu();
         header.set_entry_type(tar::EntryType::Regular);
         header.set_size(data.len() as u64);
@@ -434,7 +461,7 @@ pub fn build_overlay_tar_gz(
         header.set_gid(0);
         header.set_mtime(0);
         header.set_cksum();
-        builder.append_data(&mut header, name, data.as_slice())?;
+        builder.append_data(&mut header, name, data)?;
     }
 
     let mut dir_icon = tar::Header::new_gnu();
@@ -449,8 +476,8 @@ pub fn build_overlay_tar_gz(
     builder.append_data(&mut dir_icon, ".DirIcon", std::io::empty())?;
 
     let encoder = builder.into_inner()?;
-    let gz_bytes = encoder.finish()?;
-    Ok(gz_bytes)
+    encoder.finish()?;
+    Ok(())
 }
 
 /// Inspect an APK and assemble a complete `SHIRAZ01` AppImage byte buffer (`wasm32`-safe).
@@ -504,8 +531,18 @@ pub fn assemble_appimage_from_apk(
         None
     };
 
-    let overlay = build_overlay_tar_gz(apk_bytes, &meta, digitalis_meta.as_ref(), &extra_refs)?;
-    let image = assemble_appimage_bytes(base_image, &overlay)?;
+    // Compress directly into the final buffer. A separate overlay copy can
+    // exhaust wasm32 memory on large, multi-ABI packages.
+    let mut image = base_image.to_vec();
+    append_overlay(
+        &mut image,
+        apk_bytes,
+        &meta,
+        digitalis_meta.as_ref(),
+        &extra_refs,
+    )?;
+    let encoded = encode_shiraz01_footer(&image[base_image.len()..])?;
+    image.extend_from_slice(&encoded);
     let footer = decode_shiraz01_footer(&image)?
         .ok_or_else(|| PkgError::InvalidFooter("encoded footer missing".to_owned()))?;
     Ok((image, footer, meta))

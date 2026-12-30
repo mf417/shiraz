@@ -59,6 +59,45 @@ class RustProducts(unittest.TestCase):
             self.assertEqual(report['sdk']['selected'], level)
             self.assertEqual(report['manifest']['package'], 'org.example.app')
 
+    def test_plan_streams_the_same_inspection_from_outside_checkout(self):
+        cli = ROOT / 'bin/shiraz'
+        fixture = apk(self.work / 'sample.apk', [('classes.dex', minimal_dex())])
+        for level in (None, *range(27, 34)):
+            with self.subTest(sdk=level):
+                sdk = ['--use-sdk', str(level)] if level else []
+                report = json.loads(self.success(cli, 'inspect', fixture, *sdk))
+                plan = json.loads(self.success(cli, 'plan', fixture, '--output', '-', *sdk))
+                self.assertEqual(plan.pop('packaging')['bundled_api'], 32)
+                self.assertEqual(plan, report)
+        self.assertFalse((self.work / '-').exists())
+
+    def test_plan_file_permissions_and_input_protection(self):
+        cli = TOOLS / 'shiraz-cli'
+        (self.work / 'VERSION').write_text(VERSION)
+        build = self.work / 'build'
+        build.mkdir()
+        fixture = apk(build / 'sample.apk', [('classes.dex', minimal_dex())])
+        original = fixture.read_bytes()
+        dest = build / 'reports/sample.json'
+        args = [cli, 'plan', fixture, '--use-sdk', '33', '--output']
+        self.success(*args, dest)
+        self.assertEqual(dest.read_text(), self.success(*args, '-'))
+        if sys.platform != 'win32':
+            self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
+        outside = self.work / 'outside.json'
+        for path in (fixture, outside, build / '../outside.json'):
+            self.assertNotEqual(self.invoke(*args, path).returncode, 0)
+        if sys.platform != 'win32':
+            link = build / 'link'
+            link.symlink_to(outside)
+            self.assertNotEqual(self.invoke(*args, link).returncode, 0)
+            link.unlink()
+            link.hardlink_to(fixture)
+            self.success(*args, link)
+            self.assertEqual(link.read_bytes(), dest.read_bytes())
+        self.assertFalse(outside.exists())
+        self.assertEqual(fixture.read_bytes(), original)
+
     def test_missing_daemon_never_runs_an_older_installation_on_path(self):
         isolated = self.work / 'isolated'
         isolated.mkdir()

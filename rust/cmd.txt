@@ -18,7 +18,7 @@ shiraz pkg help [<command>]
 
 # APK Inspection, Signing & Registration
 shiraz inspect <apk> [--use-sdk <level>]
-shiraz plan <apk> --output <file>
+shiraz plan <apk> --output <file> [--use-sdk <level>]
 shiraz icon <apk> --output-dir <dir>
 shiraz label <apk>
 shiraz metadata <apk> [--installer <package>]

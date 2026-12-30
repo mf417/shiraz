@@ -36,6 +36,7 @@ are ready, try a trusted APK.
 ```sh
 make runtime
 ./bin/shiraz inspect /path/to/app.apk --use-sdk 32
+./bin/shiraz plan /path/to/app.apk --use-sdk 32 --output -
 ./bin/shiraz run /path/to/app.apk --use-sdk 32
 ```
 
@@ -43,6 +44,16 @@ The same commands accept `--use-sdk 27` and `--use-sdk 33`. A profile selects
 SDK behavior and resources for the installed framework. It does not guarantee
 support for every Android API or native library. See [app results](tested.md)
 and [Linux isolation](../SECURITY.md) before running downloaded APKs.
+
+Use `--output -` to pipe a plan from either the standalone CLI or the checkout.
+The JSON includes the same report as `inspect` plus packaging information.
+`--use-sdk` selects the inspection profile. Prebuilt packages use the API level
+in their base runtime. A plan neither executes the APK nor builds a package.
+
+In a checkout, `make plan APK=/path/to/app.apk ARGS="--use-sdk 33"` writes
+`build/app-plan.json`. Set `PLAN_OUTPUT` to choose another file under
+`build/`, `dist/` or `context/`. Use `make -s plan APK=/path/to/app.apk PLAN_OUTPUT=-`
+for JSON on standard output.
 
 ## Where to make changes
 

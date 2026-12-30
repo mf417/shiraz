@@ -1402,7 +1402,7 @@ fn cli_sdk_profiles_are_explicit_and_bounded() {
         .unwrap();
     let legacy: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert!(legacy.get("sdk").is_none());
-    for command in ["inspect", "run", "register-package"] {
+    for command in ["inspect", "plan", "run", "register-package"] {
         for sdk in ["26", "34", "preview"] {
             let out = Command::new(cli_bin())
                 .arg(command)

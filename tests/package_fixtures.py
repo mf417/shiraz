@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Small, synthetic cross-target packages for the native and WebAssembly builders."""
 
+import io
 from pathlib import Path
 import struct
 import sys
@@ -55,6 +56,14 @@ if __name__ == '__main__':
     apk(root / 'arm.apk', [('lib/arm64-v8a/libexample.so', elf(183))])
     apk(root / 'x86.apk', [('lib/x86_64/libexample.so', elf(62))])
     apk(root / 'bad.apk', [('lib/arm64-v8a/../libbad.so', elf(183))])
+    # Android apps sometimes deliver DEX archives alongside ELF files under lib/.
+    module = io.BytesIO()
+    with zipfile.ZipFile(module, 'w') as archive:
+        archive.writestr('classes.dex', minimal_dex())
+    sidecar = ('lib/arm64-v8a/libmodule.so', module.getvalue())
+    libraries = [(f'lib/arm64-v8a/libpart{i}.so', elf(183)) for i in range(512)]
+    apk(root / 'many.apk', [*libraries[:265], sidecar, ('lib/x86_64/libhost.so', elf(62))])
+    apk(root / 'over-limit.apk', [*libraries, sidecar])
     with zipfile.ZipFile(root / 'macos.zip', 'w') as archive:
         archive.writestr('Shiraz.app/Contents/Info.plist', b'<plist/>')
         archive.writestr('Shiraz.app/Contents/MacOS/shiraz-app', b'unchanged')

@@ -67,18 +67,6 @@ def _enroll_manifest_dict(
         return reg.enroll(apk), apk, digest
 
 
-def _sandbox_ro_paths() -> list[str]:
-    ro = [
-        p
-        for p in ('/usr', '/lib', '/lib64', '/bin', '/etc', '/proc', '/dev', '/nix')
-        if Path(p).exists()
-    ]
-    for prefix in (sys.prefix, sys.exec_prefix, str(adapters.SHIRAZ_ROOT)):
-        if prefix not in ro and Path(prefix).exists():
-            ro.append(prefix)
-    return ro
-
-
 def _build_account_sync_apk(dest: Path, pkg: str = 'org.sync.pair') -> Path:
     manifest = (
         '<manifest xmlns:android="http://schemas.android.com/apk/res/android" '
@@ -217,9 +205,7 @@ class TestTier3PairwiseCoreAndHost(unittest.TestCase):
         self.assertTrue(plan['seccomp_deny_network'])
         with fixtures.TempWorkspace() as ws:
             apk = fixtures.build_apk(ws.root / 'net.apk')
-            res = adapters.run_cli(
-                ['run', str(apk), '--no-sandbox', '--no-network'], env=ws.env()
-            )
+            res = adapters.run_cli(['run', str(apk), '--no-sandbox', '--no-network'], env=ws.env())
             self.assertEqual(res.returncode, 1)
             self.assertIn('shiraz:', res.stderr)
 
@@ -732,7 +718,7 @@ class TestTier3PairwiseCoreAndHost(unittest.TestCase):
             outside.mkdir()
             plan_path = fixtures.build_sandbox_plan(
                 ws.root / 'plan.json',
-                read_only_paths=_sandbox_ro_paths(),
+                read_only_paths=adapters.sandbox_python_paths(),
                 read_write_paths=[str(allowed)],
                 seccomp_deny_network=True,
             )
@@ -1455,9 +1441,7 @@ class TestTier3PairwiseApkServicesRuntime(unittest.TestCase):
         with fixtures.TempWorkspace() as ws:
             apk = fixtures.build_apk(ws.root / 'dom.apk')
             env = ws.env()
-            r1 = adapters.run_cli(
-                ['metadata', str(apk), '--installer', 'bad..installer'], env=env
-            )
+            r1 = adapters.run_cli(['metadata', str(apk), '--installer', 'bad..installer'], env=env)
             self.assertEqual(r1.returncode, 1)
             r2 = adapters.run_cli(
                 ['uninstall-desktop', 'bad..pkg', '--applications-dir', str(ws.data_home)], env=env

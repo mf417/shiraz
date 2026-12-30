@@ -2,10 +2,9 @@
 //! One APK, ABI and launcher selection for native packages and the browser.
 
 use serde::{Deserialize, Serialize};
-use shiraz_apk::{
-    application_metadata_from_reader, fast_resolve_label_from_reader, inspect_apk_bytes,
-};
-use shiraz_types::is_valid_java_name;
+use shiraz_apk::dex::inspect_staged_apk;
+use shiraz_apk::{BoundedZip, application_metadata_from_reader, fast_resolve_label_from_reader};
+use shiraz_types::{Sha256, is_valid_java_name};
 use std::io::Cursor;
 
 mod native;
@@ -91,7 +90,11 @@ impl ApkPayload {
             )));
         }
         let (abi, machine) = target_abi_and_machine(architecture)?;
-        let report = inspect_apk_bytes(apk_bytes, false, None)?;
+        // Use the runtime's validation pass. Only the inspect and plan commands
+        // need a sorted inventory of every referenced method and field.
+        let archive = BoundedZip::open(Cursor::new(apk_bytes), true)?;
+        let digest = Sha256::from_bytes(crate::sha256_bytes(apk_bytes));
+        let report = inspect_staged_apk(archive, &digest, false)?;
         let manifest = &report.manifest;
         if manifest.application_enabled.as_deref() == Some("false") {
             return Err(PkgError::InvalidInput("APK application is disabled".into()));

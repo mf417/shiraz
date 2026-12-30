@@ -45,6 +45,23 @@ test('the bundled SDK rejects newer requirements before creating packages', () =
   assert.equal(JSON.parse(cli(...args, '--runtime-api', '33')).min_sdk, 33);
 });
 
+test('large native sets keep DEX sidecars inside the APK and count them against the ABI limit', () => {
+  const prepare = file => cli('prepare', '--arch', 'aarch64', '--apk', join(dir, file));
+  const native = JSON.parse(prepare('many.apk'));
+  const web = build({ format: 'inspect', version }, read('many.apk'));
+  assert.deepEqual(
+    web.native_libs,
+    Array.from({ length: 265 }, (_, i) => `libpart${i}.so`)
+  );
+  assert.deepEqual(
+    web.native_libs,
+    native.native_payload.map(lib => lib.name)
+  );
+  const error = /native library count exceeds 512/;
+  assert.throws(() => build({ format: 'inspect', version }, read('over-limit.apk')), error);
+  assert.throws(() => prepare('over-limit.apk'), error);
+});
+
 for (const [cpu, machine, file] of [
   ['aarch64', 183, 'arm.apk'],
   ['x86_64', 62, 'x86.apk']

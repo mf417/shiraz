@@ -15,6 +15,7 @@ use std::path::{Component, Path, PathBuf};
 use flate2::read::GzDecoder;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use shiraz_apk::native::{NativeBudget, is_valid_native_so_name};
 use shiraz_platform::lock::ensure_private_dir;
 use tar::{Archive, EntryType};
 
@@ -23,7 +24,6 @@ pub const FOOTER_MAGIC: &[u8; 8] = b"SHIRAZ01";
 pub const MAX_PAYLOAD_SIZE: u64 = 1 << 30;
 pub const MAX_ENTRY_SIZE: u64 = 512 << 20;
 const MAX_EXTRACTED_BYTES: u64 = 1 << 30;
-const MAX_NATIVE_COUNT: usize = 64;
 
 const REQUIRED_ENTRIES: [&str; 3] = [
     "usr/share/shiraz/original.apk",
@@ -256,10 +256,7 @@ pub fn is_permitted_overlay_path(clean_path: &str) -> bool {
         .strip_prefix("usr/android-lib/")
         .or_else(|| clean_path.strip_prefix("usr/android-lib-arm64/"))
     {
-        return !rest.is_empty()
-            && !rest.contains('/')
-            && !rest.contains('\\')
-            && rest.ends_with(".so");
+        return is_valid_native_so_name(rest);
     }
     false
 }
@@ -355,7 +352,7 @@ pub fn extract_overlay_into(payload: &[u8], dest: &Path) -> Result<Vec<String>> 
     let mut seen = BTreeSet::new();
     let mut extracted = Vec::new();
     let mut remaining = MAX_EXTRACTED_BYTES;
-    let mut libraries = 0;
+    let mut native_budget = NativeBudget::default();
 
     for entry_res in entries {
         let entry = entry_res.map_err(|err| OverlayError::InvalidArchive(err.to_string()))?;
@@ -408,13 +405,10 @@ pub fn extract_overlay_into(payload: &[u8], dest: &Path) -> Result<Vec<String>> 
                     "shiraz.desktop" => 65_536,
                     ".DirIcon" => return Err(OverlayError::PathRejected(name)),
                     _ => {
-                        libraries += 1;
-                        if libraries > MAX_NATIVE_COUNT {
-                            return Err(OverlayError::SizeLimit(
-                                "too many native libraries".to_owned(),
-                            ));
-                        }
-                        256 << 20
+                        native_budget
+                            .reserve(declared_size)
+                            .map_err(|err| OverlayError::SizeLimit(err.to_string()))?;
+                        shiraz_apk::MAX_NATIVE_ENTRY
                     }
                 };
                 if declared_size > limit || declared_size > remaining {
@@ -773,6 +767,9 @@ mod tests {
             "usr/share/../../../etc/passwd",
             "/etc/passwd",
             "usr/android-lib/sub/libx.so",
+            "usr/android-lib/libc.so",
+            "usr/android-lib-arm64/libandroid.so",
+            "usr/android-lib/lib bad.so",
             "usr\\share\\shiraz\\original.apk",
             "usr/share/shiraz/bad.txt",
         ] {
@@ -864,6 +861,27 @@ mod tests {
         let traversal_payload = gz.finish().expect("finish gz");
         let dst3 = tempfile::tempdir().expect("temp dst3");
         assert!(extract_overlay_into(&traversal_payload, &dst3.path().join("stage")).is_err());
+    }
+
+    #[test]
+    fn extract_accepts_split_heavy_abi_directories() {
+        let mut paths: Vec<_> = REQUIRED_ENTRIES.into_iter().map(str::to_owned).collect();
+        paths.extend((0..265).map(|i| format!("usr/android-lib-arm64/libmodule{i}.so")));
+        let entries: Vec<_> = paths
+            .iter()
+            .map(|name| {
+                (
+                    name.as_str(),
+                    EntryType::Regular,
+                    b"fixture".as_slice(),
+                    None,
+                )
+            })
+            .collect();
+        let dst = tempfile::tempdir().unwrap();
+        let files =
+            extract_overlay_into(&build_tar_gz(&entries), &dst.path().join("stage")).unwrap();
+        assert_eq!(files, paths);
     }
 
     #[test]

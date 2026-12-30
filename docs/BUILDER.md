@@ -184,5 +184,18 @@ libraries can be packaged. For a split install or an ARM64 app on x86_64,
 use the [native CLI](../README.md) with the appropriate splits or a
 prepared Digitalis runtime. A package archive alone does not establish
 Android API coverage, signature trust, graphics support or working input.
-The assembler bounds APKs to 512 MiB and bases to 768 MiB. Browser memory
-can run out sooner because assembly needs the inputs and output together.
+
+The assembler accepts APKs up to 512 MiB and bases up to 768 MiB. Browser
+memory can run out sooner because assembly needs the inputs and output
+together. The AppImage launcher caps the expanded overlay at 1 GiB.
+
+The [shared APK reader](../rust/crates/apk/shiraz-apk/src/native.rs)
+accepts up to 512 entries for the selected ABI, with a limit of 256 MiB
+per entry and 512 MiB in total after decompression. Some APKs store DEX
+modules or data files with a `.so` suffix. Recognized data files count
+toward the limits and stay in the original APK. Only verified ELF libraries
+enter the native library directory. Unsafe filenames, reserved system
+libraries, links and mismatched ELF architectures fail packaging.
+
+Rebuild the base when updating its Rust launcher. Older launchers can
+reject a package with more than 64 libraries during extraction.

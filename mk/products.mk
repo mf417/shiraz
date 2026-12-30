@@ -23,6 +23,7 @@ help:
 		'make doctor          Check the product build environment' \
 		'make products        Build the CLI, web server, WASM and source tools' \
 		'make cli             Build the CLI and its companion processes' \
+		'make plan APK=...    Inspect an APK and write build/app-plan.json' \
 		'make runtime         Build the native runtime after preparing ART' \
 		'make rust-digitalis-proxies  Stage the optional ARM64 bridge extensions' \
 		'make run APK=...     Launch a trusted APK with the Rust CLI' \

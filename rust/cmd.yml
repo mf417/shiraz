@@ -35,11 +35,12 @@ groups:
         status: done
         options:
           - "--use-sdk <level>"
-      # The output path must be under build/, dist/ or context/.
-      - command: "shiraz plan <apk> --output <file>"
+      # Write under build/, dist/ or context/. Use - for standard output.
+      - command: "shiraz plan <apk> --output <file> [--use-sdk <level>]"
         status: done
         options:
           - "--output <file>"
+          - "--use-sdk <level>"
       - command: "shiraz icon <apk> --output-dir <dir>"
         status: done
         options:

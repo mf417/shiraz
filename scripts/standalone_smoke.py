@@ -88,6 +88,13 @@ def smoke(binary, fixture, probe, base, pipewire_probe=None, *, hosted_cleanup=N
     version = subprocess.check_output([exe, '--version'], cwd=downloads, env=env, text=True)
     if version.strip() != 'Shiraz ' + (ROOT / 'VERSION').read_text().strip():
         raise RuntimeError(f'Unexpected bundled version {version!r}')
+    plan = json.loads(
+        subprocess.check_output(
+            [exe, 'plan', apk.name, '--output', '-', '--use-sdk', '33'], cwd=downloads, env=env
+        )
+    )
+    if plan['apk_sha256'] != original or plan['sdk']['selected'] != 33:
+        raise RuntimeError('Bundled CLI plan used the wrong APK or SDK')
     apps = home / 'applications'
     subprocess.run(
         [exe, 'install-desktop', apk.name, '--applications-dir', apps, '--no-network'],

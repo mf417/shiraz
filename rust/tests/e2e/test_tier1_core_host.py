@@ -1398,17 +1398,9 @@ class TestTier1Sandbox(unittest.TestCase):
             outside_dir = ws.root / 'outside'
             allowed_dir.mkdir()
             outside_dir.mkdir()
-            ro = [
-                p
-                for p in ('/usr', '/lib', '/lib64', '/bin', '/etc', '/proc', '/dev', '/nix')
-                if Path(p).exists()
-            ]
-            for prefix in (sys.prefix, sys.exec_prefix, str(adapters.SHIRAZ_ROOT)):
-                if prefix not in ro and Path(prefix).exists():
-                    ro.append(prefix)
             plan_path = fixtures.build_sandbox_plan(
                 ws.root / 'plan.json',
-                read_only_paths=ro,
+                read_only_paths=adapters.sandbox_python_paths(),
                 read_write_paths=[str(allowed_dir)],
                 seccomp_deny_network=False,
             )
@@ -1434,17 +1426,9 @@ class TestTier1Sandbox(unittest.TestCase):
         if sys.platform != 'linux' or adapters.probe_landlock_abi() <= 0:
             self.skipTest('Linux Landlock ABI unavailable')
         with fixtures.TempWorkspace() as ws:
-            ro = [
-                p
-                for p in ('/usr', '/lib', '/lib64', '/bin', '/etc', '/proc', '/dev', '/nix')
-                if Path(p).exists()
-            ]
-            for prefix in (sys.prefix, sys.exec_prefix, str(adapters.SHIRAZ_ROOT)):
-                if prefix not in ro and Path(prefix).exists():
-                    ro.append(prefix)
             plan_path = fixtures.build_sandbox_plan(
                 ws.root / 'plan.json',
-                read_only_paths=ro,
+                read_only_paths=adapters.sandbox_python_paths(),
                 read_write_paths=[str(ws.data_home)],
                 seccomp_deny_network=True,
             )

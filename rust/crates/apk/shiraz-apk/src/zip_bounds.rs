@@ -211,6 +211,25 @@ impl<R: Read + Seek> BoundedZip<R> {
         self.read_by_meta(&meta, effective_limit)
     }
 
+    /// Android library directories may contain regular files, never ZIP links or devices.
+    pub(crate) fn require_regular_file(&mut self, meta: &ZipEntryMeta) -> Result<()> {
+        let file = self
+            .archive
+            .by_index_raw(meta.index)
+            .map_err(|e| ApkError::Zip(format!("failed to open {}: {e}", meta.name)))?;
+        // DOS ZIP writers can omit the Unix file type.
+        if !matches!(
+            file.unix_mode().unwrap_or_default() & 0o170000,
+            0 | 0o100000
+        ) {
+            return Err(ApkError::Format(format!(
+                "not a regular file: {}",
+                meta.name
+            )));
+        }
+        Ok(())
+    }
+
     /// Read an entry by index metadata, enforcing `limit` on actual decompressed bytes.
     pub fn read_by_meta(&mut self, meta: &ZipEntryMeta, limit: u64) -> Result<Vec<u8>> {
         let mut file = self

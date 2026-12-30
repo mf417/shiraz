@@ -781,6 +781,24 @@ def popen_cli(
     return _popen_cli_single(args, mode=effective, argv0_name=argv0_name, env=env, cwd=cwd)
 
 
+def sandbox_python_paths() -> list[str]:
+    """Minimal read access for the interpreter and the pinned broker wire fixture."""
+    paths = (
+        '/usr',
+        '/lib',
+        '/lib64',
+        '/bin',
+        '/etc',
+        '/proc',
+        '/dev',
+        '/nix',
+        sys.prefix,
+        sys.exec_prefix,
+        str(SRC_DIR),
+    )
+    return [path for path in dict.fromkeys(paths) if Path(path).exists()]
+
+
 def run_sandbox_exec(
     plan_path: Union[str, Path],
     cmd: Sequence[str],

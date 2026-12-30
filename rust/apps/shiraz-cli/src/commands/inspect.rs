@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Static APK inspection, planning, icon, label, and metadata subcommands.
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use shiraz_apk::{
-    application_metadata_properties, extract_icon, inspect_apk_path, registry_metadata_for_apk,
-    resolve_label,
+    ApkReport, application_metadata_properties, extract_icon, inspect_apk_path,
+    registry_metadata_for_apk, resolve_label,
 };
+use shiraz_platform::lock::atomic_write_private;
 use shiraz_platform::paths::resolve_non_strict;
+use shiraz_types::android::API_LEVEL;
 
 use crate::commands::{CliError, CliResult, resolve_shiraz_paths};
 
@@ -22,8 +25,12 @@ pub struct InspectArgs {
 
 #[derive(Debug, Args)]
 pub struct PlanArgs {
-    pub apk: PathBuf,
-    #[arg(long)]
+    #[command(flatten)]
+    pub inspection: InspectArgs,
+    #[arg(
+        long,
+        help = "File under build/, dist/ or context/, or - for standard output"
+    )]
     pub output: PathBuf,
 }
 
@@ -72,30 +79,66 @@ fn is_valid_fdroid_package(s: &str) -> bool {
     count >= 1
 }
 
-pub fn cmd_inspect(args: InspectArgs) -> CliResult<i32> {
+#[derive(serde::Serialize)]
+struct Inspection {
+    #[serde(flatten)]
+    report: ApkReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sdk: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    packaging: Option<Value>,
+}
+
+fn inspect(args: &InspectArgs) -> CliResult<Inspection> {
     let mut report = inspect_apk_path(&args.apk, true)?;
-    if let Some(sdk) = args.sdk.use_sdk {
+    let sdk = if let Some(sdk) = args.sdk.use_sdk {
         report.manifest =
             shiraz_apk::normalize_manifest_flags_for_sdk(&args.apk, &report.manifest, sdk)?;
         let minimum = report.manifest.min_sdk.as_deref();
-        let mut output = serde_json::to_value(&report)?;
-        output["sdk"] = serde_json::json!({
+        Some(json!({
             "selected": sdk.level(),
             "min_sdk_satisfied": sdk.supports(minimum),
             "managed_framework": sdk.level(),
             "managed_min_sdk_satisfied": sdk.supports(minimum)
-        });
-        println!("{}", serde_json::to_string_pretty(&output)?);
+        }))
     } else {
-        println!("{}", serde_json::to_string_pretty(&report)?);
+        None
+    };
+    Ok(Inspection {
+        report,
+        sdk,
+        packaging: None,
+    })
+}
+
+fn write_inspection(report: &Inspection, output: Option<PathBuf>) -> CliResult<i32> {
+    if let Some(path) = output {
+        let mut bytes = serde_json::to_vec_pretty(report)?;
+        bytes.push(b'\n');
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        atomic_write_private(&path, &bytes)?;
+    } else {
+        let mut stdout = std::io::BufWriter::new(std::io::stdout().lock());
+        serde_json::to_writer_pretty(&mut stdout, report)?;
+        writeln!(stdout)?;
+        stdout.flush()?;
     }
     Ok(0)
 }
 
-pub fn cmd_plan(args: PlanArgs) -> CliResult<i32> {
+pub fn cmd_inspect(args: InspectArgs) -> CliResult<i32> {
+    write_inspection(&inspect(&args)?, None)
+}
+
+fn plan_output(args: &PlanArgs) -> CliResult<Option<PathBuf>> {
+    if args.output == Path::new("-") {
+        return Ok(None);
+    }
     let (root, _) = resolve_shiraz_paths();
     let output = resolve_non_strict(&args.output)?;
-    let apk_resolved = resolve_non_strict(&args.apk)?;
+    let apk_resolved = resolve_non_strict(&args.inspection.apk)?;
 
     let allowed_roots = ["build", "dist", "context"]
         .into_iter()
@@ -116,28 +159,19 @@ pub fn cmd_plan(args: PlanArgs) -> CliResult<i32> {
         ));
     }
 
-    let report = inspect_apk_path(&args.apk, true)?;
-    let mut val = serde_json::to_value(&report)?;
-    if let Value::Object(ref mut obj) = val {
-        let mut pkg_map = Map::new();
-        pkg_map.insert(
-            "format".to_owned(),
-            Value::String("future ELF or small relocatable package".to_owned()),
-        );
-        pkg_map.insert("art_aot".to_owned(), Value::String("pending".to_owned()));
-        pkg_map.insert(
-            "tree_shaking".to_owned(),
-            Value::String("disabled until dynamic requirements are handled".to_owned()),
-        );
-        obj.insert("packaging".to_owned(), Value::Object(pkg_map));
-    }
-    if let Some(parent) = output.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut text = serde_json::to_string_pretty(&val)?;
-    text.push('\n');
-    std::fs::write(&output, text)?;
-    Ok(0)
+    Ok(Some(output))
+}
+
+pub fn cmd_plan(args: PlanArgs) -> CliResult<i32> {
+    let output = plan_output(&args)?;
+    let mut plan = inspect(&args.inspection)?;
+    plan.packaging = Some(json!({
+        "format": "AppImage, Flatpak or macOS sidecar ZIP",
+        "bundled_api": API_LEVEL,
+        "art_aot": "not compiled by plan",
+        "tree_shaking": "disabled"
+    }));
+    write_inspection(&plan, output)
 }
 
 pub fn cmd_icon(args: IconArgs) -> CliResult<i32> {
@@ -169,7 +203,6 @@ pub fn cmd_metadata(args: MetadataArgs) -> CliResult<i32> {
     )?;
     let facts =
         registry_metadata_for_apk(&args.apk, &data_dir, &report, args.installer.as_deref())?;
-    use std::io::Write;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(application_metadata_properties(&facts).as_bytes())?;
     stdout.flush()?;

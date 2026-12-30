@@ -114,8 +114,9 @@ version: cli
 	./bin/shiraz --version
 inspect: cli
 	./bin/shiraz inspect "$(APK)" $(ARGS)
+PLAN_OUTPUT ?= build/app-plan.json
 plan: cli
-	./bin/shiraz plan "$(APK)" --output build/app-plan.json
+	@./bin/shiraz plan "$(APK)" --output "$(PLAN_OUTPUT)" $(ARGS)
 run: runtime
 	./bin/shiraz run "$(APK)" $(ARGS)
 preview: build

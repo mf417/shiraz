@@ -14,6 +14,7 @@ pub mod icon;
 pub mod manifest;
 pub mod manifest_flags;
 pub mod metadata;
+pub mod native;
 pub mod zip_bounds;
 
 #[cfg(not(target_arch = "wasm32"))]

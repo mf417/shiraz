@@ -210,8 +210,7 @@ fn native_index(path: &Path) -> Result<Vec<u8>> {
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         let m = entry.metadata()?;
-        if !m.is_file() || m.nlink() != 1 || files.len() >= crate::native_payload::MAX_SELECTED_LIBS
-        {
+        if !m.is_file() || m.nlink() != 1 || files.len() >= shiraz_apk::native::MAX_NATIVE_COUNT {
             return Err(ArtError::Format("Invalid native cache entry".into()));
         }
         files.push((

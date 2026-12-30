@@ -234,6 +234,24 @@ city card on SDK 27. SDK 33 restored the map and opened and dismissed the
 point-of-interest overlay in Configure map. These checks used Digitalis
 and local map data. They did not exercise online downloads or GPS guidance.
 
+### Linux package preparation
+
+On 2026-12-30 the Rust CLI and the WebAssembly builder agreed on the
+package, launcher activity, minimum SDK, launch properties and ARM64
+library list for the five base APKs in the table above. This comparison
+used the WebAssembly module under Node. The X and OsmAnd base APKs omit
+libraries delivered in separate splits. Use the complete split set with
+the CLI for those apps.
+
+TikTok 48.3.3 contained 293 ARM64 entries. The reader selected 265 ELF
+libraries and left 28 data files in the original APK. The native CLI and
+WebAssembly builder produced byte-identical 700,389,268-byte AppImages
+from the same ARM64 base. Under QEMU user emulation the ARM64 launcher
+extracted the overlay with
+`--version` and identified `com.zhiliaoapp.musically`. The extracted APK
+and every library matched their input SHA-256 digests. This check covers
+packaging and extraction. The app launch tests above used Digitalis.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

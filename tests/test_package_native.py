@@ -73,7 +73,6 @@ class PackageNativeTests(unittest.TestCase):
             [(valid, elf(183))],
             [(valid, elf(62)[:20])],
             [(valid, b'invalid')],
-            [(f'lib/x86_64/lib{i}.so', elf(62)) for i in range(65)],
         ):
             with self.subTest(entry=entries[0][0]), warnings.catch_warnings():
                 warnings.filterwarnings('ignore', 'Duplicate name', UserWarning)
@@ -81,6 +80,17 @@ class PackageNativeTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     self.payload('--arch', 'x86_64', '--native-dir', self.dest)
                 self.assertFalse(self.dest.exists())
+
+    def test_library_count_applies_to_the_selected_abi(self):
+        slots = [(f'lib/x86_64/lib{i}.so', elf(62)) for i in range(512)]
+        apk(self.path, [*slots, ('lib/arm64-v8a/libother.so', elf(183))])
+        selected = self.payload('--arch', 'x86_64')
+        self.assertEqual(len(selected['native_payload']), 512)
+
+        apk(self.path, [*slots, ('lib/x86_64/libextra.so', elf(62))])
+        with self.assertRaisesRegex(RuntimeError, 'native library count exceeds 512'):
+            self.payload('--arch', 'x86_64', '--native-dir', self.dest)
+        self.assertFalse(self.dest.exists())
 
     def test_existing_directory_or_symlink_remains_untouched(self):
         apk(self.path, [('lib/x86_64/libfoo.so', elf(62))])

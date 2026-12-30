@@ -30,18 +30,6 @@ import fixtures  # noqa: E402
 adapters.ensure_python_path()
 
 
-def _sandbox_ro_paths() -> list[str]:
-    ro = [
-        p
-        for p in ('/usr', '/lib', '/lib64', '/bin', '/etc', '/proc', '/dev', '/nix')
-        if Path(p).exists()
-    ]
-    for prefix in (sys.prefix, sys.exec_prefix, str(adapters.SHIRAZ_ROOT)):
-        if prefix not in ro and Path(prefix).exists():
-            ro.append(prefix)
-    return ro
-
-
 def _enroll_apk_mock_sig(reg, apk: Path, *, signer: str = 'a'):
     digest = fixtures.sha256_hex(apk.read_bytes())
     with patch(
@@ -385,7 +373,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             outside_dir.mkdir()
             plan_path = fixtures.build_sandbox_plan(
                 ws.root / 'plan.json',
-                read_only_paths=_sandbox_ro_paths(),
+                read_only_paths=adapters.sandbox_python_paths(),
                 read_write_paths=[str(allowed_dir)],
                 seccomp_deny_network=True,
             )

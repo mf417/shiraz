@@ -21,19 +21,10 @@ use sha2::{Digest, Sha256};
 pub const MAX_BASE_BYTES: usize = 768 << 20;
 pub const MAX_APK_BYTES: usize = 512 << 20;
 
-/// Reserved Android NDK / host SONAMEs that must never be bundled from an untrusted APK.
-pub const RESERVED_NATIVE_LIBS: &[&str] = &[
-    "libc.so",
-    "libdl.so",
-    "libm.so",
-    "liblog.so",
-    "libandroid.so",
-    "libjnigraphics.so",
-    "libEGL.so",
-    "libGLESv2.so",
-    "libGLESv3.so",
-    "libstdc++.so",
-];
+pub use shiraz_apk::native::{is_valid_elf_so, is_valid_native_so_name};
+
+/// Reserved Android NDK and host library names.
+pub const RESERVED_NATIVE_LIBS: &[&str] = &shiraz_apk::native::RESERVED_NATIVE_LIBS;
 
 /// Errors returned by `shiraz-pkg` archive builders, codecs, and manifest generators.
 #[derive(Debug, thiserror::Error)]
@@ -131,29 +122,6 @@ pub fn xml_escape(value: &str) -> String {
         }
     }
     out
-}
-
-/// True when `name` matches `^lib[A-Za-z0-9_+.-]+\.so$` and is not a reserved NDK/host library.
-pub fn is_valid_native_so_name(name: &str) -> bool {
-    if !name.starts_with("lib") || !name.ends_with(".so") || name.len() <= 6 {
-        return false;
-    }
-    if RESERVED_NATIVE_LIBS.contains(&name) {
-        return false;
-    }
-    name[3..name.len() - 3]
-        .bytes()
-        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'.' | b'-'))
-}
-
-/// True when `data` begins with a valid 64-bit little-endian ELF shared-object header for `machine`.
-pub fn is_valid_elf_so(data: &[u8], expected_machine: u16) -> bool {
-    if data.len() < 20 || &data[..6] != b"\x7fELF\x02\x01" {
-        return false;
-    }
-    let e_type = u16::from_le_bytes([data[16], data[17]]);
-    let e_machine = u16::from_le_bytes([data[18], data[19]]);
-    e_type == 3 && e_machine == expected_machine
 }
 
 /// Validate a simple `X.Y.Z` semantic version string.

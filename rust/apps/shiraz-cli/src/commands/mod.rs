@@ -147,7 +147,7 @@ pub fn print_pretty_sorted_json(val: Value) -> CliResult<()> {
 #[derive(Debug, Parser)]
 #[command(
     name = "shiraz",
-    about = "Shiraz APK-to-Linux toolchain (experimental)",
+    about = "Inspect, run and package Android APKs with Shiraz (experimental)",
     disable_version_flag = true
 )]
 pub struct Cli {
@@ -157,20 +157,29 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Commands {
+    /// Report APK metadata, DEX requirements and native libraries as JSON
     Inspect(inspect::InspectArgs),
+    /// Write an inspection and packaging plan as JSON without running the APK
     Plan(inspect::PlanArgs),
+    /// Run an APK with the installed Shiraz runtime
     Run(run::RunArgs),
     #[command(
         name = "sdk-resources",
         about = "Install local Android platform resources for an SDK profile"
     )]
     SdkResources(sdk_resources::SdkResources),
+    /// Extract the application icon files and their metadata
     Icon(inspect::IconArgs),
+    /// Resolve the application label as JSON
     Label(inspect::LabelArgs),
+    /// Print Android application properties for the APK
     Metadata(inspect::MetadataArgs),
+    /// List signing certificate digests without verifying the APK
     Signer(package::ApkArg),
+    /// Verify the APK signature and report the signing identity
     #[command(name = "verify-signature")]
     VerifySignature(package::ApkArg),
+    /// Verify an APK and enroll it in a package registry
     #[command(name = "register-package")]
     RegisterPackage(package::RegisterPackageArgs),
     #[command(
@@ -208,7 +217,7 @@ pub enum Commands {
     JobWorker(run::AppWorkerArgs),
     #[command(
         name = "fdroid",
-        about = "F-Droid repository: signed index, verified downloads and installation"
+        about = "Read the signed F-Droid index, verify downloads and install APKs"
     )]
     Fdroid(fdroid::FdroidArgs),
     #[command(
@@ -333,8 +342,8 @@ fn dispatch_command(cmd: Commands) -> CliResult<i32> {
     }
 }
 
-/// The package profile controls SDK compatibility and versioned resources.
-/// Managed execution still requires the installed ART framework to support the APK.
+// The package profile controls SDK compatibility and versioned resources.
+// Managed execution still requires the installed ART framework to support the APK.
 #[derive(Debug, clap::Args)]
 pub struct SdkOptions {
     #[arg(

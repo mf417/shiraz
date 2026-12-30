@@ -500,13 +500,20 @@ fn test_extract_native_rejects_symlinks_and_reserved_and_accepts_elf() {
     build_test_apk(
         &apk_ok,
         "org.native.ok",
-        &[("lib/x86_64/libdemo.so", &elf_x86, None)],
+        &[
+            ("lib/x86_64/libdemo.so", &elf_x86, None),
+            ("lib/x86_64/libdata.so", b"NBL1\x02\0\0\0payload", None),
+        ],
     );
     let dest = tmp.path().join("out_libs");
     let extracted = extract_native(&apk_ok, &dest, "x86_64", None).expect("extract");
     assert_eq!(extracted.len(), 1);
     assert_eq!(extracted[0].name, "libdemo.so");
     assert_eq!(fs::read(dest.join("libdemo.so")).expect("read"), elf_x86);
+    assert!(!dest.join("libdata.so").exists());
+    let limited = tmp.path().join("limited");
+    assert!(extract_native(&apk_ok, &limited, "x86_64", Some(32)).is_err());
+    assert!(!limited.exists());
 
     // Symlink rejected
     let apk_sym = tmp.path().join("sym.apk");
