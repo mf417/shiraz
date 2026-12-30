@@ -842,6 +842,7 @@ progress-smoke: build framework
 .PHONY: adapter-smoke
 adapter-smoke: build framework
 	python3 scripts/adapter_smoke.py
+check: adapter-smoke list-smoke popup-anchor-smoke
 
 .PHONY: list-smoke
 list-smoke: build framework

@@ -1,5 +1,104 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.widget.AbsListView;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.ListView;
+
 public final class AdapterSmoke {
+ private static void attachedRows(final android.content.Context context) {
+    final FrameLayout root = new FrameLayout(context);
+    final ListView list = new ListView(context, null, 0);
+    root.addView(list);
+    final int[] attached = {0}, detached = {0}, recycled = {0}, measured = {0};
+    class Row extends FrameLayout {
+        Row() {
+            super(context);
+            setLayoutParams(new AbsListView.LayoutParams(-1, 24));
+            addView(new View(context) {
+                @Override protected void onAttachedToWindow() { attached[0]++; }
+                @Override protected void onDetachedFromWindow() { detached[0]++; }
+                @Override protected void onMeasure(int width, int height) {
+                    // A nested ComposeView needs the window's recomposer here.
+                    if (!isAttachedToWindow() || getRootView() != root) {
+                        throw new AssertionError("List row measured outside its window");
+                    }
+                    measured[0]++;
+                    super.onMeasure(width, height);
+                }
+            });
+        }
+    }
+    View header = new Row();
+    list.addHeaderView(header);
+    list.setAdapter(new BaseAdapter() {
+        public int getCount() { return 10; }
+        public Object getItem(int position) { return position; }
+        public long getItemId(int position) { return position; }
+        public View getView(int position, View old, ViewGroup parent) {
+            if (old == null) return new Row();
+            if (old.getParent() != null || old.isAttachedToWindow()) {
+                throw new AssertionError("Rebound a row still in the window");
+            }
+            recycled[0]++;
+            return old;
+        }
+    });
+    int width = View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY);
+    int height = View.MeasureSpec.makeMeasureSpec(72, View.MeasureSpec.AT_MOST);
+    root.shirazAttachTree(ViewTreeObserver.shirazCreateWindowObserver());
+    try {
+        list.measure(width, height);
+        if (list.getMeasuredHeight() != 72 || measured[0] < 3 || list.getChildCount() != 0
+                || attached[0] != detached[0]) {
+            throw new AssertionError("Height probes must release temporary rows");
+        }
+        list.layout(0, 0, 120, 72);
+        if (list.getChildCount() != 3 || list.getChildAt(0) != header) {
+            throw new AssertionError("Missing header or content rows");
+        }
+        View anchor = list.getChildAt(1);
+        int before = detached[0];
+        list.measure(width, height);
+        list.layout(0, 0, 120, 72);
+        if (detached[0] != before || list.getChildAt(1) != anchor) {
+            throw new AssertionError("Unchanged list lost a popup anchor");
+        }
+        list.setSelectionFromTop(3, 0);
+        if (list.getFirstVisiblePosition() != 3 || recycled[0] == 0
+                || header.isAttachedToWindow() || attached[0] - detached[0] != list.getChildCount()) {
+            throw new AssertionError("Recycled row attachment mismatch");
+        }
+        ListView faulty = new ListView(context, null, 0);
+        root.addView(faulty);
+        final RuntimeException failure = new IllegalStateException("Test failure during measure");
+        View broken = new View(context) {
+            @Override protected void onMeasure(int w, int h) {
+                if (getParent() != faulty || !isAttachedToWindow()) {
+                    throw new AssertionError("Probe missed its window");
+                }
+                throw failure;
+            }
+        };
+        faulty.addHeaderView(broken);
+        faulty.setAdapter(null);
+        try {
+            faulty.measure(width, height);
+            throw new AssertionError("Swallowed row measurement failure");
+        } catch (RuntimeException error) {
+            if (error != failure) throw error;
+        }
+        if (faulty.getChildCount() != 0 || broken.getParent() != null || broken.isAttachedToWindow()) {
+            throw new AssertionError("Failed height probe leaked a child");
+        }
+    } finally {
+        root.shirazDetachTree();
+    }
+    if (attached[0] != detached[0]) throw new AssertionError("Leaked row attachment");
+ }
+
  private static void expandable(final android.content.Context context){
   final android.widget.ExpandableListView list=new android.widget.ExpandableListView(context,null,0);
   class Groups extends android.widget.BaseExpandableListAdapter {
@@ -23,6 +122,8 @@ public final class AdapterSmoke {
  public static void main(String[] args){
   android.content.Context context=new android.content.ContextWrapper(null){public android.content.res.Resources getResources(){return android.content.res.Resources.getSystem();}};
   org.shiraz.fixture.AdapterFixture.check(context);expandable(context);
+  android.os.Looper.prepareMainLooper();
+  try { attachedRows(context); } finally { android.os.Looper.shirazShutdownMain(); }
   android.widget.ListView zeroRows=new android.widget.ListView(context,null,0);zeroRows.addHeaderView(new android.view.View(context));
   zeroRows.setAdapter(new android.widget.BaseAdapter(){public int getCount(){return 3;}public Object getItem(int p){return p;}public long getItemId(int p){return p;}public android.view.View getView(int p,android.view.View old,android.view.ViewGroup parent){android.view.View v=old==null?new android.view.View(context):old;v.setLayoutParams(new android.widget.AbsListView.LayoutParams(-1,p==1?0:20));return v;}});
   zeroRows.measure(android.view.View.MeasureSpec.makeMeasureSpec(100,1073741824),android.view.View.MeasureSpec.makeMeasureSpec(100,1073741824));zeroRows.layout(0,0,100,100);

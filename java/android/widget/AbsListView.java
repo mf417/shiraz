@@ -159,7 +159,6 @@ public abstract class AbsListView extends AdapterView<ListAdapter> {
   Integer found=ids.get(id);return found!=null?found:anchor?Math.min(position,n-1):INVALID_POSITION;
  }
  private ListAdapter adapter;private OnScrollListener listener;private boolean dirty=true,invalid,laying;
- private boolean measuring;private int measureWidthSpec;
  private int lastPaddingLeft,lastPaddingTop,lastPaddingRight,lastPaddingBottom,lastGap;
  private int offset,lastWidth=-1,lastHeight=-1;private float downY,lastY;private boolean dragging;private int downPosition=-1;
  private final IdentityHashMap<View,Integer> rowTypes=new IdentityHashMap<View,Integer>();
@@ -180,27 +179,186 @@ public abstract class AbsListView extends AdapterView<ListAdapter> {
  protected int rowGap(){return 0;}
  private void recycle(View v,Integer type){if(type==null||type<0||scrapCount>=256)return;ArrayDeque<View> pool=scrap.get(type);if(pool==null){pool=new ArrayDeque<View>();scrap.put(type,pool);}pool.addLast(v);scrapCount++;if(recyclerListener!=null)recyclerListener.onMovedToScrapHeap(v);}
  private void clearRows(boolean reuse){releasePressedRow();selectorPosition=INVALID_POSITION;while(getChildCount()>0){View v=getChildAt(getChildCount()-1);Integer type=rowTypes.remove(v);shirazRemoveRow(getChildCount()-1);if(reuse)recycle(v,type);}}
- private View obtain(int position){int types=adapter.getViewTypeCount(),type=adapter.getItemViewType(position);if(types<1||types>256||type>=types||type< -2)throw new IllegalArgumentException("List view type");ArrayDeque<View> pool=scrap.get(type);View old=pool==null?null:pool.pollFirst();if(old!=null)scrapCount--;View v=adapter.getView(position,old,this);boolean attachedFixed=measuring&&v!=null&&type==-2&&v.getParent()==this&&Integer.valueOf(-2).equals(rowTypes.get(v));if(v==null||v.getParent()!=null&&!attachedFixed)throw new IllegalStateException("Adapter must return an unparented row");if(v!=old&&old!=null)recycle(old,type);ViewGroup.LayoutParams params=v.getLayoutParams();if(params==null)params=new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT);if(!attachedFixed)v.setLayoutParams(params);int parentWidth=measuring?measureWidthSpec:MeasureSpec.makeMeasureSpec(getMeasuredWidth(),MeasureSpec.EXACTLY);int width=getChildMeasureSpec(parentWidth,getListPaddingLeft()+getListPaddingRight(),params.width);v.measure(width,MeasureSpec.makeMeasureSpec(Math.max(0,params.height),params.height>=0?MeasureSpec.EXACTLY:MeasureSpec.UNSPECIFIED));if(v.getMeasuredHeight()<0||v.getMeasuredHeight()>65536)throw new IllegalArgumentException("List row height bound");rowTypes.put(v,type);return v;}
- private void discard(View v){if(v.getParent()==this)return;recycle(v,rowTypes.remove(v));}
- protected final void layoutRows(){if(laying)return;laying=true;try{int n=count();restorePending(n);clearRows(true);if(n==0){firstPosition=0;offset=0;dirty=false;shirazSelect(-1);return;}firstPosition=Math.min(firstPosition,n-1);int top=getListPaddingTop(),bottom=getHeight()-getListPaddingBottom(),gap=rowGap(),steps=0;
-  while(offset>0&&firstPosition>0){if(++steps>4096)throw new IllegalStateException("List scroll work bound");View previous=obtain(--firstPosition);offset-=previous.getMeasuredHeight()+gap;discard(previous);}if(firstPosition==0)offset=Math.min(0,offset);
-  int y=top+offset;while(firstPosition<n-1){if(++steps>4096)throw new IllegalStateException("List scroll work bound");View v=obtain(firstPosition);int h=v.getMeasuredHeight()+gap;if(y+h>top){discard(v);break;}y+=h;firstPosition++;discard(v);}offset=y-top;
-  for(int p=firstPosition;p<n&&y<bottom;p++){if(getChildCount()>=256)throw new IllegalStateException("List visible row bound");View v=obtain(p);shirazAddRow(v,-1,v.getLayoutParams());v.layout(getListPaddingLeft(),y,getListPaddingLeft()+v.getMeasuredWidth(),y+v.getMeasuredHeight());y+=v.getMeasuredHeight()+gap;}
-  int end=getChildCount()==0?top:getChildAt(getChildCount()-1).getBottom();if(firstPosition+getChildCount()==n&&end<bottom){int shift=bottom-end;while(firstPosition>0&&offset+shift>0){if(getChildCount()>=256)throw new IllegalStateException("List visible row bound");View v=obtain(--firstPosition);int h=v.getMeasuredHeight()+gap;offset-=h;shirazAddRow(v,0,v.getLayoutParams());v.layout(getListPaddingLeft(),top+offset,getListPaddingLeft()+v.getMeasuredWidth(),top+offset+v.getMeasuredHeight());}shift=Math.min(shift,-offset);for(int i=0;i<getChildCount();i++){View v=getChildAt(i);v.layout(v.getLeft(),v.getTop()+shift,v.getRight(),v.getBottom()+shift);}offset+=shift;}
-  dirty=false;lastWidth=getWidth();lastHeight=getHeight();lastPaddingLeft=getListPaddingLeft();lastPaddingTop=getListPaddingTop();lastPaddingRight=getListPaddingRight();lastPaddingBottom=getListPaddingBottom();lastGap=rowGap();if(getSelectedItemPosition()>=n)shirazSelect(-1);if(listener!=null)listener.onScroll(this,firstPosition,getChildCount(),n);onScrollChanged(0,0,0,0);
- }finally{laying=false;}}
- @Override protected void onLayout(boolean changed,int l,int t,int r,int b){if(dirty||lastWidth!=getWidth()||lastHeight!=getHeight()||lastPaddingLeft!=getListPaddingLeft()||lastPaddingTop!=getListPaddingTop()||lastPaddingRight!=getListPaddingRight()||lastPaddingBottom!=getListPaddingBottom()||lastGap!=rowGap()||!layoutRetainedRows())layoutRows();}
- private boolean layoutRetainedRows(){
-  for(int i=0;i<getChildCount();i++){
-   View row=getChildAt(i);ViewGroup.LayoutParams params=row.getLayoutParams();
-   row.measure(getChildMeasureSpec(MeasureSpec.makeMeasureSpec(getWidth(),MeasureSpec.EXACTLY),getListPaddingLeft()+getListPaddingRight(),params.width),MeasureSpec.makeMeasureSpec(Math.max(0,params.height),params.height>=0?MeasureSpec.EXACTLY:MeasureSpec.UNSPECIFIED));
-   if(row.getMeasuredWidth()!=row.getWidth()||row.getMeasuredHeight()!=row.getHeight())return false;
-  }
-  for(int i=0;i<getChildCount();i++){View row=getChildAt(i);row.layout(row.getLeft(),row.getTop(),row.getRight(),row.getBottom());}
-  return true;
+ private enum RowUse { PROBE, APPEND, PREPEND }
+
+ private void measureRow(View row, int widthSpec) {
+     ViewGroup.LayoutParams params = row.getLayoutParams();
+     int padding = getListPaddingLeft() + getListPaddingRight();
+     int width = getChildMeasureSpec(widthSpec, padding, params.width);
+     int height = MeasureSpec.makeMeasureSpec(Math.max(0, params.height),
+             params.height >= 0 ? MeasureSpec.EXACTLY : MeasureSpec.UNSPECIFIED);
+     row.measure(width, height);
+     if (row.getMeasuredHeight() < 0 || row.getMeasuredHeight() > 65536) {
+         throw new IllegalArgumentException("List row height bound");
+     }
  }
- // Measuring unchanged rows must not detach popup anchors on the next layout pass.
- @Override protected void onMeasure(int w,int h){int width=getListPaddingLeft()+getListPaddingRight(),height=getListPaddingTop()+getListPaddingBottom();int mode=MeasureSpec.getMode(h),limit=MeasureSpec.getSize(h),n=count();measuring=true;measureWidthSpec=w;try{if(MeasureSpec.getMode(w)!=MeasureSpec.EXACTLY||mode!=MeasureSpec.EXACTLY){for(int p=0;p<n;p++){if(p>=256)throw new IllegalStateException("List measure work bound");View row=obtain(p);width=Math.max(width,row.getMeasuredWidth()+getListPaddingLeft()+getListPaddingRight());height=Math.addExact(height,row.getMeasuredHeight()+(p==0?0:rowGap()));discard(row);if(mode==MeasureSpec.UNSPECIFIED||mode==MeasureSpec.EXACTLY||height>=limit)break;}}setMeasuredDimension(resolveSize(Math.max(getSuggestedMinimumWidth(),width),w),resolveSize(Math.max(getSuggestedMinimumHeight(),height),h));}finally{measuring=false;}}
+
+ private View obtain(int position, int widthSpec, RowUse use) {
+     boolean probe = use == RowUse.PROBE;
+     if (probe && !laying && !dirty) {
+         View visible = getChildAt(position - firstPosition);
+         if (visible != null) {
+             // Remeasuring a visible row must preserve its window and popup anchors.
+             measureRow(visible, widthSpec);
+             return visible;
+         }
+     }
+     int types = adapter.getViewTypeCount();
+     int type = adapter.getItemViewType(position);
+     if (types < 1 || types > 256 || type >= types || type < -2) {
+         throw new IllegalArgumentException("List view type");
+     }
+     ArrayDeque<View> pool = scrap.get(type);
+     View old = pool == null ? null : pool.pollFirst();
+     if (old != null) scrapCount--;
+     View row = adapter.getView(position, old, this);
+     boolean fixed = probe && !laying && type == -2 && row != null && row.getParent() == this
+             && Integer.valueOf(-2).equals(rowTypes.get(row));
+     if (row == null || (row.getParent() != null && !fixed)) {
+         throw new IllegalStateException("Adapter must return an unparented row");
+     }
+     if (old != null && row != old) recycle(old, type);
+     ViewGroup.LayoutParams params = row.getLayoutParams();
+     if (params == null) params = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+     if (!fixed) row.setLayoutParams(params);
+
+     // Compose and other window-aware children resolve their owners in onMeasure.
+     // Attach first, even for wrap-content probes. A probe must never keep a
+     // temporary row, or detach a header already owned by the visible list.
+     boolean add = !fixed && (!probe || isAttachedToWindow());
+     boolean keep = false;
+     try {
+         if (add) {
+             shirazAddRow(row, use == RowUse.PREPEND ? 0 : -1, params);
+             if (row.getParent() != this) throw new IllegalStateException("Row removed during attachment");
+         }
+         measureRow(row, widthSpec);
+         keep = !probe;
+     } finally {
+         if (add && !keep && row.getParent() == this) shirazRemoveRow(indexOfChild(row));
+     }
+     rowTypes.put(row, type);
+     return row;
+ }
+
+ private void discard(View row) {
+     if (row.getParent() != this) recycle(row, rowTypes.remove(row));
+ }
+
+ private void positionRow(View row, int y) {
+     int left = getListPaddingLeft();
+     row.layout(left, y, left + row.getMeasuredWidth(), y + row.getMeasuredHeight());
+ }
+
+ protected final void layoutRows() {
+     if (laying) return;
+     laying = true;
+     try {
+         int n = count();
+         restorePending(n);
+         clearRows(true);
+         if (n == 0) {
+             firstPosition = 0;
+             offset = 0;
+             dirty = false;
+             shirazSelect(-1);
+             return;
+         }
+         firstPosition = Math.min(firstPosition, n - 1);
+         int top = getListPaddingTop();
+         int bottom = getHeight() - getListPaddingBottom();
+         int widthSpec = MeasureSpec.makeMeasureSpec(getMeasuredWidth(), MeasureSpec.EXACTLY);
+         int gap = rowGap(), steps = 0;
+         while (offset > 0 && firstPosition > 0) {
+             if (++steps > 4096) throw new IllegalStateException("List scroll work bound");
+             View previous = obtain(--firstPosition, widthSpec, RowUse.PROBE);
+             offset -= previous.getMeasuredHeight() + gap;
+             discard(previous);
+         }
+         if (firstPosition == 0) offset = Math.min(0, offset);
+
+         // Keep the first intersecting row instead of obtaining and binding it twice.
+         int y = top + offset;
+         for (int p = firstPosition; p < n && y < bottom; p++) {
+             if (getChildCount() >= 256) throw new IllegalStateException("List visible row bound");
+             View row = obtain(p, widthSpec, RowUse.APPEND);
+             int height = row.getMeasuredHeight() + gap;
+             if (p == firstPosition && p < n - 1 && y + height <= top) {
+                 if (++steps > 4096) throw new IllegalStateException("List scroll work bound");
+                 shirazRemoveRow(0);
+                 discard(row);
+                 firstPosition++;
+                 offset += height;
+             } else {
+                 positionRow(row, y);
+             }
+             y += height;
+         }
+         int end = getChildCount() == 0 ? top : getChildAt(getChildCount() - 1).getBottom();
+         if (firstPosition + getChildCount() == n && end < bottom) {
+             int shift = bottom - end;
+             while (firstPosition > 0 && offset + shift > 0) {
+                 if (getChildCount() >= 256) throw new IllegalStateException("List visible row bound");
+                 View row = obtain(--firstPosition, widthSpec, RowUse.PREPEND);
+                 offset -= row.getMeasuredHeight() + gap;
+                 positionRow(row, top + offset);
+             }
+             shift = Math.min(shift, -offset);
+             for (int i = 0; i < getChildCount(); i++) {
+                 View row = getChildAt(i);
+                 row.layout(row.getLeft(), row.getTop() + shift, row.getRight(), row.getBottom() + shift);
+             }
+             offset += shift;
+         }
+         dirty = false;
+         lastWidth = getWidth();
+         lastHeight = getHeight();
+         lastPaddingLeft = getListPaddingLeft();
+         lastPaddingTop = getListPaddingTop();
+         lastPaddingRight = getListPaddingRight();
+         lastPaddingBottom = getListPaddingBottom();
+         lastGap = rowGap();
+         if (getSelectedItemPosition() >= n) shirazSelect(-1);
+         if (listener != null) listener.onScroll(this, firstPosition, getChildCount(), n);
+         onScrollChanged(0, 0, 0, 0);
+     } finally {
+         laying = false;
+     }
+ }
+ @Override protected void onLayout(boolean changed,int l,int t,int r,int b){if(dirty||lastWidth!=getWidth()||lastHeight!=getHeight()||lastPaddingLeft!=getListPaddingLeft()||lastPaddingTop!=getListPaddingTop()||lastPaddingRight!=getListPaddingRight()||lastPaddingBottom!=getListPaddingBottom()||lastGap!=rowGap()||!layoutRetainedRows())layoutRows();}
+ private boolean layoutRetainedRows() {
+     int widthSpec = MeasureSpec.makeMeasureSpec(getWidth(), MeasureSpec.EXACTLY);
+     for (int i = 0; i < getChildCount(); i++) {
+         View row = getChildAt(i);
+         measureRow(row, widthSpec);
+         if (row.getMeasuredWidth() != row.getWidth() || row.getMeasuredHeight() != row.getHeight()) {
+             return false;
+         }
+     }
+     for (int i = 0; i < getChildCount(); i++) {
+         View row = getChildAt(i);
+         row.layout(row.getLeft(), row.getTop(), row.getRight(), row.getBottom());
+     }
+     return true;
+ }
+
+ @Override protected void onMeasure(int w, int h) {
+     int horizontal = getListPaddingLeft() + getListPaddingRight();
+     int width = horizontal, height = getListPaddingTop() + getListPaddingBottom();
+     int mode = MeasureSpec.getMode(h), limit = MeasureSpec.getSize(h), n = count();
+     if (MeasureSpec.getMode(w) != MeasureSpec.EXACTLY || mode != MeasureSpec.EXACTLY) {
+         for (int p = 0; p < n; p++) {
+             if (p >= 256) throw new IllegalStateException("List measure work bound");
+             View row = obtain(p, w, RowUse.PROBE);
+             width = Math.max(width, row.getMeasuredWidth() + horizontal);
+             height = Math.addExact(height, row.getMeasuredHeight() + (p == 0 ? 0 : rowGap()));
+             discard(row);
+             if (mode != MeasureSpec.AT_MOST || height >= limit) break;
+         }
+     }
+     setMeasuredDimension(resolveSize(Math.max(getSuggestedMinimumWidth(), width), w),
+             resolveSize(Math.max(getSuggestedMinimumHeight(), height), h));
+ }
  public void scrollListBy(int pixels){if(Math.abs((long)pixels)>8192)throw new IllegalArgumentException("List scroll delta bound");offset-=pixels;dirty=true;layoutRows();invalidate();}
  public boolean canScrollList(int direction){if(getChildCount()==0)return false;return direction<0?firstPosition>0||getChildAt(0).getTop()<getListPaddingTop():direction>0&&(getLastVisiblePosition()<count()-1||getChildAt(getChildCount()-1).getBottom()>getHeight()-getListPaddingBottom());}
  @Override public boolean canScrollVertically(int direction){return canScrollList(direction);}

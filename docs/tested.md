@@ -234,6 +234,32 @@ city card on SDK 27. SDK 33 restored the map and opened and dismissed the
 point-of-interest overlay in Configure map. These checks used Digitalis
 and local map data. They did not exercise online downloads or GPS guidance.
 
+### Offline search and routing in OsmAnd
+
+On December 30, 2026 the Rust release CLI ran OsmAnd 5.5.4 with Digitalis
+and a private Linux test profile. Before the fix, searching for
+`Casino de Monte-Carlo` could stop ART while Compose measured a filter
+inside a detached list row. `make adapter-smoke` checks that nested
+content can find its window during measurement, that temporary rows are
+removed even on failure and that remeasurement preserves popup anchors.
+
+With [OsmAnd's Monaco map](https://osmand.net/) installed locally
+([© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)),
+SDK 32 found the casino, nearby streets and the fountain. Selecting
+**Directions from** on the casino and choosing the destination on the map
+produced a 973 m walking route to Rue Suffren Reymond. The details showed
+an elevation profile and turn-by-turn directions. Reversing the route in
+landscape produced a 999 m walk. Switching to driving after rotating back
+to portrait produced a 978 m route.
+
+SDK 33 restored the map position and destination history after restart.
+Selecting **Street** in the same search showed Place du Casino and
+opening it highlighted the square on the map. SDK 27 restored that
+history, retained the **Tourist attraction** filter through a resize to
+landscape and displayed the result on return to portrait. These were
+offline tests with a local map file. Live GPS guidance and map downloads
+inside the app remain unverified.
+
 ### Linux package preparation
 
 On 2026-12-30 the Rust CLI and the WebAssembly builder agreed on the
