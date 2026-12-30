@@ -1181,7 +1181,7 @@ pub(crate) fn run_inner(
         env.remove(shiraz_types::window::REQUEST);
         env.remove(shiraz_types::window::REPLY);
         if let Some(session) = &opts.resident {
-            session.preload(&mut env)?;
+            session.preload(&mut env);
         }
         env
     };

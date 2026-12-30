@@ -1205,9 +1205,20 @@ async fn test_receiver_process_offline_timeout_and_prompt_close() {
             let ec_c = Arc::clone(&exit_code);
             let killed_c = Arc::clone(&killed);
             let join = std::thread::spawn(move || {
-                let _ctrl = StdUnixStream::from(spec.control_fd);
+                let ctrl = StdUnixStream::from(spec.control_fd);
                 let _sess = StdUnixStream::from(spec.session_fd);
                 if call_idx == 0 {
+                    // A one-shot receiver exits after delivery. Exiting at spawn
+                    // lets the reaper close the endpoint before open_receiver.
+                    let (payload, _) = shiraz_broker::ipc::read_payload_sync(
+                        &ctrl,
+                        Some(Duration::from_secs(5)),
+                        0,
+                        MAX_PAYLOAD_BYTES,
+                    )
+                    .unwrap();
+                    assert_eq!(payload, b"offline-broadcast");
+                    write_packet_sync(&ctrl, &json!({"ok": true}), &[]).unwrap();
                     *ec_c.lock().unwrap() = Some(0);
                 } else {
                     // Simulate hung receiver ignoring EOF until killed (up to 25s).
@@ -1250,9 +1261,13 @@ async fn test_receiver_process_offline_timeout_and_prompt_close() {
         &sender,
         &json!({"op": "open_receiver", "package": "org.rcv.off.target", "component": "org.rcv.off.target.Rcv"}),
     );
-    assert_eq!(open_ok["ok"], true);
+    assert_eq!(open_ok["ok"], true, "{open_ok}");
     assert_eq!(fds_ok.len(), 1);
-    drop(fds_ok);
+    let ep = StdUnixStream::from(fds_ok.into_iter().next().unwrap());
+    write_payload_sync(&ep, b"offline-broadcast", &[], MAX_PAYLOAD_BYTES).unwrap();
+    let (ack, _) = read_packet_sync(&ep, Some(Duration::from_secs(5)), 0).unwrap();
+    assert_eq!(ack, json!({"ok": true}));
+    drop(ep);
     let (fin_ok, _) = broker_call(
         &sender,
         &json!({"op": "finish_receiver", "lease": open_ok["lease"]}),

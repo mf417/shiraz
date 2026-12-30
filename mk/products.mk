@@ -6,7 +6,12 @@ ifneq ($(RUST_PROFILE),debug)
 $(error RUST_PROFILE must be debug or release)
 endif
 endif
-PRODUCT_TARGET := $(if $(CARGO_TARGET_DIR),$(abspath $(CARGO_TARGET_DIR)),$(CURDIR)/rust/target)
+# Make's abspath treats spaces as filename separators. Keep the path intact
+# and anchor relative paths here, even for test tools that run under rust/.
+PRODUCT_TARGET := $(or $(CARGO_TARGET_DIR),rust/target)
+ifeq ($(filter /%,$(firstword $(PRODUCT_TARGET))),)
+PRODUCT_TARGET := $(CURDIR)/$(PRODUCT_TARGET)
+endif
 PRODUCT_DIR := $(PRODUCT_TARGET)/$(RUST_PROFILE)
 PRODUCT_BUILD = $(CARGO) build --locked --manifest-path "$(RUST_MANIFEST)" --target-dir "$(PRODUCT_TARGET)" $(if $(filter release,$(RUST_PROFILE)),--release)
 CLI_TOOLS := shiraz-cli shiraz-daemon $(if $(filter Linux,$(shell uname -s)),shiraz-sandbox-exec)
@@ -57,7 +62,7 @@ doctor:
 	if ! test -x landing/node_modules/.bin/playwright; then \
 		echo 'For website and browser tests run npm ci --prefix landing and install Playwright Chromium.'; \
 	fi; \
-	echo 'Native profile $(RUST_PROFILE), Cargo output $(PRODUCT_DIR)'; \
+	echo "Native profile $(RUST_PROFILE), Cargo output $(PRODUCT_DIR)"; \
 	echo 'See docs/DEVELOPMENT.md for the separate ART and native build prerequisites.'
 
 products-check: rust-e2e rust-cmd-check rust-wasm-check builder-check web-check landing-check

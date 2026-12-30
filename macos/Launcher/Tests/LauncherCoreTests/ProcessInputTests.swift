@@ -50,9 +50,9 @@ import Testing
         let pipe = Pipe()
         let completion = AsyncStream<LauncherCore.ExitStatus>.makeStream()
         let process = try ProcessRunner.spawn(
-            executable: URL(filePath: "/usr/bin/python3"),
-            arguments: ["-c", "import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())", output.path],
-            environment: ProcessInfo.processInfo.environment, workingDirectory: root,
+            executable: URL(filePath: "/usr/bin/tee"),
+            arguments: [output.lastPathComponent],
+            environment: [:], workingDirectory: root,
             standardInput: pipe.fileHandleForReading,
             onOutput: { _, _ in },
             onExit: { status in completion.continuation.yield(status); completion.continuation.finish() })

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Exercise the products as installed, with no source modules or toolchain on PATH."""
 
+from itertools import pairwise
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -14,6 +16,33 @@ from package_fixtures import apk, minimal_dex
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / 'build/bin'
 VERSION = (ROOT / 'VERSION').read_text().strip()
+
+
+class ProductBuildPaths(unittest.TestCase):
+    def test_native_web_wasm_and_standalone_share_the_cargo_cache(self):
+        for cache in (Path('local builds/Cargo cache'), ROOT / 'other builds/Cargo cache'):
+            with self.subTest(cache=cache):
+                commands = subprocess.check_output(
+                    [
+                        'make',
+                        '-n',
+                        'products',
+                        'rust-standalone-bins',
+                        'RUST_PROFILE=debug',
+                        f'CARGO_TARGET_DIR={cache}',
+                    ],
+                    cwd=ROOT,
+                    text=True,
+                    timeout=30,
+                )
+                args = shlex.split(commands.replace('\\\n', ' '))
+                expected = ROOT / cache
+                targets = {value for flag, value in pairwise(args) if flag == '--target-dir'}
+                self.assertEqual(targets, {str(expected)})
+                self.assertIn(str(expected / 'debug/shiraz-web'), args)
+                self.assertIn(
+                    str(expected / 'wasm32-unknown-unknown/release/shiraz_builder_wasm.wasm'), args
+                )
 
 
 class RustProducts(unittest.TestCase):
@@ -158,7 +187,8 @@ class RustProducts(unittest.TestCase):
                     ROOT / 'VERSION',
                     '--',
                     '/bin/false',
-                    LD_PRELOAD=f'{first}:{second}',
+                    LD_LIBRARY_PATH=str(first.parent),
+                    LD_PRELOAD=f'{first.name}:{second.name}',
                 )
                 self.assertEqual(result.returncode, 126, result.stderr)
                 self.assertIn('invalid plan JSON', result.stderr)

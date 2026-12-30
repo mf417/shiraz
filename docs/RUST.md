@@ -115,9 +115,12 @@ call the Rust tools for APK and runtime metadata.
 
 Native product targets default to release mode. Use `make products RUST_PROFILE=debug`
 for a faster rebuild. The browser module always uses the release profile.
-Set `CARGO_TARGET_DIR` to relocate Cargo's cache. Use `build/bin` and
-`build/builder` as the product locations in either profile. `make clean`
-deletes `build/`, including the staged tools and generated runtime.
+Set `CARGO_TARGET_DIR` to relocate Cargo's cache. The product and standalone
+targets resolve relative paths from the repository root. Quote paths that
+contain spaces, as in `make products CARGO_TARGET_DIR="build/Cargo cache"`.
+Use `build/bin` and `build/builder` as the product locations in either
+profile. `make clean` deletes `build/`, including any cache there, the
+staged tools and the generated runtime.
 
 ## Updating an existing checkout
 

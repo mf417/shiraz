@@ -27,6 +27,7 @@ pub struct Session {
     _lease: AdvisoryLock,
     base: PathBuf,
     bridge: PathBuf,
+    preload: String,
 }
 
 fn invalid(message: &str) -> ArtError {
@@ -289,11 +290,12 @@ impl Session {
             Operation::Open => Action::Show,
             _ => return Err(invalid("Invalid initial window operation")),
         };
-        let bridge = bridge_path(root)?;
+        let (bridge, preload) = resolve_bridge(root)?;
         let session = Self {
             _lease: lock,
             base,
             bridge,
+            preload,
         };
         atomic_write_file(&session.base.with_extension("reply"), &[0; 8], 0o600, false)?;
         atomic_write_file(
@@ -326,46 +328,46 @@ impl Session {
         );
     }
 
-    pub(crate) fn preload(&self, env: &mut BTreeMap<String, String>) -> Result<()> {
-        let path = preload_path(&self.bridge)?;
+    pub(crate) fn preload(&self, env: &mut BTreeMap<String, String>) {
         let value = env.entry("LD_PRELOAD".into()).or_default();
         if !value.is_empty() {
             value.push(':');
         }
-        value.push_str(path);
-        Ok(())
+        value.push_str(&self.preload);
     }
-}
-
-// Neither spaces nor colons can be escaped in LD_PRELOAD. Check this
-// before automatic registration so an unsupported path can launch cold.
-fn preload_path(bridge: &Path) -> Result<&str> {
-    bridge
-        .to_str()
-        .filter(|s| !s.contains([' ', ':']))
-        .ok_or_else(|| invalid("Unsupported resident bridge path"))
 }
 
 /// Source trees install this alongside the other Android libraries.
 /// A Cargo release build also places it next to the executable.
 pub fn bridge_path(root: &Path) -> Result<PathBuf> {
+    Ok(resolve_bridge(root)?.0)
+}
+
+fn resolve_bridge(root: &Path) -> Result<(PathBuf, String)> {
     const FILE: &str = "libshiraz-warm-pool.so";
     let installed = root.join("build").join(FILE);
-    let path =
-        if installed.is_file() {
-            installed
-        } else {
-            std::env::current_exe()?
-            .parent()
-            .map(|dir| dir.join(FILE))
-            .filter(|sibling| sibling.is_file())
-            .ok_or_else(|| invalid(
+    let in_build = installed.is_file();
+    let path = if in_build {
+        installed
+    } else {
+        let sibling = std::env::current_exe()?.with_file_name(FILE);
+        if !sibling.is_file() {
+            return Err(invalid(
                 "Resident launches require libshiraz-warm-pool.so in build/ or beside the CLI",
-            ))?
-        };
+            ));
+        }
+        sibling
+    };
     let path = path.canonicalize()?;
-    preload_path(&path)?;
-    Ok(path)
+    // Only the installed bridge has a guaranteed entry in the ART loader
+    // search path. Keep the canonical path for the sandbox and JNI.
+    let preload = match path.to_str() {
+        Some(s) if !s.contains([' ', ':']) => s,
+        Some(s) if in_build && !s.contains([':', ';']) => FILE,
+        _ => return Err(invalid("Unsupported resident bridge path")),
+    }
+    .to_owned();
+    Ok((path, preload))
 }
 
 impl Drop for Session {
@@ -373,5 +375,23 @@ impl Drop for Session {
         for suffix in ["request", "reply"] {
             let _ = fs::remove_file(self.base.with_extension(suffix));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resident_keeps_absolute_jni_path_and_preloads_by_name_in_spaced_build_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Shiraz runtime");
+        let file = "libshiraz-warm-pool.so";
+        let bridge = root.join("build").join(file);
+        fs::create_dir_all(bridge.parent().unwrap()).unwrap();
+        fs::write(&bridge, b"stub").unwrap();
+        let (resolved, preload) = resolve_bridge(&root).unwrap();
+        assert_eq!(resolved, bridge.canonicalize().unwrap());
+        assert_eq!(preload, file);
     }
 }

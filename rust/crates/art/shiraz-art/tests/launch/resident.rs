@@ -110,9 +110,24 @@ fn window_identity_isolates_sdk_display_profile_permissions_and_split_replacemen
 }
 
 #[test]
-fn ordinary_launch_does_not_require_a_preload_compatible_root() {
+fn installed_bridge_supports_spaced_paths_for_ordinary_and_explicit_reuse() {
     let dir = tempfile::Builder::new()
         .prefix("with spaces ")
+        .tempdir()
+        .unwrap();
+    let opts = launch(dir.path());
+    for operation in [None, Some(Operation::Prepare)] {
+        assert!(matches!(
+            dispatch(&opts, operation).unwrap(),
+            Outcome::Launch(_)
+        ));
+    }
+}
+
+#[test]
+fn ordinary_launch_does_not_require_a_preload_compatible_root() {
+    let dir = tempfile::Builder::new()
+        .prefix("with:colon")
         .tempdir()
         .unwrap();
     let opts = launch(dir.path());

@@ -343,6 +343,37 @@ fn test_launch_command_linux_env_and_loader_wrapping() {
 }
 
 #[test]
+fn linux_preloads_resolve_from_a_build_directory_with_spaces() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Shiraz runtime");
+    let build = root.join("build");
+    let mut spec = LaunchCommandSpec {
+        system: HostOs::Linux,
+        vm: root.join("host/bin/dalvikvm64"),
+        host: root.join("host"),
+        app_lib: root.join("work/app"),
+        root,
+        ..LaunchCommandSpec::default()
+    };
+    spec.environ.insert("LD_PRELOAD".into(), "extra.so".into());
+    let names = "libshiraz-android-process.so:libandroid.so:libshiraz-resources.so:libshiraz-android-fonts.so:extra.so";
+    let (_, env) = launch_command(&spec).unwrap();
+    assert_eq!(env["LD_PRELOAD"], names);
+    let search = &env["LD_LIBRARY_PATH"];
+    let dirs: Vec<_> = std::env::split_paths(search).collect();
+    let index = dirs.iter().position(|dir| dir == &build).unwrap();
+    assert!(index < dirs.iter().position(|dir| dir == &spec.app_lib).unwrap());
+
+    spec.environ
+        .insert("SHIRAZ_RUNTIME_LOADER".into(), "/lib/ld.so".into());
+    let (wrapped, _) = launch_command(&spec).unwrap();
+    assert_eq!(wrapped[1], "--library-path");
+    assert!(wrapped[2].starts_with(search));
+    assert_eq!(wrapped[3], "--preload");
+    assert_eq!(wrapped[4], names);
+}
+
+#[test]
 fn map_buffer_defaults_are_scoped_to_large_intel_maps() {
     let mut spec = LaunchCommandSpec {
         system: HostOs::Linux,

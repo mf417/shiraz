@@ -43,7 +43,7 @@ flatpak-smoke:
 RUST_STANDALONE_TARGET := $(HOST_ARCH)-unknown-linux-musl
 RUST_MUSL_CC := CC_$(subst -,_,$(RUST_STANDALONE_TARGET))
 RUST_MUSL_LINKER := CARGO_TARGET_$(shell echo $(RUST_STANDALONE_TARGET) | tr 'a-z-' 'A-Z_')_LINKER
-RUST_STANDALONE_DIR := $(if $(CARGO_TARGET_DIR),$(CARGO_TARGET_DIR),rust/target)
+RUST_STANDALONE_DIR := $(PRODUCT_TARGET)
 .PHONY: rust-launch-bridges rust-standalone rust-standalone-bins rust-standalone-package rust-standalone-smoke rust-standalone-release
 # ART is a host glibc process even when its launcher is a static musl binary.
 # Android and ART expect stable, hyphenated library names in every distribution.
@@ -69,7 +69,7 @@ rust-standalone-bins rust-web-bin:
 		if [ "$(HOST_ARCH)" = aarch64 ]; then \
 			export $(RUST_MUSL_LINKER)="$${$(RUST_MUSL_LINKER):-rust-lld}"; \
 		fi; \
-		export ZIG_GLOBAL_CACHE_DIR="$${ZIG_GLOBAL_CACHE_DIR:-$(abspath $(RUST_STANDALONE_DIR))/zig-cache}"; \
+		export ZIG_GLOBAL_CACHE_DIR="$${ZIG_GLOBAL_CACHE_DIR:-$(RUST_STANDALONE_DIR)/zig-cache}"; \
 	fi; \
 	if [ -n "$$compiler" ]; then \
 		export $(RUST_MUSL_CC)="$${$(RUST_MUSL_CC):-$$compiler}"; \

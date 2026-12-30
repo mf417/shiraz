@@ -151,15 +151,13 @@ pub fn runtime_inputs(
         root.join("build/libshiraz-sqlite.so"),
         root.join("build/libshiraz-audio.so"),
         root.join("build/libshiraz-text.so"),
-        root.join("build/libshiraz-resources.so"),
-        root.join("build").join("libshiraz-android-process.so"),
         host.join("lib64/libandroidfw.so"),
         root.join("build/libshiraz-host.so"),
         root.join("build/libshiraz-jni.so"),
-        root.join("build/libandroid.so"),
         root.join("build/libandroid.so.0"),
         root.join("build/libEGL.so.1"),
     ];
+    required.extend(ANDROID_PRELOADS.map(|name| root.join("build").join(name)));
     for jar in JARS {
         required.push(host.join("framework").join(jar));
     }
@@ -256,19 +254,23 @@ pub(crate) fn create_app_data(path: &Path) -> Result<()> {
     Ok(())
 }
 
+const ANDROID_PRELOADS: [&str; 4] = [
+    "libshiraz-android-process.so",
+    "libandroid.so",
+    "libshiraz-resources.so",
+    "libshiraz-android-fonts.so",
+];
+
 pub(crate) fn add_android_preloads(root: &Path, env: &mut BTreeMap<String, String>) {
-    let names = [
-        "libshiraz-android-process.so",
-        "libandroid.so",
-        "libshiraz-resources.so",
-        "libshiraz-android-fonts.so",
-    ];
-    // ld.so splits --preload at both colons and spaces. The standalone loader
-    // already searches the private library and build directories before APK code.
-    let mut preload = if env.contains_key("SHIRAZ_STANDALONE_EXE") {
-        names.join(":")
+    // ld.so splits LD_PRELOAD and --preload at spaces, even inside a single
+    // argument. LD_LIBRARY_PATH and --library-path preserve spaces. Both
+    // launch paths search the validated build directory before app libraries.
+    let by_name = env.contains_key("SHIRAZ_STANDALONE_EXE")
+        || root.as_os_str().as_encoded_bytes().contains(&b' ');
+    let mut preload = if by_name {
+        ANDROID_PRELOADS.join(":")
     } else {
-        names
+        ANDROID_PRELOADS
             .map(|name| root.join("build").join(name).display().to_string())
             .join(":")
     };

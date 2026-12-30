@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import array
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -1117,7 +1118,7 @@ class TestTier3PairwiseApkServicesRuntime(unittest.TestCase):
     def test_p24_quiesce_blocks_broker_and_job_claims_resume_restores(self) -> None:
         """F24 + F27 + F25: HostSession.quiesce blocks broker/job claim; resume restores."""
         adapters.require_rust_crate_verified('shiraz-broker', 'shiraz-session', 'shiraz-registry')
-        from shiraz import job_store
+        from shiraz import job_dispatch, job_store
         from shiraz.broker_wire import read_packet, write_packet
         from shiraz.host_session import HostSession
         from shiraz.package_registry import PackageRegistry
@@ -1154,8 +1155,14 @@ class TestTier3PairwiseApkServicesRuntime(unittest.TestCase):
                 'extras': {},
             }
             stored = job_store.put(reg, rec['uid'], dig, jdef)
-            with HostSession(reg_dir) as host:
+            # This test owns the due claim. HostSession.__enter__ starts a
+            # competing scheduler that can claim it before either assertion.
+            with closing(HostSession(reg_dir)) as host:
                 host.quiesce('org.qjob.app', expected_sha256=dig, expected_uid=rec['uid'])
+                with self.assertRaisesRegex(RuntimeError, 'quiesced'):
+                    job_dispatch.start(
+                        host.broker, 'org.qjob.app', rec['uid'], dig, 10, stored['revision']
+                    )
                 with host.broker.open_session('org.qcaller.app', c_dig) as sock:
                     req = {
                         'op': 'resolve_service',
@@ -1167,7 +1174,9 @@ class TestTier3PairwiseApkServicesRuntime(unittest.TestCase):
                     host.resume('org.qjob.app', expected_sha256=dig, expected_uid=rec['uid'])
                     write_packet(sock, req)
                     self.assertTrue(read_packet(sock, idle_timeout=2.0)[0]['ok'])
-                    claim = job_store.claim(reg, rec['uid'], dig, 10, stored['revision'])
+                    claim = job_store.claim(
+                        reg, rec['uid'], dig, 10, stored['revision'], require_due=True
+                    )
                     self.assertIsNotNone(claim)
 
     @feature(25)

@@ -238,7 +238,15 @@ class ArtAndWarmPoolParityTests(unittest.TestCase):
                 self.assertEqual(rs_inp["vm"], str(py_vm))
                 self.assertEqual(rs_inp["framework"], str(py_fw))
                 self.assertEqual(rs_inp["framework_resources"], str(py_res))
-                self.assertEqual(rs_inp["required"], [str(p) for p in py_req])
+                required = [str(p) for p in py_req]
+                if sys_name == "Linux":
+                    # The old host preloaded the font bridge without checking it.
+                    # Rust validates all preloads together. Only membership and
+                    # multiplicity matter for this existence check.
+                    required.append(str(root / "build/libshiraz-android-fonts.so"))
+                    self.assertCountEqual(rs_inp["required"], required)
+                else:
+                    self.assertEqual(rs_inp["required"], required)
                 self.assertEqual(rs_inp["optional"], [str(p) for p in py_opt])
 
     def test_launch_command_linux_parity(self) -> None:
