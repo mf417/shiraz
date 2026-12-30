@@ -396,14 +396,11 @@ They leave the caller's streams open and limit each document to 16 MiB,
 accepts the persistable XML vocabulary and rejects DTDs. Raw Parcel bytes
 remain local to Shiraz. Use the XML stream methods for persistent storage.
 
-On Linux with standalone ART, the compiled framework, framework resources
-and native libraries, run the SDK regression tests from the repository root.
-The resource test uses the framework build's `.deps/framework-res/aapt2`.
-Set `AAPT2` to an absolute executable path to use a separate installation.
-
-```sh
-(cd rust && cargo test --locked -p shiraz-art --lib managed_sdk -- --include-ignored)
-```
+On Linux, prepare standalone ART and run `make rust-sdk-check` from the
+repository root. This builds the runtime and fixture, including the public
+SDK resource include. The resource test uses the framework build's
+`.deps/framework-res/aapt2`. Set `AAPT2` to an absolute executable path to
+use a separate installation.
 
 The execution test generates its own small DEX, compiles a resource-only
 APK and starts ART on SDK 27, 32 and 33. It checks selector states, alpha

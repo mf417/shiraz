@@ -154,17 +154,28 @@ pub struct RecoveryCandidate {
     pub token: String,
 }
 
-/// Registers `(token, st_dev, st_ino)` in `job_recovery` (`job_recovery.py:9-21`).
+// Device and inode types vary across Unix platforms. Use the same checked
+// conversion when storing and when matching SQLite's signed integers.
+fn recovery_identity(lifetime: &JobLifetime) -> Result<(i64, i64)> {
+    fn component(value: impl TryInto<i64>, name: &str) -> Result<i64> {
+        value
+            .try_into()
+            .map_err(|_| BrokerError::Runtime(format!("{name} overflow")))
+    }
+    let stat = fstat(lifetime.as_fd()?).map_err(errno_to_io)?;
+    Ok((
+        component(stat.st_dev, "Device ID")?,
+        component(stat.st_ino, "Inode")?,
+    ))
+}
+
+/// Registers `(token, st_dev, st_ino)` in `job_recovery`.
 pub fn register_recovery(
     registry: &PackageRegistry,
     claim: &JobClaim,
     lifetime: &JobLifetime,
 ) -> Result<()> {
-    let stat = fstat(lifetime.as_fd()?).map_err(errno_to_io)?;
-    let dev = i64::try_from(stat.st_dev)
-        .map_err(|_| BrokerError::Runtime("Device ID overflow".to_owned()))?;
-    let ino = i64::try_from(stat.st_ino)
-        .map_err(|_| BrokerError::Runtime("Inode overflow".to_owned()))?;
+    let (dev, ino) = recovery_identity(lifetime)?;
 
     registry
         .with_immediate_tx(|tx| {
@@ -242,8 +253,7 @@ pub fn recover_claim(
         return Ok(false);
     };
 
-    let stat = fstat(lifetime.as_fd()?).map_err(errno_to_io)?;
-    if stat.st_dev as i64 != reg_dev || stat.st_ino as i64 != reg_ino {
+    if recovery_identity(&lifetime)? != (reg_dev, reg_ino) {
         lifetime.close();
         return Err(BrokerError::Runtime(
             "Job lifetime identity changed".to_owned(),

@@ -565,7 +565,7 @@ fn test_diagnostics_parsing() {
 }
 
 #[test]
-fn test_warm_pool_standby_defaults_and_live_seqpacket_scm_rights() {
+fn test_warm_pool_standby_defaults_and_live_descriptor_handoff() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
     let host = root.join("context/art_standalone/out/host/linux-x86");
@@ -584,13 +584,18 @@ fn test_warm_pool_standby_defaults_and_live_seqpacket_scm_rights() {
         Some("shiraz.runtime.ActivityRunner")
     );
 
-    // Live SOCK_SEQPACKET + READY\n + SCM_RIGHTS [broker_fd, stdout_fd, stderr_fd]
+    // The real handoff sends broker, stdout and stderr with the first bytes.
     let py_script = r#"
 import array, os, socket, struct, sys
 fd = int(sys.argv[1])
 sock = socket.socket(fileno=fd)
 sock.send(b"READY\n")
+sock.settimeout(5)
 data, ancdata, _, _ = sock.recvmsg(65536, socket.CMSG_SPACE(3 * 4))
+if sock.type == socket.SOCK_STREAM:
+    while more := sock.recv(4096):
+        data += more
+assert b"x" * 32768 in data and data.endswith(b"org.example.app")
 fds = []
 for cmsg_level, cmsg_type, cmsg_data in ancdata:
     if cmsg_level == socket.SOL_SOCKET and cmsg_type == socket.SCM_RIGHTS:
@@ -643,7 +648,7 @@ sock.close()
             &root.join("data"),
             &root.join("lib"),
             &root.join("app.apk"),
-            vec![("SHIRAZ_TEST".to_owned(), "1".to_owned())],
+            vec![("SHIRAZ_TEST".to_owned(), "x".repeat(32768))],
             vec![("log.tag".to_owned(), "INFO".to_owned())],
             vec!["org.example.app".to_owned()],
             broker_a.as_fd(),

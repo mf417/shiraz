@@ -1909,8 +1909,7 @@ async fn resource_attach_list_stop_and_eof_cleanup_flow() {
 
         writeln!(
             guest_write,
-            r#"{{"cmd":"resource_attach","package":"chat.delta","pid":{}}}"#,
-            std::process::id()
+            r#"{{"cmd":"resource_attach","package":"chat.delta","pid":1}}"#
         )
         .unwrap();
         guest_write.flush().unwrap();
@@ -1920,6 +1919,7 @@ async fn resource_attach_list_stop_and_eof_cleanup_flow() {
         let attach_ack: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(attach_ack["ok"], true);
         assert_eq!(attach_ack["op"], "resource_attach");
+        assert_eq!(attach_ack["pid"], std::process::id());
 
         // Register Microphone as in_use.
         writeln!(

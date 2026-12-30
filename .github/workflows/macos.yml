@@ -63,6 +63,11 @@ jobs:
           c++ -Iinclude -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -fPIC -c native/darwin/video_codec.cpp -o /tmp/video_codec.o
           c++ -Iinclude -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/darwin" -O2 -std=c++17 -Wall -Wextra -Wpedantic -Werror -fPIC -c native/darwin/opus_codec.cpp -o /tmp/opus_codec.o
           rm -f /tmp/video_codec.o /tmp/opus_codec.o
+      - name: Verify native Rust socket handling on Darwin
+        env:
+          # Keep each temporary directory within the Unix socket path limit.
+          TMPDIR: /private/tmp
+        run: make rust-ipc-check
       - name: Build the Rust products and test the macOS tooling
         env:
           PYTHONPATH: scripts

@@ -33,6 +33,9 @@ help:
 		'make builder         Compile the browser assembler to WebAssembly' \
 		'make landing-dev     Serve the site after npm ci --prefix landing' \
 		'make products-check  Check the CLI, WebRTC, site and browser builder' \
+		'make rust-sdk-check  Exercise SDKs 27, 32 and 33 in standalone ART on Linux' \
+		'make rust-platforms-check  Import SDK 27 through 33 from ANDROID_HOME' \
+		'make rust-audio-check  Record a generated tone on a private PipeWire server' \
 		'make check           Run the complete local runtime checks' \
 		'Use RUST_PROFILE=debug for faster native development. See docs/RUST.md.'
 

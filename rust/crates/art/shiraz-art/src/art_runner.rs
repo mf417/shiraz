@@ -1487,7 +1487,7 @@ pub(crate) fn run_inner(
         policy.memory_limit_mb = launch_address_space_mb(&env, digitalis.is_some());
         policy.max_processes = art_sandbox_max_processes(&env);
 
-        let mut launch = prepare_sandbox_launch(
+        let launch = prepare_sandbox_launch(
             &policy,
             &command,
             &work,
@@ -1496,16 +1496,16 @@ pub(crate) fn run_inner(
                 sandbox_exec_path: opts.sandbox_exec_path.as_deref(),
             },
         )?;
+        command = launch.command;
         #[cfg(target_os = "linux")]
         if let Some(files) = &private {
             files.wrap(
-                &mut launch.command,
+                &mut command,
                 &inherited,
                 effective_allow_network,
                 digitalis.as_ref().map(|d| d.system.as_path()),
             );
         }
-        command = launch.command;
         env.extend(launch.env_updates);
         sandbox_backend = Some(launch.backend);
     }

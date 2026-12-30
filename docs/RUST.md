@@ -144,9 +144,22 @@ Run `make check` with the complete native prerequisites before committing.
 When CLI arguments change, run `make rust-cmd` to regenerate
 [rust/cmd.txt](../rust/cmd.txt) and [rust/cmd.yml](../rust/cmd.yml).
 
+Use `make rust-ipc-check` for a focused check of warm pool sockets and
+daemon resource ownership on Linux or macOS. This check needs no ART setup.
+
+Three Rust integration tests need additional dependencies and are ignored
+by the default workspace run. Each target below includes its integration test.
+
+| Command | Requirements and coverage |
+| --- | --- |
+| `make rust-sdk-check` | Linux and standalone ART. Builds the runtime and fixture and exercises [managed SDK behavior](DEVELOPMENT.md) on 27, 32 and 33. |
+| `make rust-platforms-check` | Set `ANDROID_HOME` to an SDK with `platforms/android-27/android.jar` through `android-33/android.jar`. Verifies the resource importer against every platform in a temporary directory. |
+| `make rust-audio-check` | Linux with PipeWire, PipeWire-Pulse, WirePlumber and the SPA test plugins. Checks mono and stereo input with a generated tone on a private server. |
+
 Optional comparisons use `make rust-parity` and `make rust-reference-e2e`.
 [The reference runner](../rust/tests/reference.py) extracts the pinned
 pre-migration revision `7a96b372` from local Git history into a temporary
 directory for each suite. Shallow checkouts may need to fetch that revision.
 Only these historical checks need the archived host modules. Product builds
-and launches never read them.
+and launches never read them. References to old host source files in Rust
+comments describe the behavior at that pinned revision.

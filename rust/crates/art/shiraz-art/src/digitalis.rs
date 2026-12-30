@@ -11,6 +11,7 @@ use crate::{ArtError, Result};
 
 pub(crate) struct Digitalis {
     pub library: PathBuf,
+    #[cfg(target_os = "linux")]
     pub system: PathBuf,
     pub read_only: Vec<String>,
     pub vulkan: bool,
@@ -123,6 +124,7 @@ impl Digitalis {
         read_only.extend(guest);
         Ok(Some(Self {
             library,
+            #[cfg(target_os = "linux")]
             system,
             read_only,
             vulkan,

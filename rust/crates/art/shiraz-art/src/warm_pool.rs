@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! Pre-warmed standalone ART standby pool (`SOCK_SEQPACKET` + `SCM_RIGHTS` + `READY\n`
-//! handshake) and `DirectProcessControl`.
+//! Pre-warmed standalone ART standby pool with descriptor passing and a
+//! readiness handshake, and direct process control.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -14,8 +14,8 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use rustix::net::{
-    AddressFamily, RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, Shutdown,
-    SocketFlags, SocketType, recv, sendmsg, shutdown, socketpair, sockopt,
+    RecvFlags, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, Shutdown, recv, sendmsg,
+    shutdown, sockopt,
 };
 use shiraz_aot::art_isa_for_machine;
 use shiraz_platform::abi::current_machine;
@@ -761,6 +761,44 @@ impl Drop for WarmArtPool {
     }
 }
 
+// Only the explicitly selected endpoint may survive exec in the standby child.
+fn standby_socket_pair() -> std::io::Result<(OwnedFd, OwnedFd)> {
+    #[cfg(target_os = "linux")]
+    {
+        use rustix::net::{AddressFamily, SocketFlags, SocketType, socketpair};
+        socketpair(
+            AddressFamily::UNIX,
+            SocketType::SEQPACKET,
+            SocketFlags::CLOEXEC,
+            None,
+        )
+        .map_err(Into::into)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // Darwin uses the stream framing protocol. UnixStream::pair handles
+        // close-on-exec on platforms without the SOCK_CLOEXEC creation flag.
+        let (parent, child) = std::os::unix::net::UnixStream::pair()?;
+        Ok((parent.into(), child.into()))
+    }
+}
+
+#[test]
+fn standby_endpoints_are_private_and_use_the_expected_framing() {
+    use rustix::io::{FdFlags, fcntl_getfd};
+    use rustix::net::SocketType;
+    let (parent, child) = standby_socket_pair().unwrap();
+    let expected = if cfg!(target_os = "linux") {
+        SocketType::SEQPACKET
+    } else {
+        SocketType::STREAM
+    };
+    for fd in [parent, child] {
+        assert!(fcntl_getfd(&fd).unwrap().contains(FdFlags::CLOEXEC));
+        assert_eq!(sockopt::socket_type(&fd).unwrap(), expected);
+    }
+}
+
 fn spawn_standby_inner(
     root: &Path,
     host: &Path,
@@ -804,14 +842,7 @@ fn spawn_standby_inner(
     }
     let in_flight_guard = ResetInFlight(sync);
 
-    let sock_type = if cfg!(target_os = "linux") {
-        SocketType::SEQPACKET
-    } else {
-        SocketType::STREAM
-    };
-    let (parent_sock, child_sock) =
-        socketpair(AddressFamily::UNIX, sock_type, SocketFlags::CLOEXEC, None)
-            .map_err(|e| ArtError::Io(std::io::Error::from_raw_os_error(e.raw_os_error())))?;
+    let (parent_sock, child_sock) = standby_socket_pair()?;
     let parent_sock = Arc::new(parent_sock);
 
     let child_raw = child_sock.as_raw_fd();
@@ -1014,8 +1045,15 @@ fn send_handoff_with_fds(
     sock: BorrowedFd<'_>,
     payload: &[u8],
     fds: [BorrowedFd<'_>; 3],
-) -> std::io::Result<usize> {
-    let iov = [IoSlice::new(payload)];
+) -> std::io::Result<()> {
+    // The packet receiver reads one record. The stream receiver reads
+    // through EOF, with the three descriptors attached only to the prefix.
+    let prefix = if cfg!(target_os = "linux") {
+        payload
+    } else {
+        &payload[..payload.len().min(4096)]
+    };
+    let iov = [IoSlice::new(prefix)];
     let mut cmsg_space = [MaybeUninit::<u8>::uninit(); 64];
     let mut ancillary = SendAncillaryBuffer::new(&mut cmsg_space);
     if !ancillary.push(SendAncillaryMessage::ScmRights(&fds)) {
@@ -1024,8 +1062,19 @@ fn send_handoff_with_fds(
             "Failed to pack SCM_RIGHTS",
         ));
     }
-    sendmsg(sock, &iov, &mut ancillary, SendFlags::empty())
-        .map_err(|e| std::io::Error::from_raw_os_error(e.raw_os_error()))
+    let sent = sendmsg(sock, &iov, &mut ancillary, SendFlags::empty())?;
+    if sent == 0 || (cfg!(target_os = "linux") && sent != payload.len()) {
+        return Err(std::io::ErrorKind::WriteZero.into());
+    }
+    let mut remaining = &payload[sent..];
+    while !remaining.is_empty() {
+        let n = rustix::io::retry_on_intr(|| rustix::io::write(sock, remaining))?;
+        if n == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        remaining = &remaining[n..];
+    }
+    Ok(())
 }
 
 fn kill_and_reap(child: &mut Child) {

@@ -241,18 +241,18 @@ impl DaemonResourceHub {
         first_line: Vec<u8>,
         initial_remainder: Vec<u8>,
     ) {
-        let cred = match rustix::net::sockopt::socket_peercred(&stream) {
+        let cred = match stream.peer_cred() {
             Ok(c) => c,
             Err(err) => {
                 let _ = write_json_line(
                     &mut stream,
-                    &json!({"ok": false, "error": format!("SO_PEERCRED failed: {err}")}),
+                    &json!({"ok": false, "error": format!("Peer credentials unavailable: {err}")}),
                 )
                 .await;
                 return;
             }
         };
-        if cred.uid != rustix::process::getuid() {
+        if cred.uid() != rustix::process::getuid().as_raw() {
             let _ = write_json_line(
                 &mut stream,
                 &json!({"ok": false, "error": "Unauthorized peer UID"}),
@@ -273,15 +273,13 @@ impl DaemonResourceHub {
             }
         };
 
-        let peer_pid = u32::try_from(cred.pid.as_raw_nonzero().get())
-            .ok()
-            .filter(|&p| p > 0);
-        let declared_pid = header
-            .get("pid")
-            .and_then(Value::as_u64)
-            .and_then(|v| u32::try_from(v).ok())
-            .filter(|&p| p > 0);
-        let Some(pid) = peer_pid.or(declared_pid) else {
+        // A resource owner must be identified by the OS, even when the
+        // client is running in a different PID namespace.
+        let Some(pid) = cred
+            .pid()
+            .and_then(|p| u32::try_from(p).ok())
+            .filter(|&p| p > 0)
+        else {
             let _ = write_json_line(
                 &mut stream,
                 &json!({"ok": false, "error": "resource_attach requires valid pid"}),

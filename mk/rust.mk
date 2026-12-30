@@ -47,6 +47,24 @@ rust-fmt:
 	$(CARGO) fmt --manifest-path $(RUST_MANIFEST) --all -- --check
 rust-test:
 	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) --workspace --no-fail-fast -- --test-threads=1
+
+# Exercise both supported Unix transports without a running ART installation.
+.PHONY: rust-ipc-check
+rust-ipc-check:
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib --test art_tests standby_
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-daemon --test daemon_tests resource_attach -- --test-threads=1
+
+# These integration checks need host dependencies outside a Cargo checkout.
+.PHONY: rust-sdk-check rust-platforms-check rust-audio-check
+rust-sdk-check: runtime apk-fixture
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib managed_sdk -- --include-ignored --test-threads=1
+rust-platforms-check:
+	@test -n "$$ANDROID_HOME" || { echo 'Set ANDROID_HOME to an Android SDK with platforms 27 through 33.' >&2; exit 1; }
+	@for sdk in 27 28 29 30 31 32 33; do 		jar="$$ANDROID_HOME/platforms/android-$$sdk/android.jar"; 		test -f "$$jar" || { echo "Missing $$jar" >&2; exit 1; }; 	done
+	$(CARGO) test --locked --manifest-path $(RUST_MANIFEST) -p shiraz-art --lib sdk_resources -- --include-ignored
+rust-audio-check:
+	python3 scripts/pipewire_smoke.py
+
 rust-wasm-check:
 	$(CARGO) check --locked --manifest-path $(RUST_MANIFEST) --target $(WASM_TARGET) -p shiraz-builder-wasm
 	$(CARGO) check --locked --manifest-path $(RUST_MANIFEST) --target wasm32-unknown-unknown -p shiraz-types -p shiraz-wire -p shiraz-apk -p shiraz-verify -p shiraz-ostree -p shiraz-ndk

@@ -603,14 +603,35 @@ class DesktopParityTests(unittest.TestCase):
                     "env": rs_env,
                 }
             )
+            # Keep comparing the complete desktop files. Only the executable
+            # prefixes have changed. The Rust host uses its sibling CLI even
+            # with all historical wrapper names on PATH.
+            cli = Path(self.client.proc.args[0]).resolve().with_name("shiraz-cli")
+            quoted_cli = desktop_install._desktop_exec_quote(str(cli))
+            commands = {
+                "shiraz-launch": f"{quoted_cli} launch-app",
+                "shiraz-ctl": f"{quoted_cli} ctl",
+                "shiraz-install-apk": f"{quoted_cli} install-app",
+                "shiraz-daemon": f"{quoted_cli} daemon",
+                "spectre-settings": desktop_install._desktop_exec_quote(
+                    str(fake_bin / "spectre-settings")
+                ),
+            }
+
+            def expected_entry(path):
+                entry = path.read_text()
+                for name, command in commands.items():
+                    entry = entry.replace(f"Exec={fake_bin / name}", f"Exec={command}")
+                return entry
+
             self.assertTrue(rs_desk["ok"], rs_desk)
-            self.assertEqual(Path(rs_desk["path"]).read_text(), py_desk.read_text())
+            self.assertEqual(Path(rs_desk["path"]).read_text(), expected_entry(py_desk))
 
             rs_mime = self.call({"op": "ensure_mime", "env": rs_env})
             self.assertTrue(rs_mime["ok"], rs_mime)
             self.assertEqual(
                 Path(rs_mime["installer_desktop"]).read_text(),
-                Path(py_mime["installer_desktop"]).read_text(),
+                expected_entry(Path(py_mime["installer_desktop"])),
             )
             self.assertEqual(
                 Path(rs_mime["mimeapps"]).read_text(),
@@ -619,7 +640,7 @@ class DesktopParityTests(unittest.TestCase):
 
             rs_auto = self.call({"op": "sync_autostart", "enabled": True, "env": rs_env})
             self.assertTrue(rs_auto["ok"], rs_auto)
-            self.assertEqual(Path(rs_auto["path"]).read_text(), py_auto.read_text())
+            self.assertEqual(Path(rs_auto["path"]).read_text(), expected_entry(py_auto))
 
             spectre_daemon.sync_autostart_entry(False, py_env)
             rs_auto_off = self.call({"op": "sync_autostart", "enabled": False, "env": rs_env})
