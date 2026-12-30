@@ -2,6 +2,7 @@
 //! App-resident presentation for interactive Linux launches. All SDL
 //! calls run on the window's original video thread.
 
+mod raster;
 mod sdl;
 
 use sdl::{Api, Event, HIDDEN, Handle, MINIMIZED, api};

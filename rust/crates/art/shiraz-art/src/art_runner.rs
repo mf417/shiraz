@@ -1215,6 +1215,9 @@ pub(crate) fn run_inner(
     for key in SENSITIVE_HOST_ENV {
         env.remove(key);
     }
+    // Only Session::configure may supply a native window library to ART.
+    // Ignore inherited overrides even on hosts without window reuse.
+    env.remove(shiraz_types::window::BRIDGE);
     // SoLoader unpacks secondary Android libraries below the app's own
     // data directory. Permit that directory only in the private mount
     // namespace. Never add writable guest paths to the host linker search.

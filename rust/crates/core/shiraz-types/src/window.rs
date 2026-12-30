@@ -18,6 +18,7 @@ pub enum Operation {
 
 pub const REQUEST: &str = "SHIRAZ_WINDOW_REQUEST";
 pub const REPLY: &str = "SHIRAZ_WINDOW_REPLY";
+pub const BRIDGE: &str = "SHIRAZ_WINDOW_BRIDGE";
 pub const WORKER_DIR: &str = "SHIRAZ_RESIDENT_WORK";
 pub const WORKER_MODE: &str = "SHIRAZ_RESIDENT_MODE";
 

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Differential parity tests comparing Rust `shiraz-apk` against Python `shiraz`."""
 
+from copy import deepcopy
 import json
 import os
 from pathlib import Path
@@ -279,7 +280,15 @@ class ApkParityTests(unittest.TestCase):
             py = py_inspect_manifest(raw)
             rs = self.call({"op": "inspect_manifest", "hex": raw.hex()})
             self.assertTrue(rs["ok"], rs)
-            self.assertEqual(rs["manifest"], py)
+            # Rust also preserves authority restrictions for URI resolution.
+            # Check that extension explicitly and keep the legacy metadata
+            # round trip below on exactly the original Python representation.
+            expected = deepcopy(py)
+            if b'android:host="example.test"' in raw:
+                expected["activities"][0]["filters"][0]["uri_data"] = [
+                    {"Authority": {"host": "example.test", "port": None}}
+                ]
+            self.assertEqual(rs["manifest"], expected)
 
             py_meta = py_application_metadata(py, "/app.apk", "/data")
             py_meta_str = {k: (None if v is None else str(v)) for k, v in py_meta.items()}

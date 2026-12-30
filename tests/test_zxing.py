@@ -8,7 +8,8 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 try:
@@ -56,6 +57,35 @@ class DecoderSourceTest(unittest.TestCase):
         self.assertIn('/* original notice */', text)
         self.assertIn('package shiraz.internal.zxing.core;', text)
         self.assertFalse((self.root / 'out/metadata.txt').exists())
+
+    def test_rate_limit_uses_the_same_pin_on_the_mirror(self):
+        source = archive()
+        request = self.http.return_value.open
+        request.side_effect = [
+            HTTPError(zxing.SOURCE, 429, 'rate limited', {}, None),
+            io.BytesIO(source),
+        ]
+        with patch.object(zxing, 'SHA256', hashlib.sha256(source).hexdigest()):
+            self.assertEqual(zxing.source_archive(), source)
+        self.assertEqual(
+            request.call_args_list, [call(zxing.SOURCE, timeout=30), call(zxing.MIRROR, timeout=30)]
+        )
+        self.assertEqual(self.cache.read_bytes(), source)
+
+    def test_no_retry_on_redirect_and_no_corrupt_mirror_cache(self):
+        request = self.http.return_value.open
+        request.side_effect = [
+            HTTPError(zxing.SOURCE, 302, 'redirect', {}, None),
+            HTTPError(zxing.SOURCE, 503, 'unavailable', {}, None),
+            io.BytesIO(b'corrupt'),
+        ]
+        with self.assertRaises(HTTPError):
+            zxing.source_archive()
+        request.assert_called_once_with(zxing.SOURCE, timeout=30)
+        with self.assertRaises(ValueError):
+            zxing.source_archive()
+        request.assert_called_with(zxing.MIRROR, timeout=30)
+        self.assertFalse(self.cache.exists())
 
     def test_corrupt_download_and_cache_fail_closed(self):
         self.http.return_value.open.return_value = io.BytesIO(b'corrupt')

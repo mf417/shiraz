@@ -6,13 +6,17 @@
 //! - `ThrowNew` = 14
 //! - `ExceptionClear` = 17
 //! - `DeleteLocalRef` = 23
+//! - `IsSameObject` = 24
 //! - `GetFieldID` = 94
 //! - `GetIntField` = 100
 //! - `GetStaticFieldID` = 144
 //! - `GetStaticObjectField` = 145
 //! - `NewStringUTF` = 167
+//! - `GetArrayLength` = 171
 //! - `NewObjectArray` = 172
 //! - `SetObjectArrayElement` = 174
+//! - `GetIntArrayRegion` = 203
+//! - `SetIntArrayRegion` = 211
 //! - `ExceptionCheck` = 228
 
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -45,6 +49,14 @@ pub type NewObjectArrayFn =
 pub type SetObjectArrayElementFn =
     unsafe extern "C" fn(*mut JniEnvRaw, JObjectArray, JSize, JObject);
 pub type ExceptionCheckFn = unsafe extern "C" fn(*mut JniEnvRaw) -> JBoolean;
+pub type IsSameObjectFn = unsafe extern "C" fn(*mut JniEnvRaw, JObject, JObject) -> JBoolean;
+pub type GetArrayLengthFn = unsafe extern "C" fn(*mut JniEnvRaw, JObject) -> JSize;
+pub type GetIntArrayRegionFn =
+    unsafe extern "C" fn(*mut JniEnvRaw, JObject, JSize, JSize, *mut JInt);
+pub type GetFloatArrayRegionFn =
+    unsafe extern "C" fn(*mut JniEnvRaw, JObject, JSize, JSize, *mut f32);
+pub type SetIntArrayRegionFn =
+    unsafe extern "C" fn(*mut JniEnvRaw, JObject, JSize, JSize, *const JInt);
 
 #[repr(C)]
 pub struct JniNativeInterface {
@@ -56,7 +68,8 @@ pub struct JniNativeInterface {
     pub exception_clear: Option<ExceptionClearFn>, // 17
     pub _pad3: [*const c_void; 5],
     pub delete_local_ref: Option<DeleteLocalRefFn>, // 23
-    pub _pad4: [*const c_void; 70],
+    pub is_same_object: Option<IsSameObjectFn>,     // 24
+    pub _pad4: [*const c_void; 69],
     pub get_field_id: Option<GetFieldIdFn>, // 94
     pub _pad5: [*const c_void; 5],
     pub get_int_field: Option<GetIntFieldFn>, // 100
@@ -65,11 +78,18 @@ pub struct JniNativeInterface {
     pub get_static_object_field: Option<GetStaticObjectFieldFn>, // 145
     pub _pad7: [*const c_void; 21],
     pub new_string_utf: Option<NewStringUtfFn>, // 167
-    pub _pad8: [*const c_void; 4],
+    pub _pad8: [*const c_void; 3],
+    pub get_array_length: Option<GetArrayLengthFn>, // 171
     pub new_object_array: Option<NewObjectArrayFn>, // 172
     pub _pad9: [*const c_void; 1],
     pub set_object_array_element: Option<SetObjectArrayElementFn>, // 174
-    pub _pad10: [*const c_void; 53],
+    pub _pad10: [*const c_void; 28],
+    pub get_int_array_region: Option<GetIntArrayRegionFn>, // 203
+    pub _pad11: [*const c_void; 1],
+    pub get_float_array_region: Option<GetFloatArrayRegionFn>, // 205
+    pub _pad_region: [*const c_void; 5],
+    pub set_int_array_region: Option<SetIntArrayRegionFn>, // 211
+    pub _pad12: [*const c_void; 16],
     pub exception_check: Option<ExceptionCheckFn>, // 228
 }
 
@@ -84,7 +104,8 @@ impl Default for JniNativeInterface {
             exception_clear: None,
             _pad3: [std::ptr::null(); 5],
             delete_local_ref: None,
-            _pad4: [std::ptr::null(); 70],
+            is_same_object: None,
+            _pad4: [std::ptr::null(); 69],
             get_field_id: None,
             _pad5: [std::ptr::null(); 5],
             get_int_field: None,
@@ -93,11 +114,18 @@ impl Default for JniNativeInterface {
             get_static_object_field: None,
             _pad7: [std::ptr::null(); 21],
             new_string_utf: None,
-            _pad8: [std::ptr::null(); 4],
+            _pad8: [std::ptr::null(); 3],
+            get_array_length: None,
             new_object_array: None,
             _pad9: [std::ptr::null(); 1],
             set_object_array_element: None,
-            _pad10: [std::ptr::null(); 53],
+            _pad10: [std::ptr::null(); 28],
+            get_int_array_region: None,
+            _pad11: [std::ptr::null(); 1],
+            get_float_array_region: None,
+            _pad_region: [std::ptr::null(); 5],
+            set_int_array_region: None,
+            _pad12: [std::ptr::null(); 16],
             exception_check: None,
         }
     }

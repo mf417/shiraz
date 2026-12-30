@@ -27,6 +27,7 @@ mod icu;
 mod insets;
 mod layers;
 mod looper;
+mod motion;
 mod network_check;
 mod parcel;
 mod patterns;
@@ -332,6 +333,7 @@ fn build(
     // Some packaging targets carry a reduced set of framework classes.
     // Extend public fields only for classes present in this runtime.
     let mut selected = wanted.clone();
+    selected.extend(motion::CLASSES);
     selected.extend([
         assets::STREAM,
         desktop::SURFACE,
@@ -340,6 +342,7 @@ fn build(
     ]);
     constants::include(&mut selected, sdk);
     let mut classes = select_classes(bytes, &selected)?;
+    motion::extend(&mut classes)?;
     resources::selectors::extend(&mut classes);
     if let Some(window) = classes
         .iter_mut()

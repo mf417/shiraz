@@ -6,6 +6,7 @@ import io
 import re
 import zipfile
 from pathlib import Path
+from urllib.error import HTTPError
 
 from pinned_source import source_bytes
 
@@ -13,12 +14,22 @@ ROOT = Path(__file__).resolve().parents[1]
 NAME = "core-3.6.0-sources.jar"
 CACHE = ROOT / ".deps/zxing" / NAME
 SHA256 = "13ecdbc27cd2477f3f9d6eb99b9342c20b8fd4cc2a33be39af64b2004814b178"
-SOURCE = "https://repo.maven.apache.org/maven2/com/google/zxing/core/3.6.0/" + NAME
+ARTIFACT = "/maven2/com/google/zxing/core/3.6.0/" + NAME
+SOURCE = "https://repo.maven.apache.org" + ARTIFACT
+MIRROR = "https://maven-central.storage-download.googleapis.com" + ARTIFACT
 MAX_BYTES = 1024 * 1024
 
 
 def source_archive():
-    return source_bytes(CACHE, SOURCE, SHA256, MAX_BYTES)
+    try:
+        return source_bytes(CACHE, SOURCE, SHA256, MAX_BYTES)
+    except HTTPError as error:
+        if error.code not in (429, 500, 502, 503, 504):
+            raise
+        error.close()
+    # Shared CI runners may exhaust Maven Central's request quota. Keep
+    # the same digest, size bound and redirect policy for Google's mirror.
+    return source_bytes(CACHE, MIRROR, SHA256, MAX_BYTES)
 
 
 def prepare_sources(directory):

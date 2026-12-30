@@ -8,6 +8,7 @@ use std::process::Command;
 
 mod graphics;
 mod launch;
+mod motion;
 mod parcel;
 mod platform;
 mod selectors;
@@ -31,16 +32,18 @@ fn sdk_behavior_on_standalone_art() {
     let parcel = SmaliClass::from_smali(parcel::PROBE).unwrap();
     let platform = SmaliClass::from_smali(platform::PROBE).unwrap();
     let graphics = SmaliClass::from_smali(graphics::PROBE).unwrap();
+    let motion = SmaliClass::from_smali(motion::PROBE).unwrap();
     let web = SmaliClass::from_smali(web::PROBE).unwrap();
     let launch = SmaliClass::from_smali(launch::PROBE).unwrap();
     let selectors = SmaliClass::from_smali(selectors::PROBE).unwrap();
     launch::inputs(work);
     selectors::inputs(&root, work);
+    motion::inputs(&root, &work.join("motion"));
     let probe = work.join("test.dex");
     fs::write(
         &probe,
         build_dex_file_bytes(&[
-            main, worker, parcel, platform, graphics, web, launch, selectors,
+            main, worker, parcel, platform, graphics, web, launch, selectors, motion,
         ])
         .unwrap(),
     )
@@ -75,7 +78,8 @@ fn sdk_behavior_on_standalone_art() {
         }
         let boot = std::env::join_paths(jars).unwrap();
         let classpath = std::env::join_paths([&probe, &dex, &jar]).unwrap();
-        let output = Command::new("timeout")
+        let mut command = Command::new("timeout");
+        command
             .arg("45")
             .arg(&inputs.vm)
             .arg(format!(
@@ -98,9 +102,18 @@ fn sdk_behavior_on_standalone_art() {
             .env("ANDROID_ROOT", &host)
             .env("LD_LIBRARY_PATH", &libs)
             .env("BOOTCLASSPATH", &boot)
-            .env(shiraz_types::window::REQUEST, "test-window")
-            .output()
-            .unwrap();
+            .env(shiraz_types::window::REQUEST, "test-window");
+        // Exercise the software fallback, the resident bridge when built,
+        // and a missing optional library on three independent ART runs.
+        if level == 32 {
+            command.env(
+                shiraz_types::window::BRIDGE,
+                root.join("build/libshiraz_warm_pool_jni.so"),
+            );
+        } else if level == 33 {
+            command.env(shiraz_types::window::BRIDGE, work.join("absent.so"));
+        }
+        let output = command.output().unwrap();
         assert!(
             output.status.success(),
             "SDK {level}: {}\n{}",
@@ -127,6 +140,7 @@ invoke-static {v0}, Lshiraz/test/ParcelChecks;->run(I)V
 invoke-static {v0}, Lshiraz/test/PlatformChecks;->run(I)V
 invoke-static {v0}, Lshiraz/test/GraphicsChecks;->run(I)V
 invoke-static {}, Landroid/webkit/ShirazWebChecks;->run()V
+invoke-static {}, Lshiraz/runtime/MotionChecks;->run()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->containers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->layers()V
 invoke-static {}, Lshiraz/test/SdkRoundTrip;->uri()V
@@ -355,3 +369,39 @@ invoke-direct {v0}, Ljava/lang/AssertionError;-><init>()V
 throw v0
 .end method
 "#;
+
+fn resource_apk(root: &Path, work: &Path, apk: &str, inputs: &[(&str, &str)]) {
+    let aapt = std::env::var_os("AAPT2")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join(".deps/framework-res/aapt2"));
+    for (name, contents) in inputs {
+        let path = work.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, contents).unwrap();
+    }
+    // Compile app resources against the public SDK, including translate
+    // attributes absent from the reduced runtime framework-res package.
+    let framework = root.join(".deps/android-sdk/android.jar");
+    for args in [
+        &["compile", "--dir", "res", "-o", "compiled.zip"][..],
+        &[
+            "link",
+            "--manifest",
+            "AndroidManifest.xml",
+            "-I",
+            framework.to_str().unwrap(),
+            "-o",
+            apk,
+            "compiled.zip",
+        ],
+    ] {
+        assert!(
+            Command::new(&aapt)
+                .args(args)
+                .current_dir(work)
+                .status()
+                .expect("set AAPT2 to the resource compiler from the framework build")
+                .success()
+        );
+    }
+}

@@ -1,82 +1,57 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Compile a resource-only test APK using the toolkit from the framework build.
-use std::{fs, path::Path, process::Command};
+use std::path::Path;
 
 pub(super) fn inputs(root: &Path, work: &Path) {
-    let aapt = std::env::var_os("AAPT2")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join(".deps/framework-res/aapt2"));
-    for (name, contents) in [
-        ("AndroidManifest.xml", r#"<manifest package="test.links"/>"#),
-        (
-            "res/values/attributes.xml",
-            r#"<resources>
+    super::resource_apk(
+        root,
+        work,
+        "colors.apk",
+        &[
+            ("AndroidManifest.xml", r#"<manifest package="test.links"/>"#),
+            (
+                "res/values/attributes.xml",
+                r#"<resources>
             <attr name="blocked" format="boolean"/>
             <attr name="dimension" format="integer"/>
             <attr name="expanded" format="boolean"/>
         </resources>"#,
-        ),
-        (
-            "res/color/selected.xml",
-            r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
+            ),
+            (
+                "res/color/selected.xml",
+                r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
             xmlns:app="http://schemas.android.com/apk/res-auto">
             <item app:expanded="true" app:blocked="false" android:color="#80ff0000" android:alpha="0.5"/>
             <item android:state_checked="true" android:color="#123456"/>
             <item android:color="#550000aa"/>
         </selector>"##,
-        ),
-        (
-            "res/color/invalid.xml",
-            r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
+            ),
+            (
+                "res/color/invalid.xml",
+                r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
             xmlns:app="http://schemas.android.com/apk/res-auto">
             <item app:dimension="8" android:color="#000000"/>
             <item android:color="#ff00ff"/>
         </selector>"##,
-        ),
-        (
-            "res/color/wrapper.xml",
-            r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
+            ),
+            (
+                "res/color/wrapper.xml",
+                r##"<selector xmlns:android="http://schemas.android.com/apk/res/android"
             xmlns:app="http://schemas.android.com/apk/res-auto">
             <item app:expanded="true" android:color="#ff112233"/>
             <item android:color="@color/selected"/>
         </selector>"##,
-        ),
-        (
-            "res/drawable/bordered.xml",
-            r##"<shape xmlns:android="http://schemas.android.com/apk/res/android"
+            ),
+            (
+                "res/drawable/bordered.xml",
+                r##"<shape xmlns:android="http://schemas.android.com/apk/res/android"
             android:layout_width="60dp" android:layout_height="60dp">
             <size android:height="8px" android:width="4px"/>
             <solid android:color="#123456"/>
         </shape>"##,
-        ),
-    ] {
-        let path = work.join(name);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, contents).unwrap();
-    }
-    let framework = root.join("build/framework-res/framework-res.apk");
-    for args in [
-        &["compile", "--dir", "res", "-o", "compiled.zip"][..],
-        &[
-            "link",
-            "--manifest",
-            "AndroidManifest.xml",
-            "-I",
-            framework.to_str().unwrap(),
-            "-o",
-            "colors.apk",
-            "compiled.zip",
+            ),
         ],
-    ] {
-        assert!(
-            Command::new(&aapt)
-                .args(args)
-                .current_dir(work)
-                .status()
-                .expect("set AAPT2 to the resource compiler from the framework build")
-                .success()
-        );
-    }
+    );
 }
 
 pub(super) const PROBE: &str = r#".class public Lshiraz/test/SelectorChecks;

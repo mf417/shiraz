@@ -186,6 +186,38 @@ The initial launches with the new defaults took 3,134 ms for Delta Chat
 and 4,038 ms for OsmAnd. New processes still exceed 200 ms. App
 initialization, device performance and display size affect the results.
 
+### Chat navigation and map dialogs
+
+The December 27, 2026 run used the actual Delta Chat 2.73.0 and OsmAnd 5.5.4
+APKs offline. Both ran at 720 × 1280 on software-rendered Wayland on x86-64,
+with SDK 32 compiled ahead of time. OsmAnd used Digitalis for its ARM64 code.
+These results describe that machine and the navigation changes on 0.383.12.
+Handset performance remains untested.
+
+Delta Chat had 11 synthetic contacts and 99 local messages. A display capture
+sampled the app window on each repaint. The comparison covers six repeated
+opens and returns before the changes and eight of each afterward. Each cell
+reports the median across those runs. A smaller gap or position change means
+the slide moved more evenly.
+
+| Measurement | Open before | Open after | Back before | Back after |
+| --- | ---: | ---: | ---: | ---: |
+| Release to first movement | 107 ms | 107 ms | 38 ms | 31 ms |
+| Largest gap between moving frames | 53 ms | 20 ms | 36 ms | 19 ms |
+| Largest step as a fraction of screen width | 45% | 18% | 45% | 23% |
+
+The app still requests a 150 ms slide. A typical repeated open reached its
+final position after 269 ms including layout, compared with 256 ms before.
+The first chat in a fresh process can take longer. The dark edge and
+overlapping text on return to the inbox no longer appeared in these captures.
+Seven separate warm reopens presented the inbox in 61–80 ms.
+
+In OsmAnd the language picker first appeared in 107–196 ms across seven opens,
+with a median of 118 ms. Two earlier opens took 502 and 519 ms. In individual
+checks, search opened in 89 ms and route settings in 73 ms. Tapping the map
+still waits for Android to distinguish a single tap from a double tap. Both
+the city card and double-tap zoom worked.
+
 ## Established app targets
 
 | App | Evidence available | Limitations |

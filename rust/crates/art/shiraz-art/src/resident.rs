@@ -318,6 +318,12 @@ impl Session {
         rw.push(reply.clone());
         env.insert(REQUEST.into(), request);
         env.insert(REPLY.into(), reply);
+        // ART needs the same trusted library in the framework class loader
+        // for its JNI exports. Do not search an app's native split directory.
+        env.insert(
+            shiraz_types::window::BRIDGE.into(),
+            self.bridge.display().to_string(),
+        );
     }
 
     pub(crate) fn preload(&self, env: &mut BTreeMap<String, String>) -> Result<()> {

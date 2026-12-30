@@ -270,6 +270,27 @@ selected compiled inputs. A missing or stale entry falls back to runtime
 compilation. Use `SHIRAZ_FAST_INSPECT=0`, `SHIRAZ_CACHE_NATIVE_LIBS=0` or
 `SHIRAZ_AOT_DIR=` to isolate these costs during a direct launch.
 
+### Inspect page transitions
+
+The managed SDK keeps the app's animation timing and explicit layer order.
+For a full-width slide paired with a fading scale and no explicit order,
+the sliding page stays above its backdrop in both directions. The compositor
+can reuse the first valid page early in the slide and refresh dirty content
+before finishing. Large dialogs use a short vertical entrance. Smaller
+dialogs keep the usual window animation.
+
+The optional Rust window bridge can combine two ordinary software pages in
+one pass. Unsupported transforms, filtering or effects use Canvas. Run with
+`SHIRAZ_ANIMATION_PROFILE=1` to distinguish time spent launching an activity,
+laying out views, drawing and composing. For user-visible timings compare a
+touch release to frames from the compositor. Submitting a frame does not
+guarantee it has appeared on the display.
+
+The standalone ART motion probe uses AAPT2 and the public
+`.deps/android-sdk/android.jar` to compile test animations. It runs on SDK
+27, 32 and 33. Build `libshiraz_warm_pool_jni.so` first to exercise the
+optional bridge on SDK 32.
+
 ### Platform resources
 
 The Rust CLI exposes the public `android.R` classes and numeric constants
