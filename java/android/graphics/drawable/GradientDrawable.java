@@ -44,7 +44,7 @@ public class GradientDrawable extends Drawable {
  }
  public GradientDrawable(){}
  public GradientDrawable(Orientation direction,int[] colors){setOrientation(direction);setColors(colors);}
- private static void dimension(float value){if(!Float.isFinite(value)||value<0||value>8192)throw new IllegalArgumentException("Shape dimension");}
+ private static void dimension(float value){if(!Float.isFinite(value)||value<0||value>8388608)throw new IllegalArgumentException("Shape dimension");}
  private void clearCache(){if(cached!=null){cached.recycle();cached=null;}}
  private void changed(){clearCache();invalidateSelf();}
  public void setShape(int value){if(value<0||value>3)throw new IllegalArgumentException("Shape");shape=value;changed();}
@@ -64,7 +64,7 @@ public class GradientDrawable extends Drawable {
  public int[] getColors(){return colors==null?null:colors.clone();}
  public void setOrientation(Orientation value){if(value==null)throw new NullPointerException("orientation");orientation=value;changed();}public Orientation getOrientation(){return orientation;}
  public void setGradientType(int value){if(value<0||value>2)throw new IllegalArgumentException("Gradient type");type=value;changed();}public int getGradientType(){return type;}
- public void setGradientCenter(float x,float y){if(!Float.isFinite(x)||!Float.isFinite(y)||Math.abs(x)>8192||Math.abs(y)>8192)throw new IllegalArgumentException("Gradient center");centerX=x;centerY=y;changed();}
+ public void setGradientCenter(float x,float y){if(!Float.isFinite(x)||!Float.isFinite(y)||Math.abs(x)>8388608||Math.abs(y)>8388608)throw new IllegalArgumentException("Gradient center");centerX=x;centerY=y;changed();}
  public void setGradientRadius(float value){dimension(value);gradientRadius=value;radiusType=0;changed();}public void shirazSetGradientRadiusFraction(float value,boolean parent){dimension(value);gradientRadius=value;radiusType=parent?2:1;changed();}public float getGradientRadius(){float w=Math.max(0,getBounds().width()-strokeWidth),h=Math.max(0,getBounds().height()-strokeWidth);if(radiusType==1){if(width>=0)w=width;if(height>=0)h=height;}float resolved=radiusType==0?gradientRadius:gradientRadius*Math.min(w,h);return useLevel?resolved*Math.max(0,Math.min(10000,getLevel()))/10000f:resolved;}
  public void setUseLevel(boolean value){useLevel=value;changed();}public boolean getUseLevel(){return useLevel;}
  public void setCornerRadius(float value){dimension(value);radius=value;radii=null;changed();}public float getCornerRadius(){return radius;}

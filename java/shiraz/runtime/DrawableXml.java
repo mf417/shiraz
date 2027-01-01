@@ -29,7 +29,7 @@ public final class DrawableXml {
     }
     private int integer(BinaryXml.Node n,String key,int fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;if(v.type<16||v.type>31)throw new IllegalArgumentException("Drawable integer "+key);return v.data;}
     private float percent(BinaryXml.Node node,String name){BinaryXml.Value v=resolve(node.android(name));if(v==null||v.type==0)return -1;if(v.type==6)return TypedValue.complexToFloat(v.data);if(v.type==3&&v.text!=null&&v.text.endsWith("%"))return Float.parseFloat(v.text.substring(0,v.text.length()-1))/100f;throw new IllegalArgumentException("Scale percentage "+name);}
-    private int pixels(BinaryXml.Node n,String key,int fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;if(v.type!=5)throw new IllegalArgumentException("Drawable dimension "+key);float value=TypedValue.complexToDimension(v.data,resources.getDisplayMetrics());if(!Float.isFinite(value)||Math.abs(value)>8192)throw new IllegalArgumentException("Drawable dimension bound");return Math.round(value);}
+    private int pixels(BinaryXml.Node n,String key,int fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;if(v.type!=5)throw new IllegalArgumentException("Drawable dimension "+key);float value=TypedValue.complexToDimension(v.data,resources.getDisplayMetrics());if(!Float.isFinite(value)||Math.abs(value)>8388608)throw new IllegalArgumentException("Drawable dimension bound");return Math.round(value);}
     private Drawable reference(BinaryXml.Value v){
         if(v==null)throw new IllegalArgumentException("Drawable reference required");
         if(v.type==1&&v.data!=0)return resources.getDrawable(v.data,theme);
@@ -49,7 +49,7 @@ public final class DrawableXml {
         throw new IllegalArgumentException("Drawable color type");
     }
     private float decimal(BinaryXml.Node n,String key,float fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;float value=v.type==4?Float.intBitsToFloat(v.data):v.type==6?TypedValue.complexToFloat(v.data):v.type>=16&&v.type<=31?v.data:Float.NaN;if(!Float.isFinite(value))throw new IllegalArgumentException("Drawable number "+key);return value;}
-    private float dimension(BinaryXml.Node n,String key,float fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;if(v.type!=5)throw new IllegalArgumentException("Drawable dimension "+key);float value=TypedValue.complexToDimension(v.data,resources.getDisplayMetrics());if(!Float.isFinite(value)||value<0||value>8192)throw new IllegalArgumentException("Shape dimension bound");return value;}
+    private float dimension(BinaryXml.Node n,String key,float fallback){BinaryXml.Value v=resolve(n.android(key));if(v==null)return fallback;if(v.type!=5)throw new IllegalArgumentException("Drawable dimension "+key);float value=TypedValue.complexToDimension(v.data,resources.getDisplayMetrics());if(!Float.isFinite(value)||value<0||value>8388608)throw new IllegalArgumentException("Shape dimension bound");return value;}
     private float cornerDimension(BinaryXml.Node node,String key,float fallback,int[] pending,int index){
         BinaryXml.Value value=node.android(key);if(value==null)return fallback;
         for(int depth=0;depth<32&&(value.type==1||value.type==2);depth++){
@@ -62,7 +62,7 @@ public final class DrawableXml {
         if(value.type==1||value.type==2)throw new IllegalArgumentException("Corner reference depth");
         if(value.type==0)return fallback;if(value.type!=5)throw new IllegalArgumentException("Corner dimension "+key);
         float pixels=TypedValue.complexToDimension(value.data,resources.getDisplayMetrics());
-        if(!Float.isFinite(pixels)||pixels<0||pixels>8192)throw new IllegalArgumentException("Corner dimension bound");return pixels;
+        if(!Float.isFinite(pixels)||pixels<0||pixels>8388608)throw new IllegalArgumentException("Corner dimension bound");return pixels;
     }
     private android.graphics.PorterDuff.Mode tintMode(BinaryXml.Node node){switch(integer(node,"tintMode",5)){case 3:return android.graphics.PorterDuff.Mode.SRC_OVER;case 5:return android.graphics.PorterDuff.Mode.SRC_IN;case 9:return android.graphics.PorterDuff.Mode.SRC_ATOP;case 14:return android.graphics.PorterDuff.Mode.MULTIPLY;case 15:return android.graphics.PorterDuff.Mode.SCREEN;case 16:return android.graphics.PorterDuff.Mode.ADD;default:throw new IllegalArgumentException("Drawable tint mode");}}
     private Drawable shape(BinaryXml.Node n){
@@ -213,7 +213,7 @@ public final class DrawableXml {
             attrs(n,"drawable visible inset insetLeft insetTop insetRight insetBottom");BinaryXml.Value ref=n.android("drawable");Drawable child;
             if(ref!=null){if(!n.children.isEmpty())throw new IllegalArgumentException("Duplicate inset drawable");child=reference(ref);}else{if(n.children.size()!=1)throw new IllegalArgumentException("Inset requires one drawable");child=node(n.children.get(0),depth+1);}
             int[] dimensions=new int[4];float[] fractions=new float[4];String[] names={"insetLeft","insetTop","insetRight","insetBottom"};
-            for(int i=0;i<4;i++){BinaryXml.Value value=resolve(n.android(names[i])==null?n.android("inset"):n.android(names[i]));if(value!=null&&n.android(names[i])!=null&&value.type==5&&TypedValue.complexToDimensionPixelOffset(value.data,resources.getDisplayMetrics())==0)value=resolve(n.android("inset"));if(value==null)continue;if(value.type==6)fractions[i]=TypedValue.complexToFloat(value.data);else if(value.type==5){float dimension=TypedValue.complexToDimension(value.data,resources.getDisplayMetrics());if(!Float.isFinite(dimension)||Math.abs(dimension)>8192)throw new IllegalArgumentException("Inset dimension bound");dimensions[i]=(int)dimension;}else if(value.type>=16&&value.type<=31&&value.data==0)dimensions[i]=0;else throw new IllegalArgumentException("Inset requires dimension or fraction");}
+            for(int i=0;i<4;i++){BinaryXml.Value value=resolve(n.android(names[i])==null?n.android("inset"):n.android(names[i]));if(value!=null&&n.android(names[i])!=null&&value.type==5&&TypedValue.complexToDimensionPixelOffset(value.data,resources.getDisplayMetrics())==0)value=resolve(n.android("inset"));if(value==null)continue;if(value.type==6)fractions[i]=TypedValue.complexToFloat(value.data);else if(value.type==5){float dimension=TypedValue.complexToDimension(value.data,resources.getDisplayMetrics());if(!Float.isFinite(dimension)||Math.abs(dimension)>8388608)throw new IllegalArgumentException("Inset dimension bound");dimensions[i]=(int)dimension;}else if(value.type>=16&&value.type<=31&&value.data==0)dimensions[i]=0;else throw new IllegalArgumentException("Inset requires dimension or fraction");}
             InsetDrawable result=InsetDrawable.shirazCreate(child,dimensions,fractions);result.setVisible(integer(n,"visible",1)!=0,true);return result;
         }
         if(n.name.equals("animated-rotate")){
