@@ -17,7 +17,7 @@ public final class NativeSurface implements AutoCloseable {
         private HostDisplay(int[] geometry){width=geometry[0];height=geometry[1];densityDpi=geometry[2];}
         public void close(){discardPreparedDisplay();}
     }
-    public static HostDisplay prepareDisplay(int width,int height){return new HostDisplay(prepareDisplayNative(width,height));}
+    public static HostDisplay prepareDisplay(int width,int height){return new HostDisplay(ShirazDisplayFix.adjust(prepareDisplayNative(width,height)));}
     private static native int[] prepareDisplayNative(int width,int height);
     private static native void discardPreparedDisplay();
     private long handle;

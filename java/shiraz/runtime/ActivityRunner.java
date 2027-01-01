@@ -475,7 +475,8 @@ public final class ActivityRunner {
                             private int keyboardFullHeight,resizeTraceCount;
                             private Activity activity=stack.current();
                             @Override public void onResize(final int newWidth,final int newHeight){onDisplayChanged(newWidth,newHeight,densityDpi);}
-                            @Override public void onDisplayChanged(final int newWidth,final int newHeight,final int newDensity){
+                            @Override public void onDisplayChanged(final int newWidth,final int newHeight,final int rawDensity){
+                                final int newDensity=ShirazDisplayFix.density(newWidth,newHeight,rawDensity);
                                 if(width==newWidth&&height==newHeight&&densityDpi==newDensity)return;
                                 navigation.close();navDonePending=false;navFirstFramePending=-1;
                                 final long resizeStarted=android.os.SystemClock.uptimeMillis();

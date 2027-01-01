@@ -73,7 +73,7 @@ public final class HostAppInstaller {
  private static void remove(Context context,String pkg)throws IOException{
   if(usesSystemInstaller()){requestSystemRemoval(context,pkg);return;}
   if(LauncherInbox.active()){LauncherInbox.remove(pkg,context.getPackageName());return;}
-  String root=System.getenv("SHIRAZ_APPDIR");if(root==null)throw new IOException("Uninstall requires packaged runtime");
+  String root=System.getenv("SHIRAZ_APPDIR");if(root==null){uninstallStandalone(context,pkg);return;}
   File template=new File(root),tools=new File(template,"usr/share/shiraz/installer"),state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");state.mkdirs();
   String loader=System.getProperty("os.arch","").contains("aarch64")?"ld-linux-aarch64.so.1":"ld-linux-x86-64.so.2";
   ProcessBuilder builder=new ProcessBuilder(new File(template,"usr/lib/"+loader).getPath(),"--library-path",new File(template,"usr/lib").getPath(),new File(tools,"python").getPath(),"-s","-m","shiraz.installed","--uninstall",pkg,"--installer",context.getPackageName());
@@ -133,6 +133,148 @@ public final class HostAppInstaller {
    }
   }
  }
+
+ private static String hostCli(){
+  for(String key:new String[]{"SHIRAZ_HOST_CLI","SHIRAZ_STANDALONE_EXE"}){
+   String value=System.getenv(key);
+   if(value!=null&&!value.isEmpty()&&new File(value).isFile())return value;
+  }
+  for(String path:new String[]{"/usr/local/bin/shiraz","/usr/bin/shiraz"}){
+   if(new File(path).isFile())return path;
+  }
+  return "shiraz";
+ }
+ private static String shellQuote(String value){return "'"+value.replace("'","'\\''")+"'";}
+ private static String jsonString(String json,String key){
+  int i=json.indexOf("\""+key+"\"");if(i<0)return null;
+  i=json.indexOf(':',i+key.length()+2);if(i<0)return null;
+  i++;while(i<json.length()&&Character.isWhitespace(json.charAt(i)))i++;
+  if(i>=json.length()||json.charAt(i)!='\"')return null;i++;
+  StringBuilder b=new StringBuilder();
+  while(i<json.length()){
+   char c=json.charAt(i++);
+   if(c=='\"')break;
+   if(c=='\\'&&i<json.length()){char n=json.charAt(i++);b.append(n=='n'?'\n':n=='t'?'\t':n=='r'?'\r':n);}
+   else b.append(c);
+  }
+  return b.toString();
+ }
+ private static String jsonNumber(String json,String key){
+  int i=json.indexOf("\""+key+"\"");if(i<0)return null;
+  i=json.indexOf(':',i+key.length()+2);if(i<0)return null;
+  i++;while(i<json.length()&&Character.isWhitespace(json.charAt(i)))i++;
+  int start=i;while(i<json.length()&&(Character.isDigit(json.charAt(i))||json.charAt(i)=='-'))i++;
+  return i>start?json.substring(start,i):null;
+ }
+ private static String captureHost(String... command)throws IOException{
+  ProcessBuilder builder=new ProcessBuilder(command);
+  cleanEnvironment(builder.environment());builder.redirectErrorStream(true);
+  Process process=builder.start();
+  StringBuilder output=new StringBuilder();
+  try(BufferedReader reader=new BufferedReader(new InputStreamReader(process.getInputStream(),java.nio.charset.StandardCharsets.UTF_8))){
+   String line;while((line=reader.readLine())!=null)output.append(line).append('\n');
+  }
+  try{if(!process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("Command timed out");}}
+  catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+  if(process.exitValue()!=0)return null;
+  return output.toString();
+ }
+ private static void deleteTree(File file)throws IOException{
+  if(!file.exists())return;
+  File[] children=file.listFiles();
+  if(children!=null)for(File child:children)deleteTree(child);
+  if(!file.delete()&&file.exists())throw new IOException("Cannot remove "+file);
+ }
+ private static String installStandalone(Context context,File apk,String expected)throws IOException{
+  String shiraz=hostCli();
+  File state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");
+  if(!state.isDirectory()&&!state.mkdirs())throw new IOException("Cannot create install history directory");
+  ProcessBuilder builder=new ProcessBuilder(shiraz,"install-app","--no-aot","--use-sdk","33",apk.getAbsolutePath());
+  cleanEnvironment(builder.environment());builder.redirectErrorStream(true);
+  Process process=builder.start();
+  StringBuilder output=new StringBuilder();
+  try(BufferedReader reader=new BufferedReader(new InputStreamReader(process.getInputStream(),java.nio.charset.StandardCharsets.UTF_8));
+      FileWriter log=new FileWriter(new File(state,"install-build.log"),true)){
+   String line;while((line=reader.readLine())!=null){output.append(line).append('\n');log.write(line);log.write('\n');}
+  }
+  try{if(!process.waitFor(700,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("Shiraz install-app timed out");}}
+  catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+  if(process.exitValue()!=0)throw new IOException("Shiraz install-app failed; see "+new File(state,"install-build.log"));
+  String json=output.toString();
+  String pkg=jsonString(json,"package");
+  if(pkg==null||!valid(pkg))pkg=expected;
+  if(pkg==null||!valid(pkg))throw new IOException("Installer did not publish a package");
+  if(expected!=null&&!expected.equals(pkg))throw new IOException("Unexpected installation result");
+  String label=jsonString(json,"label");if(label==null||label.isEmpty())label=pkg;
+  String version=jsonString(json,"version");
+  String versionCode=null;
+  String inspected=captureHost(shiraz,"inspect","--use-sdk","33",apk.getAbsolutePath());
+  if(inspected!=null){
+   String value=jsonString(inspected,"version_code");
+   if(value==null||value.isEmpty())value=jsonNumber(inspected,"version_code");
+   if(value!=null&&value.matches("[0-9]+"))versionCode=value;
+  }
+  if(versionCode==null||versionCode.isEmpty())versionCode="1";
+  String sha=jsonString(json,"apk_sha256");
+  File apkDir=new File(new File(base("XDG_DATA_HOME",".local/share"),"shiraz/registry/apks"),"");
+  String source=apk.getAbsolutePath();
+  if(sha!=null&&sha.matches("[0-9a-f]{64}")){File registered=new File(apkDir,sha+".apk");if(registered.isFile())source=registered.getAbsolutePath();}
+  String desktopPath=jsonString(json,"desktop_file");
+  if(desktopPath!=null&&!desktopPath.isEmpty()){
+   try{
+    File desktopFile=new File(desktopPath);
+    if(desktopFile.isFile()){
+     String text=new String(Files.readAllBytes(desktopFile.toPath()),java.nio.charset.StandardCharsets.UTF_8);
+     if(text.contains("launch-app ")&&!text.contains("launch-app --no-sandbox")){
+      text=text.replace("launch-app ","launch-app --no-sandbox ");
+      Files.write(desktopFile.toPath(),text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+     }
+    }
+   }catch(IOException ignored){}
+  }
+  File dataDir=new File(new File(base("XDG_DATA_HOME",".local/share"),"shiraz/data/apps"),pkg);
+  dataDir.mkdirs();
+  File dir=new File(registry(),pkg);
+  if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("Cannot create installed package directory");
+  String activity=pkg+".ShirazMainActivity";
+  Properties facts=new Properties();
+  facts.setProperty("package",pkg);
+  facts.setProperty("label",label);
+  facts.setProperty("versionName",version==null?"":version);
+  facts.setProperty("versionCode",versionCode);
+  facts.setProperty("sourceDir",source);
+  facts.setProperty("dataDir",dataDir.getPath());
+  facts.setProperty("launchComponent",activity);
+  facts.setProperty("launchActivity",activity);
+  facts.setProperty("activity.count","1");
+  facts.setProperty("activity.0.name",activity);
+  facts.setProperty("activity.0.label",label);
+  facts.setProperty("activity.0.enabled","true");
+  facts.setProperty("activity.0.exported","true");
+  facts.setProperty("installer",context.getPackageName());
+  long now=System.currentTimeMillis();
+  facts.setProperty("firstInstallTime",Long.toString(now));
+  facts.setProperty("lastUpdateTime",Long.toString(now));
+  try(FileOutputStream out=new FileOutputStream(new File(dir,"package.properties"))){facts.store(out,"Shiraz standalone install");}
+  File appImage=new File(dir,"application.AppImage");
+  try(FileWriter out=new FileWriter(appImage)){
+   out.write("#!/bin/sh\nexec "+shellQuote(shiraz)+" launch-app --no-sandbox "+shellQuote(pkg)+"\n");
+  }
+  if(!appImage.setExecutable(true,false))throw new IOException("Cannot mark application launcher executable");
+  return pkg;
+ }
+ private static void uninstallStandalone(Context context,String pkg)throws IOException{
+  String shiraz=hostCli();
+  File state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");state.mkdirs();
+  ProcessBuilder builder=new ProcessBuilder(shiraz,"uninstall-app",pkg);
+  cleanEnvironment(builder.environment());builder.redirectErrorStream(true);
+  builder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(state,"install-build.log")));
+  try{Process process=builder.start();
+   if(!process.waitFor(120,java.util.concurrent.TimeUnit.SECONDS)){process.destroyForcibly();throw new IOException("Uninstall timed out");}
+   if(process.exitValue()!=0)throw new IOException("Uninstall failed");
+  }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+  deleteTree(new File(registry(),pkg));
+ }
  public static String install(Context context,File apk,String expected)throws IOException {
   if(apk==null)throw new IOException("Missing APK");
   if(usesSystemInstaller())return changeWithBroker(context,apk,expected);
@@ -142,7 +284,7 @@ public final class HostAppInstaller {
    if(metadata(pkg)==null)throw new IOException("The launcher did not add "+pkg+" to the library");
    context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false));return pkg;
   }
-  String root=System.getenv("SHIRAZ_APPDIR");if(root==null)throw new IOException("Install from the packaged Shiraz AppImage");
+  String root=System.getenv("SHIRAZ_APPDIR");if(root==null){String pkg=installStandalone(context,apk,expected);context.sendBroadcast(new Intent("android.intent.action.PACKAGE_ADDED").setData(android.net.Uri.parse("package:"+pkg)).putExtra("android.intent.extra.REPLACING",false));return pkg;}
   File template=new File(root),tools=new File(template,"usr/share/shiraz/installer"),result=File.createTempFile("install-result-",".properties",context.getCacheDir());
   File state=new File(base("XDG_STATE_HOME",".local/state"),"shiraz");if(!state.isDirectory()&&!state.mkdirs())throw new IOException("Cannot create install history directory");
   String loader=System.getProperty("os.arch").contains("aarch64")?"ld-linux-aarch64.so.1":"ld-linux-x86-64.so.2";

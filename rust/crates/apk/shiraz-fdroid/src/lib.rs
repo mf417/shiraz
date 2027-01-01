@@ -49,7 +49,7 @@ pub const MAX_SIGNATURE_FILE: u64 = 64 * 1024;
 /// Maximum allowed downloaded APK size (512 MiB).
 pub const MAX_APK: u64 = 512 * 1024 * 1024;
 /// Shiraz's current Android API profile.
-pub const API_LEVEL: i64 = 27;
+pub const API_LEVEL: i64 = 33;
 /// Target host ABI for native compatibility selection.
 #[cfg(target_arch = "aarch64")]
 pub const HOST_ABI: &str = "arm64-v8a";
