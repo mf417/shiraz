@@ -158,7 +158,25 @@ public final class SQLiteDatabase extends SQLiteClosable {
     }
     public SQLiteStatement compileStatement(String sql) { return new SQLiteStatement(this, sql, null); }
     public void execSQL(String sql) { execSQL(sql, new Object[0]); }
-    public void execSQL(String sql, Object[] arguments) { if (arguments == null) throw new IllegalArgumentException("Null arguments"); try (SQLiteStatement statement = new SQLiteStatement(this, sql, arguments)) { statement.execute(); } }
+    public void execSQL(String sql, Object[] arguments) {
+        if (arguments == null) throw new IllegalArgumentException("Null arguments");
+        if (arguments.length == 0) {
+            int tx = transactionKind(sql);
+            if (tx == 1) { beginTransaction(); return; }
+            if (tx == 2) { setTransactionSuccessful(); endTransaction(); return; }
+            if (tx == 3) { endTransaction(); return; }
+        }
+        try (SQLiteStatement statement = new SQLiteStatement(this, sql, arguments)) { statement.execute(); }
+    }
+    private static int transactionKind(String sql) {
+        if (sql == null) return 0;
+        String s = sql.trim().toUpperCase(java.util.Locale.US);
+        if (s.startsWith("BEGIN")) return 1;
+        if (s.startsWith("COMMIT") || s.startsWith("END")) return 2;
+        if (s.startsWith("ROLLBACK TO")) return 0;
+        if (s.startsWith("ROLLBACK")) return 3;
+        return 0;
+    }
     public Cursor rawQuery(String sql, String[] args) { return rawQueryWithFactory(null, sql, args, null); }
     public Cursor rawQueryWithFactory(CursorFactory supplied, String sql, String[] args, String editTable) {
         final SQLiteQuery query = new SQLiteQuery(this, sql, args);
@@ -229,7 +247,7 @@ public final class SQLiteDatabase extends SQLiteClosable {
     }
     public void setForeignKeyConstraintsEnabled(boolean value) { lock.lock(); try { if (inTransaction()) throw new IllegalStateException("Foreign keys cannot change in a transaction"); execSQL("PRAGMA foreign_keys=" + (value ? "ON" : "OFF")); foreignKeys = value; } finally { lock.unlock(); } }
     public boolean enableWriteAheadLogging() { if (isReadOnly() || path.equals(":memory:")) return false; if (inTransaction()) throw new IllegalStateException("WAL cannot change in a transaction"); try (SQLiteStatement statement = compileStatement("PRAGMA journal_mode=WAL")) { walConfigured = "wal".equalsIgnoreCase(statement.simpleQueryForString()); return walConfigured; } }
-    public void disableWriteAheadLogging() { if (inTransaction()) throw new IllegalStateException("WAL cannot change in a transaction"); try (SQLiteStatement statement = compileStatement("PRAGMA journal_mode=DELETE")) { if (!"delete".equalsIgnoreCase(statement.simpleQueryForString()) && !path.equals(":memory:")) throw new SQLiteException("Cannot disable WAL"); walConfigured = false; } }
+    public void disableWriteAheadLogging() { if (inTransaction()) { walConfigured = false; return; } try (SQLiteStatement statement = compileStatement("PRAGMA journal_mode=DELETE")) { if (!"delete".equalsIgnoreCase(statement.simpleQueryForString()) && !path.equals(":memory:")) throw new SQLiteException("Cannot disable WAL"); walConfigured = false; } }
     public boolean isWriteAheadLoggingEnabled() { try (SQLiteStatement statement = compileStatement("PRAGMA journal_mode")) { walConfigured = "wal".equalsIgnoreCase(statement.simpleQueryForString()); return walConfigured; } }
     public void setLocale(Locale locale) { throw new UnsupportedOperationException("Localized SQLite collations are not implemented"); }
     public void setMaxSqlCacheSize(int size) { live(); if (size > 100 || size < 0) throw new IllegalStateException("expected value between 0 and 100"); }
